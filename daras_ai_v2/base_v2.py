@@ -840,18 +840,28 @@ class BasePage(BasePageV1):
         return self.current_app_url(RecipeTabs.usage)
 
     def _top_bar_author(self):
-        """The "by <someone>" line. Workspace when there is one, else the run's user."""
+        from widgets.base_header import get_run_author_parts
 
         pr = self.current_pr
-        if pr.workspace_id and not pr.workspace.is_personal:
-            return TopBarAuthor(
-                label=f"by {pr.workspace.display_name(self.request.user)}",
+        if self.tab in {RecipeTabs.run, RecipeTabs.preview} and (
+            parts := get_run_author_parts(
+                self.current_sr, pr, current_user=self.request.user
             )
+        ):
+            return parts
+        if pr.workspace_id and not pr.workspace.is_personal:
+            return [
+                TopBarAuthor(
+                    label=f"by {pr.workspace.display_name(self.request.user)}",
+                )
+            ]
         user = self.current_sr_user
         if user:
-            return TopBarAuthor(
-                label=f"by {user.display_name or user.first_name(fallback='User')}",
-            )
+            return [
+                TopBarAuthor(
+                    label=f"by {user.display_name or user.first_name(fallback='User')}",
+                )
+            ]
         return None
 
     def _top_bar_run_intent(self) -> RunControlIntent | None:

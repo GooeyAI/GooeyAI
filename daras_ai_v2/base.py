@@ -560,6 +560,7 @@ class BasePage:
                     render_breadcrumbs_with_author(
                         tbreadcrumbs,
                         user=self.current_sr_user,
+                        current_user=self.request.user,
                         pr=self.current_pr,
                         sr=self.current_sr,
                         current_workspace=(
@@ -2419,7 +2420,7 @@ class BasePage:
         # Filter by workspace
         qs = SavedRun.objects.filter(
             workflow=self.workflow, workspace=self.current_workspace
-        )
+        ).select_related("message_thread")
 
         if not self.is_current_user_admin():
             qs = qs.exclude(surface=SavedRun.Surface.builder_prompt)

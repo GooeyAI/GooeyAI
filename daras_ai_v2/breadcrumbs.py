@@ -3,7 +3,7 @@ from __future__ import annotations
 import typing
 
 
-from bots.models import SavedRun, PublishedRun
+from bots.models import SavedRun, PublishedRun, Workflow
 
 if typing.TYPE_CHECKING:
     from routers.root import RecipeTabs
@@ -95,6 +95,19 @@ def get_title_breadcrumbs(
                 ),
             )
         case _ if is_run:
+            if (
+                sr.workflow == Workflow.VIDEO_BOTS
+                and tab in {None, RecipeTabs.run, RecipeTabs.preview}
+                and sr.message_thread
+                and (title := sr.message_thread.title.strip())
+            ):
+                return TitleBreadCrumbs(
+                    root_title=root_title,
+                    h1_title=TitleUrl(
+                        title, pr.get_app_url() if pr else root_title.url
+                    ),
+                )
+
             if tab and tab.label:
                 prefix = "Deployments" if tab == RecipeTabs.integrations else tab.label
             else:

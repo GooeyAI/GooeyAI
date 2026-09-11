@@ -732,7 +732,17 @@ export function RecipeTopBar({
             )}
           </div>
           {author && (
-            <span className="gooey-topbar-author">{author.label}</span>
+            <span className="gooey-topbar-author">
+              {author.map((part, index) =>
+                part.href ? (
+                  <Link key={index} to={part.href} className="text-reset">
+                    {part.label}
+                  </Link>
+                ) : (
+                  <Fragment key={index}>{part.label}</Fragment>
+                ),
+              )}
+            </span>
           )}
           <Menu
             items={titleEntries}

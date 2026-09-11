@@ -84,8 +84,14 @@ def sr_to_card(
     parent_pr = sr.parent_published_run()
     workflow = Workflow(sr.workflow)
     metadata = sr.get_workflow_metadata()
+    title = (
+        sr.message_thread.title.strip()
+        if workflow == Workflow.VIDEO_BOTS and sr.message_thread
+        else ""
+    )
     return WorkflowCardData(
-        title=f"{sr.get_surface_display()}: "
+        title=title
+        or f"{sr.get_surface_display()}: "
         + ((parent_pr and parent_pr.title) or workflow.label),
         href=sr.get_app_url(),
         workflow_icon=(metadata and (metadata.fa_icon or metadata.emoji)) or "",

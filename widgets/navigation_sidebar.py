@@ -359,7 +359,11 @@ def _recent_run_srs(
         return []
     return list(
         SavedRun.objects.filter(id__in=ids)
-        .select_related("parent_version__published_run__saved_run", "workflow_metadata")
+        .select_related(
+            "parent_version__published_run__saved_run",
+            "workflow_metadata",
+            "message_thread",
+        )
         .annotate(
             builder_thread_title=F(
                 "parent_builder_saved_run__thread_as_last_run__title"

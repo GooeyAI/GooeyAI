@@ -59,6 +59,7 @@ TopBarTarget = Annotated[
 
 class TopBarAuthor(StrictComponentModel):
     label: str
+    href: str | None = None
 
 
 class TopBarParent(StrictComponentModel):
@@ -121,7 +122,7 @@ class RecipeTopBarProps(StrictComponentModel):
     logo_image_url: str | None = None
     photo_url: str | None = None
     circle_photo: bool = False
-    author: TopBarAuthor | None = None
+    author: list[TopBarAuthor] | None = None
 
     parent: TopBarParent | None = None
 

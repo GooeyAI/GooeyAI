@@ -29,6 +29,7 @@ export interface SubmitTarget {
 }
 export interface TopBarAuthor {
   label: string;
+  href: string | null;
 }
 /**
  * The published run a saved run belongs to.
@@ -73,7 +74,7 @@ export interface RecipeTopBarProps {
   logo_image_url: string | null;
   photo_url: string | null;
   circle_photo: boolean;
-  author: TopBarAuthor | null;
+  author: TopBarAuthor[] | null;
   parent: TopBarParent | null;
   title_menu_items: TopBarMenuItem[];
   integrations: TopBarIntegration[];
