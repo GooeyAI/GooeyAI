@@ -285,9 +285,13 @@ class AppUser(models.Model):
         elif self.is_anonymous:
             self.balance = settings.ANON_USER_FREE_CREDITS
         elif any(
-            provider.provider_id != "password" for provider in user.provider_data
+            # phone numbers are cheap to buy in bulk, so they don't count as
+            # verified and don't earn free signup credits
+            provider.provider_id not in ("password", "phone")
+            for provider in user.provider_data
         ) or (
-            "+" not in self.email
+            self.email
+            and "+" not in self.email
             and self.email.split("@")[-1].lower() in settings.VERIFIED_EMAIL_DOMAINS
         ):
             self.balance = settings.VERIFIED_EMAIL_USER_FREE_CREDITS
