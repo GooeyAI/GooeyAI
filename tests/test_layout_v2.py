@@ -14,6 +14,7 @@ from daras_ai_v2 import icons, settings
 from daras_ai_v2.base import BasePage as BasePageV1
 from daras_ai_v2.base_v2 import PANE_LOAD_KEY_PREFIX
 from daras_ai_v2.tab_spec import TabSpec
+from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
 from gooey_gui.types.recipe_top_bar_props import (
     LinkTarget,
     MenuIntent,
@@ -127,10 +128,12 @@ def _render_input_col_capturing(monkeypatch) -> tuple[list[str], list]:
 
     monkeypatch.setattr(gui, "styled", lambda css: nullcontext())
     monkeypatch.setattr(gui, "div", lambda: nullcontext())
+    # a real node, unmounted: the page writes the pane counts onto it after rendering
     monkeypatch.setattr(
         gui,
         "model_component",
-        lambda props: components.append(props) or nullcontext(),
+        lambda props: components.append(props)
+        or NestingCtx(RenderTreeNode(props._component, props.model_dump(mode="json"))),
     )
     for method_name in (
         "_render_llm_instructions_pane",
@@ -218,6 +221,39 @@ def test_workspace_panes_drop_debug_when_it_is_switched_away_from(monkeypatch):
     rendered, _ = _render_input_col_capturing(monkeypatch)
 
     assert rendered == EAGER_PANE_NAMES
+
+
+def test_workspace_pane_pills_carry_the_about_page_counts(monkeypatch):
+    """The About cards count sources and tools; the pane pills keep those counts."""
+    gui.session_state.clear()
+    gui.session_state.update(documents=["a", "b", "c", "d"], functions=[{"url": "x"}])
+    for name in (
+        "_render_llm_instructions_pane",
+        "_render_knowledge_pane",
+        "_render_settings_pane",
+        "render_debug_pane",
+    ):
+        monkeypatch.setattr(VideoBotsPageV2, name, lambda self: None)
+    # what the Tools list does on "Add": its new row lands while the pane renders
+    monkeypatch.setattr(
+        VideoBotsPageV2,
+        "_render_functions",
+        lambda self: gui.session_state["functions"].append({}),
+    )
+
+    root = RenderTreeNode("root")
+    with NestingCtx(root):
+        object.__new__(VideoBotsPageV2)._render_input_col()
+
+    (panes,) = [n for n in root.children if n.name == "RecipeWorkspacePanes"]
+    by_id = {p["id"]: p for p in panes.props["panes"]}
+    # the label stays the pane's name; the count rides beside it, for the badge
+    assert by_id["knowledge"]["label"] == "Knowledge"
+    assert by_id["knowledge"]["count"] == 4
+    assert by_id["tools"]["label"] == "Tools"
+    assert by_id["tools"]["count"] == 2
+    # a pane with nothing to count gets no badge
+    assert by_id["settings"]["count"] is None
 
 
 def test_deferred_pane_load_key_is_not_saved_to_the_run():
@@ -705,8 +741,6 @@ def test_duplicate_and_publish_do_not_arrive_at_one_label(monkeypatch):
 def test_the_root_recipes_version_history_is_an_admins_to_see(monkeypatch):
     """A root recipe is edited in place, so it does have versions - the menu hid them
     anyway. Gated now on who may edit the template: a staff admin, on a root pr."""
-    from bots.models import WorkflowAccessLevel
-
     page = object.__new__(VideoBotsPageV2)
     pr = SimpleNamespace(
         headline="",
@@ -719,10 +753,6 @@ def test_the_root_recipes_version_history_is_an_admins_to_see(monkeypatch):
     monkeypatch.setattr(VideoBotsPageV2, "current_sr", property(lambda self: "sr"))
     monkeypatch.setattr(
         VideoBotsPageV2, "current_workspace", property(lambda self: None)
-    )
-    # says yes to everyone, so Delete's absence below is the root check and not this
-    monkeypatch.setattr(
-        WorkflowAccessLevel, "can_user_delete_published_run", lambda **kw: True
     )
     page.request = SimpleNamespace(user=object())
 

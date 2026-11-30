@@ -170,3 +170,38 @@ def test_anonymous_user_gets_no_free_credits_past_daily_limit(limit_reached):
         assert user.balance == 0
     else:
         assert user.balance == firebase_auth.settings.ANON_USER_FREE_CREDITS
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "provider_id, email, phone, expect_credits",
+    [
+        ("phone", None, "+48459000000", False),
+        ("google.com", "new.person@example.com", None, True),
+        ("password", "new.person@example.com", None, False),
+    ],
+)
+def test_new_user_free_credits_by_provider(
+    firebase_auth_enabled, provider_id, email, phone, expect_credits
+):
+    fb_user = _firebase_user("uid-new", email)
+    fb_user.phone_number = phone
+    fb_user.provider_data = [SimpleNamespace(provider_id=provider_id)]
+    with (
+        mock.patch("app_users.models.auth.get_user", return_value=fb_user),
+        mock.patch(
+            "app_users.models.Handle.create_default_for_workspace", return_value=None
+        ),
+        mock.patch(
+            "payments.credits.is_free_credits_daily_limit_reached", return_value=False
+        ),
+    ):
+        user, created = AppUser.objects.get_or_create_from_uid("uid-new")
+    assert created
+    expected = (
+        app_users_models.settings.VERIFIED_EMAIL_USER_FREE_CREDITS
+        if expect_credits
+        else 0
+    )
+    assert user.balance == expected
+    assert user.get_or_create_personal_workspace()[0].balance == expected

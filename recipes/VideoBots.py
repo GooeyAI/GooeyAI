@@ -1,7 +1,9 @@
 import json
 import math
+import traceback
 import typing
 
+import sentry_sdk
 import typing_extensions
 from django.db import transaction
 from django.db.models import Sum
@@ -345,6 +347,22 @@ Translation Glossary for LLM Language (English) -> User Language
         finish_reason: list[str] | None = None
         metrics: dict | None = None
 
+    def run(self, state: dict) -> typing.Iterator[str | None]:
+        yield from super().run(state)
+
+        if self.current_sr.surface != SavedRun.Surface.builder_prompt:
+            return
+        from daras_ai_v2.gooey_builder import save_gooey_builder_msgs
+
+        # saved here, where `state` holds the whole turn and the page hasn't been told
+        # the run is done yet - so a reply can always collect feedback on this answer
+        try:
+            save_gooey_builder_msgs(self.current_sr, state)
+        except Exception as e:
+            # the answer is still good, so don't fail the run over its record
+            traceback.print_exc()
+            sentry_sdk.capture_exception(e)
+
     def run_v2(
         self,
         request: "VideoBotsPage.RequestModel",
@@ -580,18 +598,12 @@ Translation Glossary for LLM Language (English) -> User Language
             query_instructions = (request.query_instructions or "").strip()
             if query_instructions:
                 yield "Creating search query..."
-                if model.supports_forced_tool_use(
-                    reasoning_effort=request.reasoning_effort
-                ):
-                    response_format_type = "json_object"
-                else:
-                    response_format_type = None
                 search_query_raw = generate_final_search_query(
                     request=request,
                     response=response,
                     instructions=query_instructions,
                     context={"messages": chat_history},
-                    response_format_type=response_format_type,
+                    response_format_type="json_object",
                 ).strip()
                 try:
                     search_query_parsed = json.loads(search_query_raw)
@@ -613,20 +625,25 @@ Translation Glossary for LLM Language (English) -> User Language
             if keyword_instructions:
                 yield "Finding keywords..."
                 k_request = request.model_copy()
-                # other models dont support JSON mode
-                k_request.selected_model = "gpt_4_o"
                 k_request.max_tokens = 4096
-                keyword_query = json.loads(
-                    generate_final_search_query(
-                        request=k_request,
-                        response=response,
-                        instructions=keyword_instructions,
-                        context={"messages": chat_history},
-                        response_format_type="json_object",
-                    ),
-                )
+                keyword_query_raw = generate_final_search_query(
+                    request=k_request,
+                    response=response,
+                    instructions=keyword_instructions,
+                    context={"messages": chat_history},
+                    response_format_type="json_object",
+                ).strip()
+                try:
+                    keyword_query = json.loads(keyword_query_raw)
+                except json.JSONDecodeError:
+                    keyword_query = keyword_query_raw
                 if keyword_query and isinstance(keyword_query, dict):
                     keyword_query = list(keyword_query.values())[0]
+                # DocSearchRequest only takes a str or a list of strs
+                if isinstance(keyword_query, list):
+                    keyword_query = [str(k) for k in keyword_query]
+                elif keyword_query is not None and not isinstance(keyword_query, str):
+                    keyword_query = str(keyword_query)
                 response.final_keyword_query = keyword_query
 
             if response.final_search_query:  # perform doc search
