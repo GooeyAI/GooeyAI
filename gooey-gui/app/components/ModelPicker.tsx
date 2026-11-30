@@ -381,12 +381,16 @@ function ModelPickerDialog({
                   onKeyDown={onListKeyDown}
                 >
                   {groupByCreator(matches).map(([creator, group]) => (
-                    <div key={creator} role="group" aria-label={creator}>
+                    <div
+                      key={creator === null ? "no-maker" : `maker:${creator}`}
+                      role="group"
+                      aria-label={creator ?? "Other"}
+                    >
                       <div
                         className="gooey-model-list-overline"
                         aria-hidden="true"
                       >
-                        {creator}
+                        {creator ?? "Other"}
                       </div>
                       {group.map((option) => (
                         <ModelRow
@@ -727,12 +731,13 @@ function ModelDetail({
                     />
                   )}
                 </span>
-                {r.price && <Price price={r.price} labeled />}
+                {/* the note below the cards gives the units */}
+                {r.price && <Price price={r.price} labeled showUnit={false} />}
                 {r.co2e && (
                   <span className="gooey-model-co2e">
                     <i className="fa-regular fa-leaf" aria-hidden="true" />
                     {r.co2e}
-                    <span className="gooey-model-price-unit">CO₂e/M</span>
+                    <span className="gooey-model-price-unit">CO₂e</span>
                   </span>
                 )}
                 {r.zero_data_retention && (
@@ -764,7 +769,8 @@ function ModelDetail({
             <div>
               <dt>Price</dt>
               <dd>
-                <Price price={option.price} labeled />
+                <Price price={option.price} labeled showUnit={false} />
+                <span className="gooey-model-details-note">per 1M tokens</span>
               </dd>
             </div>
           )}
@@ -929,14 +935,23 @@ function EcoChip({ co2e }: { co2e: string }) {
   );
 }
 
-// price is "$in · $out" USD per 1M tokens; `labeled` stacks Input · Output under the two prices
-function Price({ price, labeled }: { price: string; labeled?: boolean }) {
+// price is "$in · $out" USD per 1M tokens; `labeled` stacks Input · Output under the two prices.
+// `showUnit={false}` drops the "/M" where a nearby "per 1M tokens" note already gives it.
+function Price({
+  price,
+  labeled,
+  showUnit = true,
+}: {
+  price: string;
+  labeled?: boolean;
+  showUnit?: boolean;
+}) {
   const [input, output] = price.split("·").map((s) => s.trim());
   if (!labeled || !output) {
     return (
       <span className="gooey-model-price">
         {price}
-        <span className="gooey-model-price-unit">/M</span>
+        {showUnit && <span className="gooey-model-price-unit">/M</span>}
       </span>
     );
   }
@@ -951,7 +966,7 @@ function Price({ price, labeled }: { price: string; labeled?: boolean }) {
       </span>
       <span>
         {output}
-        <span className="gooey-model-price-unit">/M</span>
+        {showUnit && <span className="gooey-model-price-unit">/M</span>}
       </span>
       <span className="gooey-model-price-label">Input</span>
       <span className="gooey-model-price-dot" aria-hidden="true">
@@ -1010,9 +1025,10 @@ function shortLabel(label: string) {
 
 // The server orders models by creator, so consecutive runs are the groups.
 function groupByCreator(options: ModelPickerOption[]) {
-  const groups: Array<[string, ModelPickerOption[]]> = [];
+  // makerless models get a null key, so a maker named "Other" stays its own group
+  const groups: Array<[string | null, ModelPickerOption[]]> = [];
   for (const option of options) {
-    const creator = option.creator ?? "Other";
+    const creator = option.creator ?? null;
     const last = groups[groups.length - 1];
     if (last?.[0] === creator) {
       last[1].push(option);

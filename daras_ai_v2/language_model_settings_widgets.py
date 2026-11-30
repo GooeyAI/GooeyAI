@@ -130,6 +130,8 @@ def llm_picker_options(
     llms = _live_llms(selected).order_by(
         F("creator__priority").desc(nulls_last=True),
         Lower("creator__name").asc(nulls_last=True),
+        # makers whose names differ only by case stay contiguous
+        "creator_id",
         "-priority",
         "-label",
     )
