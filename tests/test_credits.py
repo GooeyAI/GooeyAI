@@ -198,27 +198,3 @@ def set_membership_balance(workspace: Workspace, user: AppUser, balance: int):
     WorkspaceMembership.objects.filter(workspace=workspace, user=user).update(
         balance=balance
     )
-
-
-@pytest.mark.parametrize(
-    "email, expect_credits",
-    [
-        ("someone@icloud.com", False),
-        ("Someone@Me.com", False),
-        ("someone@mac.com", False),
-        ("abc123@privaterelay.appleid.com", False),
-        ("someone@gmail.com", True),
-        (None, True),
-    ],
-)
-def test_first_team_workspace_free_credits_skip_icloud(
-    transactional_db, email, expect_credits
-):
-    user = AppUser.objects.create(uid="owner", email=email, is_anonymous=False)
-    with patch.object(credits.settings, "FREE_CREDITS_DAILY_LIMIT", 0):
-        workspace = Workspace(
-            name="myteam", created_by=user, is_personal=False, balance=0
-        )
-        workspace.create_with_owner()
-    expected = credits.settings.FIRST_WORKSPACE_FREE_CREDITS if expect_credits else 0
-    assert workspace.balance == expected

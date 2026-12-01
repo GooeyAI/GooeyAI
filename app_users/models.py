@@ -280,9 +280,7 @@ class AppUser(models.Model):
         self.is_anonymous = is_anonymous_now
 
         # get existing balance or set free credits
-        if is_free_credits_daily_limit_reached() or is_no_free_credits_email(
-            self.email
-        ):
+        if is_free_credits_daily_limit_reached():
             self.balance = 0
         elif self.is_anonymous:
             self.balance = settings.ANON_USER_FREE_CREDITS
@@ -532,12 +530,3 @@ def canonicalize_email(email: str | None) -> str | None:
         return email
     local = local.split("+")[0].replace(".", "")
     return f"{local}@gmail.com"
-
-
-def is_no_free_credits_email(email: str | None) -> bool:
-    """Whether this address is on a domain (e.g. Apple iCloud mail) whose users
-    don't get free signup credits."""
-    if not email:
-        return False
-    domain = email.strip().rpartition("@")[2].lower()
-    return domain in settings.NO_FREE_CREDITS_EMAIL_DOMAINS
