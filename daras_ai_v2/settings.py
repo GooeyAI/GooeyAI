@@ -411,9 +411,16 @@ VERIFIED_EMAIL_DOMAINS = {
     "googlemail.com",
     "hotmail.com",
     "live.com",
+    "zohomail.com",
+}
+# Apple iCloud mail (and Sign in with Apple's Hide My Email relay) addresses are
+# free to mint in bulk, so these users start with 0 free credits on signup and
+# for their first team workspace. They can still sign up and buy credits.
+NO_FREE_CREDITS_EMAIL_DOMAINS = {
     "icloud.com",
     "me.com",
-    "zohomail.com",
+    "mac.com",
+    "privaterelay.appleid.com",
 }
 FIRST_WORKSPACE_FREE_CREDITS = config("WORKSPACE_FREE_CREDITS", 500, cast=int)
 # once all free workspaces together use this many credits in a day, their runs

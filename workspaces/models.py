@@ -271,6 +271,7 @@ class Workspace(SafeDeleteModel):
 
     @transaction.atomic()
     def create_with_owner(self):
+        from app_users.models import is_no_free_credits_email
         from payments.credits import is_free_credits_daily_limit_reached
 
         # free credits for first team created by a user
@@ -280,6 +281,7 @@ class Workspace(SafeDeleteModel):
             and not self.balance
             and Workspace.all_objects.filter(created_by=self.created_by).count() <= 1
             and not is_free_credits_daily_limit_reached()
+            and not is_no_free_credits_email(self.created_by.email)
         ):
             self.balance = settings.FIRST_WORKSPACE_FREE_CREDITS
         self.id = None
