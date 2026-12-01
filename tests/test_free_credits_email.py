@@ -205,3 +205,43 @@ def test_new_user_free_credits_by_provider(
     )
     assert user.balance == expected
     assert user.get_or_create_personal_workspace()[0].balance == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "provider_id, email, expect_credits",
+    [
+        ("password", "new.person@icloud.com", False),
+        ("password", "New.Person@ICloud.COM", False),
+        ("password", "new.person@me.com", False),
+        ("password", "new.person@mac.com", False),
+        ("apple.com", "abc123@privaterelay.appleid.com", False),
+        ("apple.com", "new.person@icloud.com", False),
+        ("google.com", "new.person@icloud.com", False),
+        ("password", "new.person@gmail.com", True),
+        ("apple.com", "new.person@example.com", True),
+    ],
+)
+def test_icloud_users_get_no_free_credits(
+    firebase_auth_enabled, provider_id, email, expect_credits
+):
+    fb_user = _firebase_user("uid-new", email)
+    fb_user.provider_data = [SimpleNamespace(provider_id=provider_id)]
+    with (
+        mock.patch("app_users.models.auth.get_user", return_value=fb_user),
+        mock.patch(
+            "app_users.models.Handle.create_default_for_workspace", return_value=None
+        ),
+        mock.patch(
+            "payments.credits.is_free_credits_daily_limit_reached", return_value=False
+        ),
+    ):
+        user, created = AppUser.objects.get_or_create_from_uid("uid-new")
+    assert created
+    expected = (
+        app_users_models.settings.VERIFIED_EMAIL_USER_FREE_CREDITS
+        if expect_credits
+        else 0
+    )
+    assert user.balance == expected
+    assert user.get_or_create_personal_workspace()[0].balance == expected
