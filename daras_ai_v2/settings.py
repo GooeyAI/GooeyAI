@@ -411,8 +411,6 @@ VERIFIED_EMAIL_DOMAINS = {
     "googlemail.com",
     "hotmail.com",
     "live.com",
-    "icloud.com",
-    "me.com",
     "zohomail.com",
 }
 FIRST_WORKSPACE_FREE_CREDITS = config("WORKSPACE_FREE_CREDITS", 500, cast=int)
