@@ -273,7 +273,8 @@ def render_bulk_eco_costs(
         "input rows it ran, from the tokens its language models used. "
         "Confidence is the least sure row's.",
     )
-    with gui.div(className="table-responsive"):
+    # one line per cell; the table scrolls sideways instead of wrapping
+    with gui.div(className="table-responsive", style=dict(whiteSpace="nowrap")):
         gui.table(bulk_eco_cost_table(summaries, missing))
     if missing:
         gui.caption(
@@ -391,7 +392,7 @@ def _render_eco_charts(
                 yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
             ),
         )
-        apply_consistent_styling(fig)
+        _style(fig)
         fig.update_xaxes(showspikes=False)
         fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
@@ -419,7 +420,7 @@ def _render_eco_charts(
                 yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
             ),
         )
-        apply_consistent_styling(fig)
+        _style(fig)
         fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
 
@@ -428,6 +429,12 @@ def _render_eco_charts(
         for col, chart in zip(gui.columns(2), pair):
             with col:
                 chart()
+
+
+def _style(fig) -> None:
+    apply_consistent_styling(fig)
+    # transparent, so the chart sits on the page's own background
+    fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
 
 
 def _fmt(value: float) -> str:
