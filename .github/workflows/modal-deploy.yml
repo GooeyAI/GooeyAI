@@ -9,16 +9,13 @@ on:
       - fix-modal-deploy-workflow
     paths:
       - 'modal_functions/*.py'
+      - 'modal_functions/requirements.txt'
       - '.github/workflows/modal-deploy.yml'
   workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        python-version: ["3.11.18"]
-        poetry-version: ["1.8.3"]
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -26,12 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Python, Poetry and Dependencies
-        uses: packetcoders/action-setup-cache-python-poetry@main
+      - uses: actions/setup-python@v5
         with:
-          python-version: ${{matrix.python-version}}
-          poetry-version: ${{matrix.poetry-version}}
-          install-args: --only main
+          python-version: "3.11"
+
+      - run: pip install -r modal_functions/requirements.txt
 
       - name: Deploy to Modal
         env:
@@ -39,8 +35,7 @@ jobs:
         run: |
           for file in modal_functions/*.py; do
             echo "Deploying $file..."
-            poetry run modal deploy "$file"
-            if [ $? -ne 0 ]; then
+            if ! modal deploy "$file"; then
               echo "❌ Deployment failed for $file"
               exit 1
             fi

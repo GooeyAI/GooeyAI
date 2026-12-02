@@ -1,0 +1,4 @@
+# Only what `modal deploy` needs to import modal_functions/*.py locally.
+# Each function installs its own runtime deps in its modal.Image.
+modal==1.2.4
+python-decouple==3.8
