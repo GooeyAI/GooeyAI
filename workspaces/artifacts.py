@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils.text import slugify
 from furl import furl
 
@@ -123,19 +123,35 @@ def refresh_unedited_drafts(
     artifact: Artifact, *, old: ArtifactVersion, new: ArtifactDraft
 ) -> None:
     """
-    A run that writes the live folder itself makes `new` live. Unpublished drafts made
-    since the previous live version `old` that still hold its files - such as the ones Ask
-    Gooey messages made on send, before one ran a function that wrote the folder - would
-    undo that on Update, so they take the new live files. Drafts with edits, and the
-    drafts of published versions, are left as they are.
+    A run that writes the live folder itself makes `new` live. Unedited drafts would
+    undo that on Update, so they take the new live files:
+    - the draft of an Ask Gooey message still running - the one that ran this - when it
+      still holds the files it was made from, even if the page it was made from was
+      already behind the live one;
+    - unpublished drafts made since the previous live version `old` that still hold its
+      files, such as other messages' drafts made from the live page.
+    Drafts with edits, and the drafts of published versions, are left as they are.
     """
     workspace = artifact.workspace
     old_files = get_dir_fingerprint(workspace, draft_dir(old.draft))
-    drafts = artifact.drafts.filter(
-        versions__isnull=True, created_at__gte=old.created_at
-    ).exclude(id=new.id)
+    running = Q(builder_saved_run__run_status__gt="")
+    drafts = (
+        artifact.drafts.filter(versions__isnull=True)
+        .filter(running | Q(created_at__gte=old.created_at))
+        .exclude(id=new.id)
+        .select_related("based_on")
+    )
+    running_ids = set(drafts.filter(running).values_list("id", flat=True))
     for draft in drafts:
-        if get_dir_fingerprint(workspace, draft_dir(draft)) != old_files:
+        files = get_dir_fingerprint(workspace, draft_dir(draft))
+        is_message_draft = draft.id in running_ids and draft.based_on
+        if not (
+            files == old_files
+            or (
+                is_message_draft
+                and files == get_dir_fingerprint(workspace, draft_dir(draft.based_on))
+            )
+        ):
             continue
         copy_dir(workspace, draft_dir(new), draft_dir(draft))
         draft.based_on = new
@@ -564,10 +580,17 @@ def is_same_dir(workspace: Workspace, a: str, b: str) -> bool:
     return get_dir_fingerprint(workspace, a) == get_dir_fingerprint(workspace, b)
 
 
-def get_dir_fingerprint(workspace: Workspace, directory: str) -> set[tuple[str, str]]:
+def get_dir_fingerprint(
+    workspace: Workspace, directory: str
+) -> set[tuple[str, str, int]]:
+    """
+    Each file's name, CRC32C and size. Not MD5: files the function sandbox writes through
+    its bucket mount are uploaded in parts, and GCS stores no MD5 for those, so every
+    folder would look the same. GCS stores a CRC32C for every object.
+    """
     prefix = gcs_v2.workspace_files_prefix(workspace.id) + directory
     return {
-        (blob.name.removeprefix(prefix), blob.md5_hash)
+        (blob.name.removeprefix(prefix), blob.crc32c, blob.size)
         for blob in list_dir_files(workspace, directory)
     }
 
