@@ -1,0 +1,66 @@
+from unittest import mock
+
+import pytest
+
+from widgets import bulk_eco_cost
+from widgets.bulk_eco_cost import BulkEcoCostRow, summarize_bulk_eco_costs
+
+
+def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
+    return BulkEcoCostRow(
+        workflow=workflow,
+        run_url="https://gooey.ai/x",
+        input_tokens=inp,
+        output_tokens=out,
+        co2e_grams=co2e,
+        energy_wh=co2e * 2,
+        water_ml=co2e * 3,
+        confidence=confidence,
+    )
+
+
+ROWS = [
+    _row("A", 1.0, inp=100, out=40),
+    _row("B", 4.0, confidence="medium"),
+    _row("A", 3.0, inp=300, out=60, confidence="low"),
+]
+
+
+def test_summary_is_the_mean_per_workflow_in_first_seen_order():
+    a, b = summarize_bulk_eco_costs(ROWS)
+    assert (a.workflow, a.runs) == ("A", 2)
+    assert a.input_tokens == 200
+    assert a.output_tokens == 50
+    assert a.co2e_grams == pytest.approx(2.0)
+    assert a.energy_wh == pytest.approx(4.0)
+    assert a.water_ml == pytest.approx(6.0)
+    assert (b.workflow, b.runs, b.co2e_grams) == ("B", 1, 4.0)
+
+
+def test_confidence_is_the_least_sure_run():
+    a, b = summarize_bulk_eco_costs(ROWS)
+    assert a.confidence == "low"
+    assert a.confidence_counts == {"high": 1, "low": 1}
+    assert b.confidence == "medium"
+
+
+def test_render_draws_table_and_charts():
+    with (
+        mock.patch.object(bulk_eco_cost.gui, "write"),
+        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
+    ):
+        bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
+    header, *body = table.call_args.args[0]
+    assert header[0] == "Workflow" and header[-1] == "Confidence"
+    assert body[0][:4] == ["A", 2, 200, 50]
+    assert body[0][-1] == "low (1 high, 1 low)"
+    # the metric grid, then the per-run box plot
+    assert chart.call_count == 2
+
+
+def test_render_nothing_without_rows():
+    with mock.patch.object(bulk_eco_cost.gui, "write") as write:
+        bulk_eco_cost.render_bulk_eco_costs(None)
+        bulk_eco_cost.render_bulk_eco_costs([])
+    write.assert_not_called()
