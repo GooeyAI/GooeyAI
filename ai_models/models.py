@@ -103,6 +103,7 @@ class AIModelSpec(models.Model):
     description = models.TextField(
         blank=True,
         default="",
+        db_default="",
         help_text="A short description of the model, shown in the model picker's detail panel.",
     )
     creator = models.ForeignKey(

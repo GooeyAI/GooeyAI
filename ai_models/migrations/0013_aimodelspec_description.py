@@ -14,6 +14,7 @@ class Migration(migrations.Migration):
             name="description",
             field=models.TextField(
                 blank=True,
+                db_default="",
                 default="",
                 help_text="A short description of the model, shown in the model picker's detail panel.",
             ),
