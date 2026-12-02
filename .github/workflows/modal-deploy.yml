@@ -15,29 +15,31 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        python-version: ["3.11.18"]
-        poetry-version: ["1.8.3"]
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
 
     steps:
-      # pdftotext builds from source on a venv cache miss and needs the poppler headers
-      - name: Install system dependencies
-        run: >-
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          libpoppler-cpp-dev
-
       - uses: actions/checkout@v4
 
-      - name: Setup Python, Poetry and Dependencies
-        uses: packetcoders/action-setup-cache-python-poetry@main
+      - uses: actions/setup-python@v5
         with:
-          python-version: ${{matrix.python-version}}
-          poetry-version: ${{matrix.poetry-version}}
-          install-args: --only main
+          python-version: "3.11"
+
+      # `modal deploy` only imports each file locally; the heavy deps are installed
+      # inside each function's own modal.Image. So just install what the files import
+      # at top level, pinned to the versions in poetry.lock.
+      - name: Install modal + python-decouple
+        run: |
+          pins=$(python -c '
+          import tomllib
+          lock = tomllib.load(open("poetry.lock", "rb"))
+          pins = ["%s==%s" % (p["name"], p["version"]) for p in lock["package"] if p["name"] in ("modal", "python-decouple")]
+          assert len(pins) == 2, pins
+          print(" ".join(pins))
+          ')
+          echo "Installing $pins"
+          pip install $pins
 
       - name: Deploy to Modal
         env:
@@ -45,8 +47,7 @@ jobs:
         run: |
           for file in modal_functions/*.py; do
             echo "Deploying $file..."
-            poetry run modal deploy "$file"
-            if [ $? -ne 0 ]; then
+            if ! modal deploy "$file"; then
               echo "❌ Deployment failed for $file"
               exit 1
             fi
