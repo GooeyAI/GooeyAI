@@ -28,9 +28,6 @@ from usage_costs.models import ModelPricing, ModelSku
 
 router = CustomAPIRouter()
 
-# AIModelCreator rows that pin models to the top of the list, not who made them
-CURATED_CREATOR_NAMES = {"featured"}
-
 
 class LanguageModelSettings(BaseModel):
     avoid_repetition: bool | None = Field(
@@ -200,9 +197,6 @@ def _model_picker_option(
         label=llm.label,
         description=llm.description,
         creator=creator and creator.name,
-        featured=bool(
-            creator and creator.name.strip().lower() in CURATED_CREATOR_NAMES
-        ),
         icon_url=(creator and creator.photo_url) or None,
         price=prices.get(llm.model_id),
         co2e=_co2e(llm),

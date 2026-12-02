@@ -17,7 +17,6 @@ export interface ModelPickerOption {
   label: string;
   description: string;
   creator: string | null;
-  featured: boolean;
   icon_url: string | null;
   price: string | null;
   co2e: string | null;
