@@ -169,6 +169,8 @@ def bulk_eco_cost_rows_from_sub_runs(
 ) -> list[BulkEcoCostRow]:
     """Sub-runs have no link back to their bulk run, but each is a child of its
     workflow's run, made by the bulk run's user while the bulk run was going."""
+    from django.db.models import Q
+
     from bots.models import SavedRun
 
     label_by_parent_id: dict[int, str] = {}
@@ -179,11 +181,11 @@ def bulk_eco_cost_rows_from_sub_runs(
         return []
 
     sub_runs = SavedRun.objects.filter(
+        # runs from before Surface.bulk have only the deprecated is_api_call
+        Q(surface=SavedRun.Surface.bulk) | Q(is_api_call=True),
         parent_id__in=label_by_parent_id,
         uid=bulk_sr.uid,
         workspace_id=bulk_sr.workspace_id,
-        # runs from before Surface.bulk were recorded as API calls
-        surface__in=[SavedRun.Surface.bulk, SavedRun.Surface.api],
         created_at__gte=bulk_sr.created_at,
         created_at__lte=bulk_sr.updated_at,
     ).order_by("created_at")
