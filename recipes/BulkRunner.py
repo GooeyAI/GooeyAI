@@ -4,12 +4,13 @@ import uuid
 import gooey_gui as gui
 from furl import furl
 from pydantic import BaseModel, Field
+from sentry_sdk import capture_exception
 
 from bots.models import Workflow, SavedRun
 from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import icons
 from daras_ai_v2 import breadcrumbs
-from daras_ai_v2.base import BasePage, StateKeys
+from daras_ai_v2.base import BasePage, RecipeRunState, StateKeys
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.doc_search_settings_widgets import (
     bulk_documents_uploader,
@@ -36,6 +37,8 @@ from recipes.DocSearch import render_documents
 from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
     bulk_eco_cost_row,
+    bulk_eco_cost_rows_from_run_urls,
+    bulk_run_urls_from_output,
     render_bulk_eco_costs,
 )
 from widgets.bulk_progress_display import render_bulk_runner_progress
@@ -263,7 +266,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
         )
-        render_bulk_eco_costs(gui.session_state.get("eco_costs"))
+        render_bulk_eco_costs(self._eco_costs())
 
         eval_runs = gui.session_state.get("eval_runs")
 
@@ -297,6 +300,22 @@ To understand what each field represents, check out our [API docs](https://api.g
                     "</span><br>"
                 )
                 gui.data_table(file)
+
+    def _eco_costs(self) -> list[dict] | None:
+        eco_costs = gui.session_state.get("eco_costs")
+        if eco_costs is not None:
+            return eco_costs
+        # runs from before eco costs were recorded: find the sub-runs in the output
+        run_url_column = (gui.session_state.get("output_columns") or {}).get("run_url")
+        output_documents = gui.session_state.get("output_documents")
+        if not (run_url_column and output_documents):
+            return None
+        if self.get_run_state(gui.session_state) in {
+            RecipeRunState.starting,
+            RecipeRunState.running,
+        }:
+            return None
+        return eco_costs_from_output(output_documents, run_url_column)
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -547,6 +566,19 @@ To understand what each field represents, check out our [API docs](https://api.g
             del_key=del_key,
             current_user=self.request.user,
         )
+
+
+@gui.cache_in_session_state
+def eco_costs_from_output(
+    output_documents: list[str], run_url_column: str
+) -> list[dict]:
+    try:
+        dfs = map_parallel(read_df_any, output_documents)
+    except Exception as e:
+        capture_exception(e)
+        return []
+    run_urls = bulk_run_urls_from_output(dfs, run_url_column)
+    return [row.model_dump() for row in bulk_eco_cost_rows_from_run_urls(run_urls)]
 
 
 def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
