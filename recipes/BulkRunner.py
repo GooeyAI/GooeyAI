@@ -38,6 +38,7 @@ from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
     bulk_eco_cost_row,
     bulk_eco_cost_rows_for_past_run,
+    bulk_workflow_labels,
     make_unique_workflow_label,
     render_bulk_eco_costs,
 )
@@ -266,7 +267,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
         )
-        render_bulk_eco_costs(self._eco_costs())
+        render_bulk_eco_costs(*self._eco_costs())
 
         eval_runs = gui.session_state.get("eval_runs")
 
@@ -301,20 +302,22 @@ To understand what each field represents, check out our [API docs](https://api.g
                 )
                 gui.data_table(file)
 
-    def _eco_costs(self) -> list[dict] | None:
+    def _eco_costs(self) -> tuple[list[dict] | None, list[str] | None]:
+        run_urls = gui.session_state.get("run_urls") or []
         eco_costs = gui.session_state.get("eco_costs")
         if eco_costs is not None:
-            return eco_costs
+            return eco_costs, bulk_workflows(run_urls)
         # runs from before eco costs were recorded: find their sub-runs
         if self.get_run_state(gui.session_state) in {
             RecipeRunState.starting,
             RecipeRunState.running,
         }:
-            return None
+            return None, None
         sr = self.current_sr
-        if not (sr and gui.session_state.get("run_urls")):
-            return None
-        return eco_costs_for_past_run(sr.run_id, sr.uid)
+        if not (sr and run_urls):
+            return None, None
+        past = eco_costs_for_past_run(sr.run_id, sr.uid)
+        return past["rows"], past["workflows"]
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -568,7 +571,7 @@ To understand what each field represents, check out our [API docs](https://api.g
 
 
 @gui.cache_in_session_state
-def eco_costs_for_past_run(run_id: str, uid: str) -> list[dict]:
+def eco_costs_for_past_run(run_id: str, uid: str) -> dict:
     bulk_sr = SavedRun.objects.get(run_id=run_id, uid=uid)
     dfs = None
     if (bulk_sr.state.get("output_columns") or {}).get("run_url"):
@@ -576,7 +579,13 @@ def eco_costs_for_past_run(run_id: str, uid: str) -> list[dict]:
             dfs = map_parallel(read_df_any, bulk_sr.state.get("output_documents") or [])
         except Exception as e:
             capture_exception(e)
-    return [row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)]
+    workflows, rows = bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
+    return dict(workflows=workflows, rows=[row.model_dump() for row in rows])
+
+
+@gui.cache_in_session_state
+def bulk_workflows(run_urls: list[str]) -> list[str]:
+    return [label for label, _ in bulk_workflow_labels(run_urls)]
 
 
 def build_requests_for_df(df, request, df_ix, arr_len, array_columns):
