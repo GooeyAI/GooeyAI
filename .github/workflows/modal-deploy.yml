@@ -24,6 +24,12 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
 
     steps:
+      # pdftotext builds from source on a venv cache miss and needs the poppler headers
+      - name: Install system dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libpoppler-cpp-dev
+
       - uses: actions/checkout@v4
 
       - name: Setup Python, Poetry and Dependencies
