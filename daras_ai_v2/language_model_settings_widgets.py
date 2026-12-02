@@ -12,7 +12,7 @@ from gooey_gui.types.model_picker_props import (
 )
 from pydantic import BaseModel, Field
 
-from ai_models.models import AIModelSpec, ModelProvider
+from ai_models.models import FEATURED_PRIORITY, AIModelSpec, ModelProvider
 from ai_models.regions import GEOLOCATION_LABELS, Region, region_label
 from daras_ai_v2 import settings
 from daras_ai_v2.enum_selector_widget import enum_selector, BLANK_OPTION
@@ -122,9 +122,11 @@ def llm_picker_options(
 ) -> list[ModelPickerOption]:
     """Every option in "Choose a model", fetched when the dialog first opens."""
     # the dialog groups consecutive models by creator, so this sets the groups' order:
-    # featured first, then creators A→Z, each one's models as `order_for_frontend` has them
+    # featured first by their own priority, then creators A→Z, each one's models as
+    # `order_for_frontend` has them
     llms = _live_llms(selected).order_by(
         "-is_featured",
+        FEATURED_PRIORITY.desc(),
         F("creator__priority").desc(nulls_last=True),
         Lower("creator__name").asc(nulls_last=True),
         # makers whose names differ only by case stay contiguous

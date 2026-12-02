@@ -2,7 +2,7 @@ import html
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import Case, F, Q, Value, When
 
 from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
@@ -56,6 +56,11 @@ class ModelProvider(models.IntegerChoices):
         return {cls.anthropic}
 
 
+# inside the Featured group a model's own priority decides the order; for every other
+# model this collapses to one value, leaving the creator grouping below it untouched
+FEATURED_PRIORITY = Case(When(is_featured=True, then="priority"), default=Value(0))
+
+
 class AIModelSpecQuerySet(models.QuerySet):
     def order_for_frontend(self, *, selected_models: list[str] | str | None = None):
         return (
@@ -63,6 +68,7 @@ class AIModelSpecQuerySet(models.QuerySet):
             .select_related("creator")
             .order_by(
                 "-is_featured",
+                FEATURED_PRIORITY.desc(),
                 F("creator__priority").desc(nulls_last=True),
                 F("creator__name").desc(nulls_last=True),
                 "-priority",

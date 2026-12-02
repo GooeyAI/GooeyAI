@@ -83,13 +83,15 @@ def test_picker_groups_creators_a_to_z(transactional_db):
 def test_picker_leads_with_featured_models(transactional_db):
     creators = {
         name: AIModelCreator.objects.create(name=name)
-        for name in ["OpenAI", "Anthropic"]
+        for name in ["OpenAI", "Anthropic", "Google"]
     }
-    for name, creator, is_featured in [
-        ("gpt", "OpenAI", False),
-        ("opus", "Anthropic", False),
-        ("sonnet", "Anthropic", True),
-        ("gpt_mini", "OpenAI", True),
+    for name, creator, is_featured, priority in [
+        ("gemini", "Google", True, 5),
+        ("sonnet", "Anthropic", True, 3),
+        ("gpt_mini", "OpenAI", True, 1),
+        ("opus", "Anthropic", False, 1),
+        # a high priority must not lift an unfeatured model out of its creator group
+        ("gpt", "OpenAI", False, 9),
     ]:
         AIModelSpec.objects.create(
             category=AIModelSpec.Categories.llm,
@@ -99,19 +101,34 @@ def test_picker_leads_with_featured_models(transactional_db):
             provider=ModelProvider.openai,
             creator=creators[creator],
             is_featured=is_featured,
+            priority=priority,
         )
 
     options = llm_picker_options(None)
-    # featured models lead whoever made them, then creators A→Z as usual
-    assert [o.name for o in options] == ["sonnet", "gpt_mini", "opus", "gpt"]
+    # featured lead in their own priority order, whoever made them; the rest group by
+    # creator A→Z as before
+    assert [o.name for o in options] == [
+        "gemini",
+        "sonnet",
+        "gpt_mini",
+        "opus",
+        "gpt",
+    ]
     # featuring a model must not cost it its maker, so "Made by" still names one
     assert [(o.name, o.creator) for o in options if o.featured] == [
+        ("gemini", "Google"),
         ("sonnet", "Anthropic"),
         ("gpt_mini", "OpenAI"),
     ]
     # the shared v1 ordering leads with them too, in its own Z→A creator order
     specs = AIModelSpec.objects.order_for_frontend()
-    assert [s.name for s in specs] == ["gpt_mini", "sonnet", "gpt", "opus"]
+    assert [s.name for s in specs] == [
+        "gemini",
+        "sonnet",
+        "gpt_mini",
+        "gpt",
+        "opus",
+    ]
 
 
 def test_picker_options_carry_descriptions(transactional_db):
