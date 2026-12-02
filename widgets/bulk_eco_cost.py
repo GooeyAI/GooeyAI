@@ -3,6 +3,8 @@ that compare the workflows side by side.
 
 Each sub-run's estimate is recorded on the response as it finishes, so the
 summary fills in live and survives without recomputing every sub-run on read.
+Bulk runs from before that have no record, so their estimates are computed from
+the sub-run URLs in the output spreadsheet's "Run URL" columns instead.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
 from widgets.plotly_theme import COLOR_PALETTE, apply_consistent_styling
 
 if typing.TYPE_CHECKING:
+    import pandas as pd
+
     from bots.models import SavedRun
 
 
@@ -63,6 +67,53 @@ def bulk_eco_cost_row(*, workflow: str, sr: SavedRun) -> BulkEcoCostRow | None:
         water_ml=eco.water_ml,
         confidence=eco.confidence,
     )
+
+
+def bulk_run_urls_from_output(
+    dfs: typing.Iterable[pd.DataFrame], run_url_column: str
+) -> list[tuple[str, str]]:
+    """(workflow label, sub-run url) for each run in the output spreadsheets,
+    whose columns BulkRunner names `(<workflow label>) <column>`."""
+    suffix = f") {run_url_column}"
+    ret = []
+    for df in dfs:
+        for col in df.columns:
+            if not (col.startswith("(") and col.endswith(suffix)):
+                continue
+            workflow = col[1 : -len(suffix)]
+            ret += [(workflow, url) for url in df[col] if url and url != "None"]
+    return ret
+
+
+def bulk_eco_cost_rows_from_run_urls(
+    run_urls: list[tuple[str, str]],
+) -> list[BulkEcoCostRow]:
+    import yarl
+
+    from bots.models import SavedRun
+    from daras_ai_v2.query_params_util import extract_query_params
+
+    keys = []
+    for workflow, url in run_urls:
+        try:
+            _, run_id, uid = extract_query_params(yarl.URL(str(url)).query)
+        except ValueError:
+            continue
+        if run_id:
+            keys.append((workflow, run_id, uid or None))
+    saved_runs = {
+        (sr.run_id, sr.uid): sr
+        for sr in SavedRun.objects.filter(run_id__in={run_id for _, run_id, _ in keys})
+    }
+    rows = []
+    for workflow, run_id, uid in keys:
+        sr = saved_runs.get((run_id, uid))
+        if not sr:
+            continue
+        row = bulk_eco_cost_row(workflow=workflow, sr=sr)
+        if row:
+            rows.append(row)
+    return rows
 
 
 def summarize_bulk_eco_costs(
