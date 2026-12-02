@@ -28,6 +28,9 @@ RUN pip install --no-cache-dir -U poetry "pip>=26.2.2" \
 
 COPY . .
 
+# The repo is bind-mounted over /app at runtime; never let a host `.venv` there
+# shadow the environment built into this image.
+ENV POETRY_VIRTUALENVS_IN_PROJECT=false
 ENV FORWARDED_ALLOW_IPS='*'
 ENV PYTHONUNBUFFERED=1
 

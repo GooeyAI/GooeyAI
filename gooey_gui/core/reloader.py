@@ -51,14 +51,14 @@ class HotReloadServer:
                 self.did_reload = False
                 try:
                     await self.server.serve(*args, **kwargs)
-                except Exception:
+                except (Exception, SystemExit):
                     traceback.print_exc()
                     await self.wait_for_changes()
                 if not self.did_reload:
                     return
                 try:
                     reload_modules(watcher)
-                except Exception:
+                except (Exception, SystemExit):
                     traceback.print_exc()
                     await self.wait_for_changes()
         finally:

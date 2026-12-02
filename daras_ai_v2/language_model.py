@@ -623,6 +623,12 @@ def _run_anthropic_chat(
     else:
         kwargs = {}
 
+    # sampling params were removed from the sdk, but older models still accept them.
+    # temperature is None for models that reject it, so leave it out entirely.
+    extra_body = {}
+    if temperature is not None:
+        extra_body["temperature"] = temperature
+
     client = anthropic.Anthropic()
     response = client.messages.create(
         model=model,
@@ -630,8 +636,7 @@ def _run_anthropic_chat(
         system=system_msg,
         messages=anthropic_msgs,
         stop_sequences=stop,
-        # sampling params were removed from the sdk, but older models still accept them
-        extra_body={"temperature": temperature},
+        extra_body=extra_body,
         **kwargs,
     )
 
