@@ -64,3 +64,47 @@ def test_render_nothing_without_rows():
         bulk_eco_cost.render_bulk_eco_costs(None)
         bulk_eco_cost.render_bulk_eco_costs([])
     write.assert_not_called()
+
+
+def test_run_urls_come_from_each_workflows_run_url_column():
+    import pandas as pd
+
+    df = pd.DataFrame(
+        {
+            "Input": ["q1", "q2", ""],
+            "(Copilot v1) Run URL": ["https://gooey.ai/a?run_id=r1&uid=u", "", ""],
+            "(Copilot (eco)) Run URL": ["https://gooey.ai/a?run_id=r2&uid=u"] * 2
+            + [""],
+            "(Copilot v1) Output Text": ["x", "y", ""],
+        }
+    )
+    assert bulk_eco_cost.bulk_run_urls_from_output([df], "Run URL") == [
+        ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u"),
+        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
+        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
+    ]
+
+
+def test_eco_rows_from_run_urls_look_up_each_saved_run_once():
+    from bots.models import SavedRun
+
+    srs = [mock.Mock(run_id="r1", uid="u"), mock.Mock(run_id="r2", uid=None)]
+    run_urls = [
+        ("A", "https://gooey.ai/a?run_id=r1&uid=u"),
+        ("B", "https://gooey.ai/a?run_id=r2"),
+        ("B", "https://gooey.ai/a?run_id=missing&uid=u"),
+        ("B", "not a url"),
+    ]
+    with (
+        mock.patch.object(SavedRun.objects, "filter", return_value=srs) as filt,
+        mock.patch.object(
+            bulk_eco_cost,
+            "bulk_eco_cost_row",
+            side_effect=lambda workflow, sr: _row(workflow, 1.0),
+        ) as row,
+    ):
+        rows = bulk_eco_cost.bulk_eco_cost_rows_from_run_urls(run_urls)
+    filt.assert_called_once()
+    assert filt.call_args.kwargs["run_id__in"] == {"r1", "r2", "missing"}
+    assert [r.workflow for r in rows] == ["A", "B"]
+    assert [c.kwargs["sr"] for c in row.call_args_list] == srs
