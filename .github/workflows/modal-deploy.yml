@@ -9,6 +9,7 @@ on:
       - fix-modal-deploy-workflow
     paths:
       - 'modal_functions/*.py'
+      - 'modal_functions/requirements.txt'
       - '.github/workflows/modal-deploy.yml'
   workflow_dispatch:
 
@@ -26,20 +27,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      # `modal deploy` only imports each file locally; the heavy deps are installed
-      # inside each function's own modal.Image. So just install what the files import
-      # at top level, pinned to the versions in poetry.lock.
-      - name: Install modal + python-decouple
-        run: |
-          pins=$(python -c '
-          import tomllib
-          lock = tomllib.load(open("poetry.lock", "rb"))
-          pins = ["%s==%s" % (p["name"], p["version"]) for p in lock["package"] if p["name"] in ("modal", "python-decouple")]
-          assert len(pins) == 2, pins
-          print(" ".join(pins))
-          ')
-          echo "Installing $pins"
-          pip install $pins
+      - run: pip install -r modal_functions/requirements.txt
 
       - name: Deploy to Modal
         env:
