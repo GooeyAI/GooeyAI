@@ -37,8 +37,8 @@ from recipes.DocSearch import render_documents
 from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
     bulk_eco_cost_row,
-    bulk_eco_cost_rows_from_run_urls,
-    bulk_run_urls_from_output,
+    bulk_eco_cost_rows_for_past_run,
+    make_unique_workflow_label,
     render_bulk_eco_costs,
 )
 from widgets.bulk_progress_display import render_bulk_runner_progress
@@ -305,17 +305,16 @@ To understand what each field represents, check out our [API docs](https://api.g
         eco_costs = gui.session_state.get("eco_costs")
         if eco_costs is not None:
             return eco_costs
-        # runs from before eco costs were recorded: find the sub-runs in the output
-        run_url_column = (gui.session_state.get("output_columns") or {}).get("run_url")
-        output_documents = gui.session_state.get("output_documents")
-        if not (run_url_column and output_documents):
-            return None
+        # runs from before eco costs were recorded: find their sub-runs
         if self.get_run_state(gui.session_state) in {
             RecipeRunState.starting,
             RecipeRunState.running,
         }:
             return None
-        return eco_costs_from_output(output_documents, run_url_column)
+        sr = self.current_sr
+        if not (sr and gui.session_state.get("run_urls")):
+            return None
+        return eco_costs_for_past_run(sr.run_id, sr.uid)
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -400,7 +399,7 @@ To understand what each field represents, check out our [API docs](https://api.g
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
 
-                    workflow_label = _make_unique_workflow_label(
+                    workflow_label = make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),
                         used_workflow_labels,
                     )
@@ -569,26 +568,15 @@ To understand what each field represents, check out our [API docs](https://api.g
 
 
 @gui.cache_in_session_state
-def eco_costs_from_output(
-    output_documents: list[str], run_url_column: str
-) -> list[dict]:
-    try:
-        dfs = map_parallel(read_df_any, output_documents)
-    except Exception as e:
-        capture_exception(e)
-        return []
-    run_urls = bulk_run_urls_from_output(dfs, run_url_column)
-    return [row.model_dump() for row in bulk_eco_cost_rows_from_run_urls(run_urls)]
-
-
-def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
-    label = title
-    suffix = 2
-    while label in used_labels:
-        label = f"{title} - {suffix}"
-        suffix += 1
-    used_labels.add(label)
-    return label
+def eco_costs_for_past_run(run_id: str, uid: str) -> list[dict]:
+    bulk_sr = SavedRun.objects.get(run_id=run_id, uid=uid)
+    dfs = None
+    if (bulk_sr.state.get("output_columns") or {}).get("run_url"):
+        try:
+            dfs = map_parallel(read_df_any, bulk_sr.state.get("output_documents") or [])
+        except Exception as e:
+            capture_exception(e)
+    return [row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)]
 
 
 def build_requests_for_df(df, request, df_ix, arr_len, array_columns):
