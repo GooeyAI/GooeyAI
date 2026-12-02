@@ -580,10 +580,17 @@ def is_same_dir(workspace: Workspace, a: str, b: str) -> bool:
     return get_dir_fingerprint(workspace, a) == get_dir_fingerprint(workspace, b)
 
 
-def get_dir_fingerprint(workspace: Workspace, directory: str) -> set[tuple[str, str]]:
+def get_dir_fingerprint(
+    workspace: Workspace, directory: str
+) -> set[tuple[str, str, int]]:
+    """
+    Each file's name, CRC32C and size. Not MD5: files the function sandbox writes through
+    its bucket mount are uploaded in parts, and GCS stores no MD5 for those, so every
+    folder would look the same. GCS stores a CRC32C for every object.
+    """
     prefix = gcs_v2.workspace_files_prefix(workspace.id) + directory
     return {
-        (blob.name.removeprefix(prefix), blob.md5_hash)
+        (blob.name.removeprefix(prefix), blob.crc32c, blob.size)
         for blob in list_dir_files(workspace, directory)
     }
 
