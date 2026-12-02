@@ -73,23 +73,26 @@ def bulk_eco_cost_row(*, workflow: str, sr: SavedRun) -> BulkEcoCostRow | None:
 
 def bulk_eco_cost_rows_for_past_run(
     bulk_sr: SavedRun, dfs: typing.Iterable[pd.DataFrame] | None = None
-) -> list[BulkEcoCostRow]:
-    """For a bulk run from before eco costs were recorded: its sub-runs' URLs
-    from the output spreadsheets, else the sub-runs found by lineage."""
+) -> tuple[list[str], list[BulkEcoCostRow]]:
+    """For a bulk run from before eco costs were recorded: every workflow's
+    label, and its sub-runs' estimates, from the URLs in the output
+    spreadsheets, else from the sub-runs found by lineage."""
     state = bulk_sr.state
     run_urls = state.get("run_urls") or []
     workflows = bulk_workflow_labels(run_urls)
     run_url_column = (state.get("output_columns") or {}).get("run_url")
-    rows = []
     if run_url_column and dfs is not None:
-        rows = bulk_eco_cost_rows_from_run_urls(
-            bulk_run_urls_from_output(
-                dfs,
-                run_url_column,
-                default_workflow=workflows[0][0] if workflows else "1",
-            )
+        urls = bulk_run_urls_from_output(
+            dfs,
+            run_url_column,
+            default_workflow=workflows[0][0] if workflows else "1",
         )
-    return rows or bulk_eco_cost_rows_from_sub_runs(bulk_sr, workflows)
+        rows = bulk_eco_cost_rows_from_run_urls(urls)
+        if rows:
+            # older runs labelled their columns differently than BulkRunner does now
+            return list(dict.fromkeys(w for w, _ in urls)), rows
+    labels = [label for label, _ in workflows]
+    return labels, bulk_eco_cost_rows_from_sub_runs(bulk_sr, workflows)
 
 
 def bulk_workflow_labels(run_urls: list[str]) -> list[tuple[str, SavedRun | None]]:
@@ -235,11 +238,19 @@ def summarize_bulk_eco_costs(
     ]
 
 
-def render_bulk_eco_costs(rows: list[dict] | None) -> None:
+def render_bulk_eco_costs(
+    rows: list[dict] | None, workflows: list[str] | None = None
+) -> None:
+    """`workflows` is every workflow in the bulk run, in order, so the ones
+    without an estimate still show."""
     if not rows:
         return
     rows = [BulkEcoCostRow.model_validate(r) for r in rows]
     summaries = summarize_bulk_eco_costs(rows)
+    order = {w: i for i, w in enumerate(workflows or [])}
+    summaries.sort(key=lambda s: order.get(s.workflow, len(order)))
+    estimated = {s.workflow for s in summaries}
+    missing = [w for w in workflows or [] if w not in estimated]
 
     gui.write(
         "##### 🌱 Eco Cost",
@@ -248,30 +259,47 @@ def render_bulk_eco_costs(rows: list[dict] | None) -> None:
         "Confidence is the least sure run's.",
     )
     with gui.div(className="table-responsive"):
-        gui.table(bulk_eco_cost_table(summaries))
+        gui.table(bulk_eco_cost_table(summaries, missing))
+    if missing:
+        gui.caption(
+            "No estimate for "
+            + ", ".join(f"**{w}**" for w in missing)
+            + ": no language model tokens were recorded for "
+            + ("its" if len(missing) == 1 else "their")
+            + " runs (they may have failed)."
+        )
     _render_eco_charts(summaries, rows)
 
 
-def bulk_eco_cost_table(summaries: list[BulkEcoCostSummary]) -> pd.DataFrame:
+def bulk_eco_cost_table(
+    summaries: list[BulkEcoCostSummary], missing: list[str] = ()
+) -> pd.DataFrame:
     import html
 
     import pandas as pd
 
-    return pd.DataFrame(
-        [
-            {
-                "Workflow": html.escape(s.workflow),
-                "Runs": s.runs,
-                "Tokens In": f"{s.input_tokens:,.0f}",
-                "Tokens Out": f"{s.output_tokens:,.0f}",
-                "Carbon (g CO₂e)": _fmt(s.co2e_grams),
-                "Water (mL)": _fmt(s.water_ml),
-                "Energy (Wh)": _fmt(s.energy_wh),
-                "Confidence": _fmt_confidence(s),
-            }
-            for s in summaries
-        ]
-    )
+    lowest = min((s.co2e_grams for s in summaries if s.co2e_grams), default=None)
+    compare = len(summaries) > 1 and lowest
+    records = [
+        {
+            "Workflow": html.escape(s.workflow),
+            "Runs": s.runs,
+            "Tokens In": f"{s.input_tokens:,.0f}",
+            "Tokens Out": f"{s.output_tokens:,.0f}",
+            "Carbon (g CO₂e)": _fmt(s.co2e_grams),
+            "Water (mL)": _fmt(s.water_ml),
+            "Energy (Wh)": _fmt(s.energy_wh),
+            "Confidence": _fmt_confidence(s),
+        }
+        | ({"Carbon vs Lowest": f"×{s.co2e_grams / lowest:.1f}"} if compare else {})
+        for s in summaries
+    ]
+    records += [
+        {"Workflow": html.escape(w), "Runs": 0}
+        | {k: "—" for k in records[0] if k not in ("Workflow", "Runs")}
+        for w in missing
+    ]
+    return pd.DataFrame(records)
 
 
 def _render_eco_charts(
@@ -314,6 +342,9 @@ def _render_eco_charts(
             showlegend=False,
             hovertemplate="%{y:.3g} " + unit + "<extra>%{x}</extra>",
         )
+
+    if len(summaries) > 1:
+        _render_head_to_head(summaries, colors)
 
     col1, col2 = gui.columns(2)
     with col1:
@@ -369,6 +400,66 @@ def _render_eco_charts(
         apply_consistent_styling(fig)
         fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
+
+
+HEAD_TO_HEAD_METRICS = [
+    # attr, label, unit
+    ("co2e_grams", "Carbon", "g CO₂e"),
+    ("water_ml", "Water", "mL"),
+    ("energy_wh", "Energy", "Wh"),
+    ("input_tokens", "Tokens In", "tokens"),
+    ("output_tokens", "Tokens Out", "tokens"),
+]
+
+
+def head_to_head_shares(summaries: list[BulkEcoCostSummary]) -> dict[str, list[float]]:
+    """Each workflow's mean as a % of the highest workflow's, per metric."""
+    ret = {}
+    for attr, _, _ in HEAD_TO_HEAD_METRICS:
+        values = [getattr(s, attr) for s in summaries]
+        top = max(values) or 1
+        ret[attr] = [v / top * 100 for v in values]
+    return ret
+
+
+def _render_head_to_head(summaries: list[BulkEcoCostSummary], colors: list[str]):
+    """Every workflow against the others on every metric, in one chart."""
+    import plotly.graph_objects as go
+
+    shares = head_to_head_shares(summaries)
+    metric_labels = [label for _, label, _ in HEAD_TO_HEAD_METRICS]
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                name=s.workflow,
+                x=metric_labels,
+                y=[shares[attr][i] for attr, _, _ in HEAD_TO_HEAD_METRICS],
+                customdata=[
+                    f"{_fmt(getattr(s, attr))} {unit}"
+                    for attr, _, unit in HEAD_TO_HEAD_METRICS
+                ],
+                marker_color=colors[i],
+                hovertemplate="%{customdata} (%{y:.0f}%)<extra>"
+                + s.workflow
+                + "</extra>",
+            )
+            for i, s in enumerate(summaries)
+        ],
+        layout=dict(
+            title=dict(
+                text="Workflows compared (% of the highest, per run)",
+                font=dict(size=14),
+            ),
+            barmode="group",
+            height=360,
+            margin=dict(l=0, r=0, t=40, b=0),
+            yaxis=dict(ticksuffix="%", range=[0, 105]),
+            legend=dict(orientation="h", y=-0.12, x=0),
+        ),
+    )
+    apply_consistent_styling(fig)
+    fig.update_layout(hovermode="closest")
+    gui.plotly_chart(fig)
 
 
 def _stdev(values: list[float]) -> float:
