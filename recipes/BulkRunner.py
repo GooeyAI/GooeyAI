@@ -444,7 +444,9 @@ To understand what each field represents, check out our [API docs](https://api.g
                         content_type="text/csv",
                     )
                     response.output_documents[doc_ix] = f
-                    eco_row = bulk_eco_cost_row(workflow=workflow_label, sr=sr)
+                    eco_row = bulk_eco_cost_row(
+                        workflow=workflow_label, sr=sr, row=row_offset + df_ix + 1
+                    )
                     if eco_row:
                         response.eco_costs.append(eco_row)
                     yield progress.workflow_completed(
