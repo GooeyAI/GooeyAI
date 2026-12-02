@@ -381,16 +381,12 @@ function ModelPickerDialog({
                   onKeyDown={onListKeyDown}
                 >
                   {groupByCreator(matches).map(([creator, group]) => (
-                    <div
-                      key={creator === null ? "no-maker" : `maker:${creator}`}
-                      role="group"
-                      aria-label={creator ?? "Other"}
-                    >
+                    <div key={creator} role="group" aria-label={creator}>
                       <div
                         className="gooey-model-list-overline"
                         aria-hidden="true"
                       >
-                        {creator ?? "Other"}
+                        {creator}
                       </div>
                       {group.map((option) => (
                         <ModelRow
@@ -1025,10 +1021,9 @@ function shortLabel(label: string) {
 
 // The server orders models by creator, so consecutive runs are the groups.
 function groupByCreator(options: ModelPickerOption[]) {
-  // makerless models get a null key, so a maker named "Other" stays its own group
-  const groups: Array<[string | null, ModelPickerOption[]]> = [];
+  const groups: Array<[string, ModelPickerOption[]]> = [];
   for (const option of options) {
-    const creator = option.creator ?? null;
+    const creator = option.creator ?? "Other";
     const last = groups[groups.length - 1];
     if (last?.[0] === creator) {
       last[1].push(option);
