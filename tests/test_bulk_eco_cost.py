@@ -63,8 +63,10 @@ def test_render_draws_table_and_charts():
     first = df.iloc[0].tolist()
     assert first[:4] == ["A", 2, "200", "50"]
     assert first[-2] == "low (1 high, 1 low)"
-    # head to head, tokens, carbon, water, energy, then the per-run box plot
+    # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
+    carbon = chart.call_args_list[0].args[0]
+    assert [trace.name for trace in carbon.data] == ["A", "B"]
 
 
 def test_render_nothing_without_rows():
@@ -89,9 +91,9 @@ def test_run_urls_come_from_each_workflows_run_url_column():
     assert bulk_eco_cost.bulk_run_urls_from_output(
         [df], "Run URL", default_workflow="1"
     ) == [
-        ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u"),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
+        ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u", 1),
+        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 1),
+        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 2),
     ]
 
 
@@ -100,17 +102,17 @@ def test_eco_rows_from_run_urls_look_up_each_saved_run_once():
 
     srs = [mock.Mock(run_id="r1", uid="u"), mock.Mock(run_id="r2", uid=None)]
     run_urls = [
-        ("A", "https://gooey.ai/a?run_id=r1&uid=u"),
-        ("B", "https://gooey.ai/a?run_id=r2"),
-        ("B", "https://gooey.ai/a?run_id=missing&uid=u"),
-        ("B", "not a url"),
+        ("A", "https://gooey.ai/a?run_id=r1&uid=u", 1),
+        ("B", "https://gooey.ai/a?run_id=r2", 1),
+        ("B", "https://gooey.ai/a?run_id=missing&uid=u", 2),
+        ("B", "not a url", 3),
     ]
     with (
         mock.patch.object(SavedRun.objects, "filter", return_value=srs) as filt,
         mock.patch.object(
             bulk_eco_cost,
             "bulk_eco_cost_row",
-            side_effect=lambda workflow, sr: _row(workflow, 1.0),
+            side_effect=lambda workflow, sr, row: _row(workflow, 1.0),
         ) as row,
     ):
         rows = bulk_eco_cost.bulk_eco_cost_rows_from_run_urls(run_urls)
@@ -126,7 +128,7 @@ def test_a_bare_run_url_column_is_the_first_workflows():
     df = pd.DataFrame({"Run URL": ["https://gooey.ai/a?run_id=r1", ""]})
     assert bulk_eco_cost.bulk_run_urls_from_output(
         [df], "Run URL", default_workflow="My Copilot"
-    ) == [("My Copilot", "https://gooey.ai/a?run_id=r1")]
+    ) == [("My Copilot", "https://gooey.ai/a?run_id=r1", 1)]
 
 
 def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
@@ -157,11 +159,15 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
     assert [r.workflow for r in rows] == ["Copilot"]
 
 
-def test_head_to_head_is_each_workflow_as_a_share_of_the_highest():
-    a, b = summarize_bulk_eco_costs(ROWS)
-    shares = bulk_eco_cost.head_to_head_shares([a, b])
-    assert shares["co2e_grams"] == pytest.approx([50.0, 100.0])
-    assert shares["input_tokens"] == pytest.approx([100.0, 50.0])
+def test_series_put_each_workflows_runs_in_row_order():
+    rows = [
+        _row("A", 3.0).model_copy(update=dict(row=2)),
+        _row("B", 4.0).model_copy(update=dict(row=1)),
+        _row("A", 1.0).model_copy(update=dict(row=1)),
+        _row("B", 5.0),  # row unknown: follows on from B's last
+    ]
+    series = bulk_eco_cost.bulk_eco_cost_series(rows, ["A", "B"], "co2e_grams")
+    assert series == {"A": ([1, 2], [1.0, 3.0]), "B": ([1, 2], [4.0, 5.0])}
 
 
 def test_table_compares_carbon_and_lists_workflows_without_estimates():
