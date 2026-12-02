@@ -19,4 +19,13 @@ class Migration(migrations.Migration):
                 help_text="A short description of the model, shown in the model picker's detail panel.",
             ),
         ),
+        migrations.AddField(
+            model_name="aimodelspec",
+            name="is_featured",
+            field=models.BooleanField(
+                db_default=False,
+                default=False,
+                help_text='List this model above every creator group, under "Featured". It keeps its creator, so the detail panel still names the real maker.',
+            ),
+        ),
     ]

@@ -86,6 +86,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
         "region",
         "category",
         "priority",
+        "is_featured",
         "paid_only",
         "is_deprecated",
         "redirect_to",
@@ -100,6 +101,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
         "region",
         "zero_data_retention",
         "paid_only",
+        "is_featured",
         "is_deprecated",
         "created_at",
         "updated_at",
@@ -133,6 +135,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
                     "creator",
                     "model_id",
                     "priority",
+                    "is_featured",
                     "schema",
                     "pricing",
                 ]

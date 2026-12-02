@@ -23,6 +23,8 @@ const NO_FILTERS: Filters = { query: "", region: null, zdr: false };
 const WIDE = "(min-width: 768px)";
 // a row names this many of its other regions, then counts the rest
 const LISTED_REGIONS = 4;
+// the group that leads the list, drawn from every maker
+const FEATURED = "Featured";
 
 const INPUT_MODALITIES: Array<[Modality, string, string]> = [
   ["text", "fa-text", "Text"],
@@ -657,6 +659,12 @@ function ModelDetail({
         <div className="gooey-model-detail-identity">
           <ModelIcon option={option} size={32} />
           <h3>{option.label}</h3>
+          {option.featured && (
+            <span className="gooey-model-chip">
+              <i className="fa-solid fa-star" aria-hidden="true" />
+              {FEATURED}
+            </span>
+          )}
         </div>
         {option.creator && (
           <div className="gooey-model-detail-maker">
@@ -1020,10 +1028,11 @@ function shortLabel(label: string) {
 }
 
 // The server orders models by creator, so consecutive runs are the groups.
+// Featured models sort ahead of all of them, into one group across makers.
 function groupByCreator(options: ModelPickerOption[]) {
   const groups: Array<[string, ModelPickerOption[]]> = [];
   for (const option of options) {
-    const creator = option.creator ?? "Other";
+    const creator = option.featured ? FEATURED : (option.creator ?? "Other");
     const last = groups[groups.length - 1];
     if (last?.[0] === creator) {
       last[1].push(option);

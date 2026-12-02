@@ -62,6 +62,7 @@ class AIModelSpecQuerySet(models.QuerySet):
             self.exclude_deprecated(selected_models=selected_models)
             .select_related("creator")
             .order_by(
+                "-is_featured",
                 F("creator__priority").desc(nulls_last=True),
                 F("creator__name").desc(nulls_last=True),
                 "-priority",
@@ -130,6 +131,12 @@ class AIModelSpec(models.Model):
     priority = models.IntegerField(
         default=1,
         help_text="Display priority for models within the same creator group. Higher priority appears first; ties are sorted by label descending.",
+    )
+    is_featured = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text='List this model above every creator group, under "Featured". '
+        "It keeps its creator, so the detail panel still names the real maker.",
     )
     is_deprecated = models.BooleanField(default=False)
     redirect_to = models.ForeignKey(

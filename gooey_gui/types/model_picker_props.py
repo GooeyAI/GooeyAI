@@ -25,6 +25,7 @@ class ModelPickerOption(StrictComponentModel):
     label: str
     description: str = ""  # shown in the detail panel when set
     creator: str | None = None  # the list groups models under this name
+    featured: bool = False  # listed above every creator group, under "Featured"
     icon_url: str | None = None
     # input · output USD per 1M tokens, e.g. "$2 · $10"; None when either is unpriced
     price: str | None = None

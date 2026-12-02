@@ -122,9 +122,9 @@ def llm_picker_options(
 ) -> list[ModelPickerOption]:
     """Every option in "Choose a model", fetched when the dialog first opens."""
     # the dialog groups consecutive models by creator, so this sets the groups' order:
-    # creators A→Z (`order_for_frontend` sorts them Z→A), and each creator's models
-    # in the same order as `order_for_frontend`
+    # featured first, then creators A→Z, each one's models as `order_for_frontend` has them
     llms = _live_llms(selected).order_by(
+        "-is_featured",
         F("creator__priority").desc(nulls_last=True),
         Lower("creator__name").asc(nulls_last=True),
         # makers whose names differ only by case stay contiguous
@@ -197,6 +197,8 @@ def _model_picker_option(
         label=llm.label,
         description=llm.description,
         creator=creator and creator.name,
+        # one featured spec features the model, as one spec naming the maker names it
+        featured=any(spec.is_featured for spec in specs),
         icon_url=(creator and creator.photo_url) or None,
         price=prices.get(llm.model_id),
         co2e=_co2e(llm),
