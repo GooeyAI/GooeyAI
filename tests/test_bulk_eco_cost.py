@@ -58,12 +58,13 @@ def test_render_draws_table_and_charts():
     ):
         bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
     df = table.call_args.args[0]
-    assert list(df.columns)[0] == "Workflow" and list(df.columns)[-1] == "Confidence"
+    assert list(df.columns)[0] == "Workflow"
+    assert list(df.columns)[-2:] == ["Confidence", "Carbon vs Lowest"]
     first = df.iloc[0].tolist()
     assert first[:4] == ["A", 2, "200", "50"]
-    assert first[-1] == "low (1 high, 1 low)"
-    # tokens, carbon, water, energy, then the per-run box plot
-    assert chart.call_count == 5
+    assert first[-2] == "low (1 high, 1 low)"
+    # head to head, tokens, carbon, water, energy, then the per-run box plot
+    assert chart.call_count == 6
 
 
 def test_render_nothing_without_rows():
@@ -148,8 +149,44 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
             return_value=[_row("Copilot", 1.0)],
         ) as sub_runs,
     ):
-        rows = bulk_eco_cost.bulk_eco_cost_rows_for_past_run(
+        labels, rows = bulk_eco_cost.bulk_eco_cost_rows_for_past_run(
             bulk_sr, [pd.DataFrame({"Run URL": ["x"]})]
         )
     sub_runs.assert_called_once_with(bulk_sr, workflows)
+    assert labels == ["Copilot"]
     assert [r.workflow for r in rows] == ["Copilot"]
+
+
+def test_head_to_head_is_each_workflow_as_a_share_of_the_highest():
+    a, b = summarize_bulk_eco_costs(ROWS)
+    shares = bulk_eco_cost.head_to_head_shares([a, b])
+    assert shares["co2e_grams"] == pytest.approx([50.0, 100.0])
+    assert shares["input_tokens"] == pytest.approx([100.0, 50.0])
+
+
+def test_table_compares_carbon_and_lists_workflows_without_estimates():
+    a, b = summarize_bulk_eco_costs(ROWS)
+    df = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
+    assert df["Carbon vs Lowest"].tolist()[:2] == ["×1.0", "×2.0"]
+    last = df.iloc[-1]
+    assert (last["Workflow"], last["Runs"], last["Carbon (g CO₂e)"]) == ("C", 0, "—")
+
+
+def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
+    with (
+        mock.patch.object(bulk_eco_cost.gui, "write"),
+        mock.patch.object(bulk_eco_cost.gui, "caption") as caption,
+        mock.patch.object(bulk_eco_cost.gui, "table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
+        mock.patch.object(
+            bulk_eco_cost.gui,
+            "columns",
+            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
+        ),
+        mock.patch.object(bulk_eco_cost.gui, "plotly_chart"),
+    ):
+        bulk_eco_cost.render_bulk_eco_costs(
+            [r.model_dump() for r in ROWS], workflows=["B", "C", "A"]
+        )
+    assert table.call_args.args[0]["Workflow"].tolist() == ["B", "A", "C"]
+    assert "**C**" in caption.call_args.args[0]
