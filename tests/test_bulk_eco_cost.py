@@ -65,8 +65,11 @@ def test_render_draws_table_and_charts():
     assert first[-2] == "low (1 high, 1 low)"
     # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
-    carbon = chart.call_args_list[0].args[0]
-    assert [trace.name for trace in carbon.data] == ["A", "B"]
+    (carbon,) = chart.call_args_list[0].args[0].data
+    # a bar per workflow, its average per row
+    assert list(carbon.x) == ["A", "B"]
+    assert list(carbon.y) == pytest.approx([2.0, 4.0])
+    assert list(carbon.marker.color) == bulk_eco_cost.WORKFLOW_COLORS[:2]
 
 
 def test_render_nothing_without_rows():
@@ -159,17 +162,6 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
     assert [r.workflow for r in rows] == ["Copilot"]
 
 
-def test_series_put_each_workflows_runs_in_row_order():
-    rows = [
-        _row("A", 3.0).model_copy(update=dict(row=2)),
-        _row("B", 4.0).model_copy(update=dict(row=1)),
-        _row("A", 1.0).model_copy(update=dict(row=1)),
-        _row("B", 5.0),  # row unknown: follows on from B's last
-    ]
-    series = bulk_eco_cost.bulk_eco_cost_series(rows, ["A", "B"], "co2e_grams")
-    assert series == {"A": ([1, 2], [1.0, 3.0]), "B": ([1, 2], [4.0, 5.0])}
-
-
 def test_table_compares_carbon_and_lists_workflows_without_estimates():
     a, b = summarize_bulk_eco_costs(ROWS)
     df = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
@@ -196,3 +188,9 @@ def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
         )
     assert table.call_args.args[0]["Workflow"].tolist() == ["B", "A", "C"]
     assert "**C**" in caption.call_args.args[0]
+
+
+def test_workflows_past_the_palette_share_grey_instead_of_repeating_a_hue():
+    colors = bulk_eco_cost.workflow_colors([str(i) for i in range(10)])
+    assert list(colors.values())[:8] == bulk_eco_cost.WORKFLOW_COLORS
+    assert colors["8"] == colors["9"] == bulk_eco_cost.OVERFLOW_COLOR

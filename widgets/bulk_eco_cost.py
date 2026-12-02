@@ -1,5 +1,5 @@
-"""Eco cost of a bulk run, per workflow: a table of each workflow's mean, and
-charts of every run, row by row, that compare the workflows side by side.
+"""Eco cost of a bulk run, per workflow: each workflow's average per input row,
+as a table and as charts that compare the workflows side by side.
 
 Each sub-run's estimate is recorded on the response as it finishes, so the
 summary fills in live and survives without recomputing every sub-run on read.
@@ -19,7 +19,7 @@ import gooey_gui as gui
 from pydantic import BaseModel
 
 from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
-from widgets.plotly_theme import COLOR_PALETTE, apply_consistent_styling
+from widgets.plotly_theme import apply_consistent_styling
 
 if typing.TYPE_CHECKING:
     import pandas as pd
@@ -269,9 +269,9 @@ def render_bulk_eco_costs(
 
     gui.write(
         "##### 🌱 Eco Cost",
-        help="Estimated environmental cost of each workflow's runs, from the "
-        "tokens their language models used. The table is each workflow's mean "
-        "per run; the charts show every run. Confidence is the least sure run's.",
+        help="Estimated environmental cost of each workflow, averaged over the "
+        "input rows it ran, from the tokens its language models used. "
+        "Confidence is the least sure row's.",
     )
     with gui.div(className="table-responsive"):
         gui.table(bulk_eco_cost_table(summaries, missing))
@@ -317,6 +317,30 @@ def bulk_eco_cost_table(
     return pd.DataFrame(records)
 
 
+# Categorical hues in a fixed order, checked for colour-blind separation as
+# adjacent bars on a white chart: blue, orange, aqua, yellow, magenta, green,
+# violet, red. Workflows past the eighth share a neutral grey rather than a
+# cycled hue that would repeat another workflow's colour.
+WORKFLOW_COLORS = [
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
+    "#ec4647",
+]
+OVERFLOW_COLOR = "#9c9c9c"
+
+
+def workflow_colors(workflows: list[str]) -> dict[str, str]:
+    return {
+        w: WORKFLOW_COLORS[i] if i < len(WORKFLOW_COLORS) else OVERFLOW_COLOR
+        for i, w in enumerate(workflows)
+    }
+
+
 ECO_METRICS = [
     # attr, title, unit
     ("co2e_grams", "Carbon", "g CO₂e"),
@@ -327,63 +351,53 @@ ECO_METRICS = [
 ]
 
 
-def bulk_eco_cost_series(
-    rows: list[BulkEcoCostRow], workflows: list[str], attr: str
-) -> dict[str, tuple[list[int], list[float]]]:
-    """Each workflow's (row numbers, values) for one metric, in row order.
-    Rows without a known number follow on from the workflow's last one."""
-    ret = {}
-    for workflow in workflows:
-        points = []
-        for r in rows:
-            if r.workflow != workflow:
-                continue
-            row = r.row if r.row is not None else (points[-1][0] + 1 if points else 1)
-            points.append((row, getattr(r, attr)))
-        points.sort(key=lambda p: p[0])
-        ret[workflow] = ([p[0] for p in points], [p[1] for p in points])
-    return ret
-
-
 def _render_eco_charts(
     summaries: list[BulkEcoCostSummary], rows: list[BulkEcoCostRow]
 ) -> None:
-    """Every run of every workflow, so the workflows compare row by row."""
+    """One bar per workflow on each metric: its average per input row."""
     import plotly.graph_objects as go
 
     workflows = [s.workflow for s in summaries]
-    colors = {w: COLOR_PALETTE[i % len(COLOR_PALETTE)] for i, w in enumerate(workflows)}
+    colors = workflow_colors(workflows)
 
-    def row_chart(attr: str, title: str, unit: str) -> None:
-        series = bulk_eco_cost_series(rows, workflows, attr)
+    def workflow_chart(attr: str, title: str, unit: str) -> None:
+        values = [getattr(s, attr) for s in summaries]
         fig = go.Figure(
             data=[
-                go.Scatter(
-                    name=workflow,
-                    x=xs,
-                    y=ys,
-                    mode="lines+markers",
-                    line=dict(color=colors[workflow], width=2),
-                    marker=dict(size=6),
-                    hovertemplate="%{y:.3g} " + unit,
+                go.Bar(
+                    x=workflows,
+                    y=values,
+                    marker=dict(color=[colors[w] for w in workflows], cornerradius=4),
+                    text=[_fmt(v) for v in values],
+                    textposition="outside",
+                    cliponaxis=False,
+                    textfont=dict(color="#191919"),
+                    customdata=[s.runs for s in summaries],
+                    hovertemplate="%{y:.3g} "
+                    + unit
+                    + " per row<br>over %{customdata} rows<extra>%{x}</extra>",
                 )
-                for workflow, (xs, ys) in series.items()
             ],
             layout=dict(
-                title=dict(text=f"{title} per run ({unit})", font=dict(size=14)),
+                title=dict(
+                    text=f"{title} / row" + ("" if unit == "tokens" else f" ({unit})"),
+                    font=dict(size=14),
+                ),
                 height=320,
-                margin=dict(l=0, r=0, t=40, b=0),
-                xaxis=dict(title="Row", tickformat="d", rangemode="tozero"),
-                yaxis=dict(rangemode="tozero"),
-                legend=dict(orientation="h", y=-0.25, x=0),
-                showlegend=True,
+                margin=dict(l=0, r=0, t=48, b=0),
+                bargap=0.35,
+                showlegend=False,
+                xaxis=dict(type="category", automargin=True),
+                yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
             ),
         )
         apply_consistent_styling(fig)
+        fig.update_xaxes(showspikes=False)
+        fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
 
     def spread_chart() -> None:
-        # each workflow's spread of carbon across its runs
+        # each workflow's spread of carbon across its rows, a dot per row
         fig = go.Figure(
             data=[
                 go.Box(
@@ -398,18 +412,18 @@ def _render_eco_charts(
                 for workflow in workflows
             ],
             layout=dict(
-                title=dict(text="Carbon spread per run (g CO₂e)", font=dict(size=14)),
+                title=dict(text="Carbon spread (g CO₂e)", font=dict(size=14)),
                 showlegend=False,
                 height=320,
                 margin=dict(l=0, r=0, t=40, b=0),
-                yaxis=dict(rangemode="tozero"),
+                yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
             ),
         )
         apply_consistent_styling(fig)
         fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
 
-    charts = [lambda m=m: row_chart(*m) for m in ECO_METRICS] + [spread_chart]
+    charts = [lambda m=m: workflow_chart(*m) for m in ECO_METRICS] + [spread_chart]
     for pair in zip(charts[::2], charts[1::2]):
         for col, chart in zip(gui.columns(2), pair):
             with col:
