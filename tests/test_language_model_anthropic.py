@@ -1,7 +1,12 @@
 import json
 
+import pytest
+from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
+
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.language_model_anthropic import (
     ANTHROPIC_CONTENT_KEY,
+    anthropic_message_to_entry,
     to_anthropic_messages,
 )
 
@@ -103,3 +108,50 @@ def _assistant_tool_call_entry(content: str = "") -> dict:
             }
         ],
     }
+
+
+def test_json_answer_comes_from_json_output_tool():
+    message = _message(
+        "tool_use",
+        [
+            TextBlock(type="text", text="here you go"),
+            ToolUseBlock(
+                type="tool_use",
+                id="toolu_1",
+                name="json_output",
+                input={"response": {"query": "weather"}},
+            ),
+        ],
+    )
+    entry = anthropic_message_to_entry(message, "json_object")
+    assert json.loads(entry["chunk"]) == {"query": "weather"}
+    assert "tool_calls" not in entry
+
+
+def test_json_answer_falls_back_to_fenced_text():
+    message = _message(
+        "end_turn", [TextBlock(type="text", text='```json\n{"query": "weather"}\n```')]
+    )
+    entry = anthropic_message_to_entry(message, "json_object")
+    assert json.loads(entry["chunk"]) == {"query": "weather"}
+
+
+@pytest.mark.parametrize(
+    "stop_reason, text", [("end_turn", "not json"), ("max_tokens", '{"query": ')]
+)
+def test_json_answer_errors(stop_reason, text):
+    message = _message(stop_reason, [TextBlock(type="text", text=text)])
+    with pytest.raises(UserError):
+        anthropic_message_to_entry(message, "json_object")
+
+
+def _message(stop_reason: str, content: list) -> Message:
+    return Message(
+        id="msg_1",
+        type="message",
+        role="assistant",
+        model="claude-test",
+        content=content,
+        stop_reason=stop_reason,
+        usage=Usage(input_tokens=1, output_tokens=1),
+    )

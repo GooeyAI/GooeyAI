@@ -14,6 +14,7 @@ from daras_ai_v2.language_model import (
     ConversationEntry,
     ReasoningEffort,
     ResponseFormatType,
+    _format_anthropic_json_response,
     get_entry_text,
     is_llm_chunk_large_enough,
 )
@@ -26,6 +27,21 @@ if typing.TYPE_CHECKING:
 # the original assistant content blocks (incl. signed thinking blocks) are saved here,
 # so that tool call loops can replay them to claude unchanged
 ANTHROPIC_CONTENT_KEY = "anthropic_content"
+
+# claude has no json mode, so it gives json answers as the input to this tool
+JSON_OUTPUT_TOOL = {
+    "name": "json_output",
+    "description": "Always call this tool to give your final answer.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "response": {
+                "type": "object",
+                "description": "The response to the user's prompt as a JSON object.",
+            },
+        },
+    },
+}
 
 
 def run_anthropic_chat(
@@ -72,6 +88,20 @@ def run_anthropic_chat(
     if tools:
         kwargs["tools"] = [tool.spec_anthropic for tool in tools]
 
+    json_mode = response_format_type == "json_object"
+    if json_mode:
+        if tools:
+            raise ValueError(
+                "Anthropic models do not support combining user-defined tools with "
+                "JSON response format. Please use one or the other."
+            )
+        kwargs["tools"] = [JSON_OUTPUT_TOOL]
+        # Claude rejects forced tool use with thinking, and from v5.1
+        if model.version < 5.1 and not model.llm_is_thinking_model:
+            kwargs["tool_choice"] = {"type": "tool", "name": JSON_OUTPUT_TOOL["name"]}
+        else:
+            kwargs["tool_choice"] = {"type": "auto"}
+
     if stop:
         kwargs["stop_sequences"] = stop
 
@@ -87,7 +117,7 @@ def run_anthropic_chat(
         cache_control={"type": "ephemeral"},
         **kwargs,
     )
-    if stream:
+    if stream and not json_mode:
         return _stream_anthropic_chat(
             message_stream,
             model.model_id,
@@ -103,6 +133,9 @@ def run_anthropic_chat(
     record_anthropic_llm_usage(model.model_id, message.usage)
     entry = anthropic_message_to_entry(message, response_format_type)
     entry["content"] = entry.pop("chunk")
+    if stream:
+        # the json answer only exists once the tool call is complete, so it's sent in one go
+        return iter([[entry]])
     return [entry]
 
 
@@ -279,7 +312,7 @@ def anthropic_message_to_entry(
 
     text = "".join(block.text for block in message.content if block.type == "text")
     if response_format_type == "json_object":
-        text = _strip_json_code_fence(text)
+        return _anthropic_json_entry(message, text)
 
     tool_calls = [
         {
@@ -319,6 +352,38 @@ _finish_reasons = {
     "max_tokens": "length",
     "tool_use": "tool_calls",
 }
+
+
+def _anthropic_json_entry(message: Message, text: str) -> ConversationEntry:
+    if message.stop_reason == "max_tokens":
+        raise UserError(
+            "Claude's response got cut off due to hitting the max_tokens limit, and the truncated response contains an incomplete tool use block. "
+            "Please retry the request with a higher max_tokens value to get the full tool use. "
+        ) from ValueError(
+            f"Hit {message.stop_reason=} when generating JSON: {message.content=}"
+        )
+    tool_input = next(
+        (
+            block.input
+            for block in message.content
+            if block.type == "tool_use" and block.name == JSON_OUTPUT_TOOL["name"]
+        ),
+        None,
+    )
+    try:
+        if tool_input is None:
+            # without forced tool use, claude may still answer in (fenced) text
+            tool_input = _strip_json_code_fence(text)
+        [entry] = _format_anthropic_json_response(tool_input)
+    except json.JSONDecodeError as exc:
+        raise UserError(
+            "Claude was unable to generate a JSON response. Please retry the request with a different prompt, or try a different model."
+        ) from exc
+    return dict(
+        role=CHATML_ROLE_ASSISTANT,
+        chunk=entry["content"],
+        finish_reason="stop",
+    )
 
 
 def _strip_json_code_fence(text: str) -> str:
