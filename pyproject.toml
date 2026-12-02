@@ -10,7 +10,7 @@ package-mode = false
 python = ">=3.11,<3.13"
 streamlit = "^1.15.2"
 openai = "^3.46.0"
-litellm = "^1.93.0"
+litellm = { extras = ["mcp"], version = "^1.93.0" }  # mcp: litellm.responses() imports it on every call since 1.10x
 python-decouple = "^3.6"
 requests = "^2.28.1"
 glom = "^22.1.0"
