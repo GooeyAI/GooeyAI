@@ -1,9 +1,12 @@
 import json
 import math
+import traceback
 import typing
 
+import sentry_sdk
 import typing_extensions
 from django.db import transaction
+from django.db.models import Sum
 from pydantic import BaseModel, Field
 
 import gooey_gui as gui
@@ -139,6 +142,7 @@ class VideoBotsPage(BasePage):
     slug_versions = ["video-bots", "bots", "copilot", "agent"]
 
     functions_in_settings = False
+    reasoning_effort_in_settings = True
 
     sane_defaults = {
         "messages": [],
@@ -342,6 +346,22 @@ Translation Glossary for LLM Language (English) -> User Language
 
         finish_reason: list[str] | None = None
         metrics: dict | None = None
+
+    def run(self, state: dict) -> typing.Iterator[str | None]:
+        yield from super().run(state)
+
+        if self.current_sr.surface != SavedRun.Surface.builder_prompt:
+            return
+        from daras_ai_v2.gooey_builder import save_gooey_builder_msgs
+
+        # saved here, where `state` holds the whole turn and the page hasn't been told
+        # the run is done yet - so a reply can always collect feedback on this answer
+        try:
+            save_gooey_builder_msgs(self.current_sr, state)
+        except Exception as e:
+            # the answer is still good, so don't fail the run over its record
+            traceback.print_exc()
+            sentry_sdk.capture_exception(e)
 
     def run_v2(
         self,
@@ -578,18 +598,12 @@ Translation Glossary for LLM Language (English) -> User Language
             query_instructions = (request.query_instructions or "").strip()
             if query_instructions:
                 yield "Creating search query..."
-                if model.supports_forced_tool_use(
-                    reasoning_effort=request.reasoning_effort
-                ):
-                    response_format_type = "json_object"
-                else:
-                    response_format_type = None
                 search_query_raw = generate_final_search_query(
                     request=request,
                     response=response,
                     instructions=query_instructions,
                     context={"messages": chat_history},
-                    response_format_type=response_format_type,
+                    response_format_type="json_object",
                 ).strip()
                 try:
                     search_query_parsed = json.loads(search_query_raw)
@@ -611,20 +625,25 @@ Translation Glossary for LLM Language (English) -> User Language
             if keyword_instructions:
                 yield "Finding keywords..."
                 k_request = request.model_copy()
-                # other models dont support JSON mode
-                k_request.selected_model = "gpt_4_o"
                 k_request.max_tokens = 4096
-                keyword_query = json.loads(
-                    generate_final_search_query(
-                        request=k_request,
-                        response=response,
-                        instructions=keyword_instructions,
-                        context={"messages": chat_history},
-                        response_format_type="json_object",
-                    ),
-                )
+                keyword_query_raw = generate_final_search_query(
+                    request=k_request,
+                    response=response,
+                    instructions=keyword_instructions,
+                    context={"messages": chat_history},
+                    response_format_type="json_object",
+                ).strip()
+                try:
+                    keyword_query = json.loads(keyword_query_raw)
+                except json.JSONDecodeError:
+                    keyword_query = keyword_query_raw
                 if keyword_query and isinstance(keyword_query, dict):
                     keyword_query = list(keyword_query.values())[0]
+                # DocSearchRequest only takes a str or a list of strs
+                if isinstance(keyword_query, list):
+                    keyword_query = [str(k) for k in keyword_query]
+                elif keyword_query is not None and not isinstance(keyword_query, str):
+                    keyword_query = str(keyword_query)
                 response.final_keyword_query = keyword_query
 
             if response.final_search_query:  # perform doc search
@@ -1008,7 +1027,10 @@ Translation Glossary for LLM Language (English) -> User Language
             gui.write("---")
 
         gui.write("##### 🔠 Language Model Settings")
-        language_model_settings(gui.session_state.get("selected_model"))
+        language_model_settings(
+            gui.session_state.get("selected_model"),
+            reasoning_effort=self.reasoning_effort_in_settings,
+        )
 
     def run_as_api_tab(self):
         elevenlabs_load_state(self)
@@ -1269,8 +1291,18 @@ Translation Glossary for LLM Language (English) -> User Language
         return total
 
     def additional_notes(self):
-        llm_cost = get_non_ivr_price_credits(self.current_sr)
+        parts = [f"{credits} ({label})" for label, credits in self.get_cost_parts()]
+        notes = "\nBreakdown: " + " + ".join(parts)
+        if (
+            gui.session_state.get("tts_provider")
+            == TextToSpeechProviders.ELEVEN_LABS.name
+        ):
+            notes += f" *+ {TextToSpeechPage().get_cost_note()} (11labs)*"
+        return notes
 
+    def get_cost_parts(self) -> list[tuple[str, int]]:
+        """The run cost item by item, in credits, for the cost note."""
+        llm_cost = get_non_ivr_price_credits(self.current_sr)
         try:
             model = AIModelSpec.objects.get(
                 name=gui.session_state.get("selected_model")
@@ -1280,27 +1312,32 @@ Translation Glossary for LLM Language (English) -> User Language
             label = model.label
         except AIModelSpec.DoesNotExist:
             label = "LLM"
-
-        notes = (
-            f"\nBreakdown: {math.ceil(llm_cost)} ({label}) + {self.PROFIT_CREDITS}/run"
-        )
-
-        if (
-            gui.session_state.get("tts_provider")
-            == TextToSpeechProviders.ELEVEN_LABS.name
-        ):
-            notes += f" *+ {TextToSpeechPage().get_cost_note()} (11labs)*"
+        parts = [(label, math.ceil(llm_cost))]
 
         if is_realtime_audio_url(gui.session_state.get("input_audio")):
             credits, duration_sec = get_ivr_price_credits_and_seconds(self.current_sr)
             if credits:
                 duration_min = math.ceil(int(duration_sec) / 60)
-                notes += f" + {credits} ({duration_min}min call)"
+                parts.append((f"{duration_min} min call", credits))
 
         if gui.session_state.get("input_face"):
-            notes += " + 1 (lipsync)"
+            parts.append(("Lipsync", 1))
 
-        return notes
+        workflow_tools = self.get_workflow_tools_credits()
+        if workflow_tools:
+            parts.append(("Tool calls", workflow_tools))
+
+        parts.append(("Per run", self.PROFIT_CREDITS))
+        return parts
+
+    def get_workflow_tools_credits(self) -> int:
+        """What the workflows this run called as tools debited, for display only."""
+        if self._has_request_changed():
+            return 0
+        workflow_tools = self.current_sr.called_functions.aggregate(
+            total=Sum("function_run__price")
+        )
+        return workflow_tools["total"] or 0
 
     def render_header_extra(self):
         if self.tab == RecipeTabs.run or self.tab == RecipeTabs.preview:

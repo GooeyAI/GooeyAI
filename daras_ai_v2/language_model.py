@@ -10,27 +10,27 @@ from functools import wraps
 from time import time
 
 import aifail
-import gooey_gui as gui
 import requests
 import typing_extensions
-from aifail import retry_if, vertex_ai_should_retry, try_all
+from aifail import retry_if, try_all, vertex_ai_should_retry
 from django.conf import settings
 from furl import furl
 from loguru import logger
 from openai.types.chat import (
-    ChatCompletionContentPartParam,
-    ChatCompletionChunk,
     ChatCompletion,
+    ChatCompletionChunk,
+    ChatCompletionContentPartParam,
 )
 from openai.types.completion_usage import CompletionUsage
 from openai.types.responses import Response, ResponseStreamEvent
 
+import gooey_gui as gui
 from ai_models.models import AIModelSpec, ModelProvider
 from bots.models import Platform
-from daras_ai.image_input import gs_url_to_uri, bytes_to_cv2_img, cv2_img_to_bytes
+from daras_ai.image_input import bytes_to_cv2_img, cv2_img_to_bytes, gs_url_to_uri
 from daras_ai_v2.asr import audio_url_to_wav, get_google_auth_session
 from daras_ai_v2.custom_enum import GooeyEnum
-from daras_ai_v2.exceptions import raise_for_status, UserError
+from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.functional import flatten
 from daras_ai_v2.gpu_server import call_celery_task
 from daras_ai_v2.language_model_body import LLMMessageExtraContent, to_llm_body
@@ -429,7 +429,7 @@ def _run_chat_model(
                 messages=messages,
                 tools=tools,
             )
-        case ModelProvider.openai:
+        case ModelProvider.openai | ModelProvider.requesty:
             return run_openai_chat(
                 model=model,
                 avoid_repetition=avoid_repetition,
@@ -570,6 +570,7 @@ def _run_anthropic_chat(
     response_format_type: ResponseFormatType | None,
 ):
     import anthropic
+
     from usage_costs.cost_utils import record_cost_auto
     from usage_costs.models import ModelSku
 
@@ -779,6 +780,7 @@ def run_openai_chat(
     step_chunk_size: int,
 ) -> list[ConversationEntry] | typing.Generator[list[ConversationEntry], None, None]:
     from openai import NOT_GIVEN
+
     from daras_ai_v2.safety_checker import capture_openai_content_policy_violation
 
     messages = to_llm_body(messages, model=model)
@@ -794,7 +796,11 @@ def run_openai_chat(
             re = ReasoningEffort.from_api(reasoning_effort)
             if re == ReasoningEffort.minimal:  # deprecated
                 re = ReasoningEffort.low
-            if "gemini" in model.name and model.version < 3:
+            if (
+                "gemini" in model.name
+                and model.version < 3
+                and model.provider != ModelProvider.requesty
+            ):
                 thinking_budget = re.thinking_budget
                 kwargs["extra_body"] = {
                     "google": {
@@ -803,18 +809,16 @@ def run_openai_chat(
                         },
                     }
                 }
-            elif "claude" in model.name:
-                # claude requires thinking blocks from previous turns for tool calls, which we don't have
-                if not any(entry.get("role") == "tool" for entry in messages):
-                    thinking_budget = re.thinking_budget
-                    kwargs["extra_body"] = {
-                        "thinking": {
-                            "type": "enabled",
-                            "budget_tokens": thinking_budget,
-                        }
+            elif "claude" in model.name and model.provider != ModelProvider.requesty:
+                thinking_budget = re.thinking_budget
+                kwargs["extra_body"] = {
+                    "thinking": {
+                        "type": "enabled",
+                        "budget_tokens": thinking_budget,
                     }
-                    # claude doesn't support temperature if thinking is enabled
-                    temperature = None
+                }
+                # claude doesn't support temperature if thinking is enabled
+                temperature = None
             else:
                 kwargs["reasoning_effort"] = re.name
         # add some extra tokens for thinking
@@ -854,7 +858,7 @@ def run_openai_chat(
                 "JSON response format. Please use one or the other."
             )
         if anthropic_json_workaround:
-            _apply_anthropic_json_workaround(kwargs)
+            _apply_anthropic_json_workaround(kwargs, model, reasoning_effort)
         response_format_type = None
 
     if response_format_type:
@@ -862,6 +866,9 @@ def run_openai_chat(
 
     if temperature is not None:
         kwargs["temperature"] = temperature
+
+    if model.provider == ModelProvider.requesty:
+        _apply_requesty_options(kwargs, stream=stream)
 
     model_ids = model.model_id
     if isinstance(model_ids, str):
@@ -874,6 +881,7 @@ def run_openai_chat(
                     model=model_id,
                     api_key=model.api_key,
                     base_url=model.base_url,
+                    provider=model.provider,
                     messages=messages,
                     stop=stop or NOT_GIVEN,
                     n=num_outputs,
@@ -904,12 +912,23 @@ def run_openai_chat(
     return ret
 
 
-def _apply_anthropic_json_workaround(kwargs: dict) -> None:
+def _apply_requesty_options(kwargs: dict, *, stream: bool) -> None:
+    kwargs["extra_body"] = kwargs.get("extra_body", {}) | {
+        "requesty": {"auto_cache": True}
+    }
+    if stream:
+        kwargs["stream_options"] = {"include_usage": True}
+
+
+def _apply_anthropic_json_workaround(
+    kwargs: dict, model: AIModelSpec, reasoning_effort: str | None
+) -> None:
     kwargs.setdefault("tools", []).append(
         {
             "type": "function",
             "function": {
                 "name": "json_output",
+                "description": "Always call this tool to give your final answer.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -922,10 +941,15 @@ def _apply_anthropic_json_workaround(kwargs: dict) -> None:
             },
         }
     )
-    kwargs["tool_choice"] = {
-        "type": "function",
-        "function": {"name": "json_output"},
-    }
+    # Claude rejects forced tool use with thinking, and from v5.1
+    thinking = model.llm_is_thinking_model and reasoning_effort
+    if model.version < 5.1 and not thinking:
+        kwargs["tool_choice"] = {
+            "type": "function",
+            "function": {"name": "json_output"},
+        }
+    else:
+        kwargs["tool_choice"] = "auto"
 
 
 def _extract_anthropic_json_responses(
@@ -940,8 +964,14 @@ def _extract_anthropic_json_responses(
             ) from ValueError(
                 f"Hit {choice.finish_reason=} when generating JSON: {choice.message=}"
             )
-        tool_calls = choice.message.tool_calls or []
-        tool_call = tool_calls[0] if tool_calls else None
+        tool_call = next(
+            (
+                tc
+                for tc in choice.message.tool_calls or []
+                if tc.function.name == "json_output"
+            ),
+            None,
+        )
         if not tool_call or tool_call.function.name != "json_output":
             raise UserError(
                 "Claude was unable to generate a JSON response. Please retry the request with a different prompt, or try a different model."
@@ -1044,9 +1074,13 @@ def chat_completion_msg_to_responses_input_msg(msg: dict) -> list[dict]:
 
 
 def _get_chat_completions_create(
-    model: str, api_key: str | None, base_url: str | None, **kwargs
+    model: str,
+    api_key: str | None,
+    base_url: str | None,
+    provider: ModelProvider | None,
+    **kwargs,
 ):
-    client = get_openai_client(model, api_key, base_url)
+    client = get_openai_client(model, api_key, base_url, provider)
 
     @wraps(client.chat.completions.create)
     def wrapper():
@@ -1347,7 +1381,10 @@ def _run_openai_text(
 
 
 def get_openai_client(
-    model: str, api_key: str | None = None, base_url: str | None = None
+    model: str,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    provider: ModelProvider | None = None,
 ):
     import openai
 
@@ -1356,6 +1393,14 @@ def get_openai_client(
             api_key=api_key or settings.OPENAI_API_KEY,
             max_retries=0,
             base_url=base_url,
+        )
+    elif provider == ModelProvider.requesty:
+        if not settings.REQUESTY_API_KEY:
+            raise ValueError(f"{model} has no Requesty API key. Set REQUESTY_API_KEY.")
+        client = openai.OpenAI(
+            api_key=settings.REQUESTY_API_KEY,
+            max_retries=0,
+            base_url=settings.REQUESTY_BASE_URL,
         )
     elif model.startswith(AZURE_OPENAI_MODEL_PREFIX) and "-ca-" in model:
         client = openai.AzureOpenAI(
@@ -1404,6 +1449,7 @@ def get_openai_client(
         )
     elif model.startswith("AI71ai/"):
         import modal
+
         from modal_functions.agri_llm import app
 
         modal_fn = modal.Function.from_name(app.name, "serve")
@@ -1752,8 +1798,8 @@ def format_chat_entry(
 
 @redis_cache_decorator(ex=3600)  # Cache for 1 hour
 def get_google_auth_token():
-    from google.auth import default
     import google.auth.transport.requests
+    from google.auth import default
 
     credentials, _ = default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
     credentials.refresh(google.auth.transport.requests.Request())

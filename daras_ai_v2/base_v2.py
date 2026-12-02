@@ -447,23 +447,25 @@ class BasePage(BasePageV1):
         if report_ref.is_open:
             self._render_report_dialog(ref=report_ref)
 
-        delete_ref = gui.use_confirm_dialog(key="--delete-run-modal")
-        if picked == self.MENU_DELETE:
-            delete_ref.set_open(True)
-        if delete_ref.is_open:
-            with gui.confirm_dialog(
-                ref=delete_ref,
-                modal_title="#### Are you sure?",
-                confirm_label="Delete",
-                confirm_className="border-danger bg-danger text-white",
-            ):
-                gui.write(
-                    f"Are you sure you want to delete **{self.current_pr.title}**?\n\n"
-                    "This will also delete all the associated versions."
-                )
-        if delete_ref.pressed_confirm:
-            self.current_pr.delete()
-            raise gui.RedirectException(self.app_url())
+        # the dialog's state is posted by the client, so it proves nothing about permission
+        if self.can_delete_current_pr:
+            delete_ref = gui.use_confirm_dialog(key="--delete-run-modal")
+            if picked == self.MENU_DELETE:
+                delete_ref.set_open(True)
+            if delete_ref.is_open:
+                with gui.confirm_dialog(
+                    ref=delete_ref,
+                    modal_title="#### Are you sure?",
+                    confirm_label="Delete",
+                    confirm_className="border-danger bg-danger text-white",
+                ):
+                    gui.write(
+                        f"Are you sure you want to delete **{self.current_pr.title}**?"
+                        "\n\nThis will also delete all the associated versions."
+                    )
+            if delete_ref.pressed_confirm:
+                self.current_pr.delete()
+                raise gui.RedirectException(self.app_url())
 
         if picked == self.MENU_DUPLICATE:
             self._duplicate_and_redirect()
@@ -659,15 +661,7 @@ class BasePage(BasePageV1):
             )
         )
 
-        if (
-            self.request.user
-            and WorkflowAccessLevel.can_user_delete_published_run(
-                workspace=self.current_workspace,
-                user=self.request.user,
-                pr=pr,
-            )
-            and not pr.is_root()
-        ):
+        if self.can_delete_current_pr:
             items.append(
                 TopBarMenuItem(
                     key=self.MENU_DELETE,
@@ -679,6 +673,17 @@ class BasePage(BasePageV1):
             )
 
         return items
+
+    @cached_property
+    def can_delete_current_pr(self) -> bool:
+        """Whether this user may delete the workflow. Never a root recipe."""
+        if not self.is_logged_in():
+            return False
+        return WorkflowAccessLevel.can_user_delete_published_run(
+            workspace=self.current_workspace,
+            user=self.request.user,
+            pr=self.current_pr,
+        )
 
     def can_manage_sharing(self) -> bool:
         """Whether this user may edit workflow visibility."""
@@ -705,7 +710,7 @@ class BasePage(BasePageV1):
         label = format_credits_as_dollars(credits)
 
         notes = [n for n in (self.get_cost_note(), self.additional_notes()) if n]
-        return label, " ".join(n.strip() for n in notes)
+        return label, "\n".join(n.strip() for n in notes)
 
     def _top_bar_integrations(self) -> list[TopBarIntegration]:
         """Channel shortcuts for the bar's right cluster. Recipes with public deployments
@@ -1380,10 +1385,14 @@ class BasePage(BasePageV1):
         ):
             run_state = self.get_run_state(gui.session_state)
             if run_state == RecipeRunState.failed:
-                # Its own scroller: the pane clips rather than scrolls, so a long message -
-                # a traceback, a provider's error body - ran off the bottom with no way to
-                # reach the rest of it. Capped so it cannot crowd out the output either.
-                with gui.div(className="v2-run-error"):
+                # Reserve bounded space above the output and let keyboard users
+                # focus this region to scroll long errors and reach recovery actions.
+                with gui.div(
+                    className="v2-run-error",
+                    tabIndex=0,
+                    role="region",
+                    **{"aria-label": "Run error"},
+                ):
                     self._render_failed_output()
 
             # render outputs

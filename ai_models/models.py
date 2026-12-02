@@ -1,8 +1,10 @@
 import html
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 
+from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
 from daras_ai_v2.preview_img import media_preview_img
 
@@ -33,6 +35,7 @@ class ModelProvider(models.IntegerChoices):
     openai_audio = 16, "Openai Audio"
     openai_responses = 17, "OpenAI Responses"
     litellm_responses = 18, "LiteLLM Responses"
+    requesty = 19, "Requesty"
     azure_openai = 4, "Azure OpenAI"
     google = 2, "Google"
     together_ai = 3, "TogetherAI"
@@ -135,6 +138,19 @@ class AIModelSpec(models.Model):
 
     api_key = models.TextField(blank=True, default="")
     base_url = CustomURLField(blank=True, default="")
+    region = models.TextField(
+        choices=Region.db_choices(),
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Where the model runs, e.g. eu-central-1 or eu. Blank means global. "
+        "Specs with the same label are shown as one model with a card per region.",
+    )
+    zero_data_retention = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="Turn on only after confirming neither the provider nor the router keeps prompts.",
+    )
 
     llm_context_window = models.IntegerField(default=0, verbose_name="Context Window")
     llm_max_output_tokens = models.IntegerField(
@@ -176,15 +192,32 @@ class AIModelSpec(models.Model):
     class Meta:
         verbose_name = "AI Model Spec"
 
+    def clean(self):
+        errors = {}
+        # a redirect must not quietly move a regional run somewhere else
+        if self.redirect_to and self.redirect_to.region != self.region:
+            errors["redirect_to"] = "Must redirect to a model in the same region."
+        # a deprecated target fails the run or chains into a loop
+        elif self.redirect_to and self.redirect_to.is_deprecated:
+            errors["redirect_to"] = "Must redirect to a model that isn't deprecated."
+        if errors:
+            raise ValidationError(errors)
+
     def display_html(self, icon_size: str | None = None) -> str:
+        label = self.label
+        if self.region:
+            # specs that share a label differ only by region in flat lists
+            label = f"{label} · {region_label(self.region)}"
+        # labels and regions can come from Requesty's catalog
+        label = html.escape(label)
         if not self.creator:
-            return self.label
+            return label
         creator_icon = self.creator.html_icon(size=icon_size)
         if not creator_icon:
-            return self.label
+            return label
         return (
             '<span style="display: inline-flex; align-items: center; gap: 0.55rem; vertical-align: -5px;">'
-            f"{creator_icon}<span>{self.label}</span>"
+            f"{creator_icon}<span>{label}</span>"
             "</span>"
         )
 
@@ -194,19 +227,10 @@ class AIModelSpec(models.Model):
     def is_openai_model(self):
         return self.creator and "openai" in self.creator.website_url
 
-    def supports_forced_tool_use(self, *, reasoning_effort: str | None = None) -> bool:
-        if not self.is_anthropic_model():
-            return True
-        # claude 5.1+ doesn't support forced tool use
-        if self.version >= 5.1:
-            return False
-        # claude doesn't support forced tool use with extended thinking
-        if self.llm_is_thinking_model and reasoning_effort:
-            return False
-        return True
-
     def is_anthropic_model(self):
-        return self.creator and "anthropic" in self.creator.website_url
+        return self.model_id.startswith("claude-") or (
+            self.creator and "anthropic" in self.creator.website_url
+        )
 
     def is_google_model(self):
         return (

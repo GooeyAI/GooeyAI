@@ -303,6 +303,13 @@ CLOUDFLARE_PAGES_URL = config(
 MAX_UPLOAD_SIZE = config("MAX_UPLOAD_SIZE", default=1024 * 1024 * 250, cast=int)
 
 GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
+
+# frontend analytics & icon kit: unset (the default) means the script is not rendered
+GOOGLE_ANALYTICS_ID = config("GOOGLE_ANALYTICS_ID", default="")
+GOOGLE_TAG_MANAGER_ID = config("GOOGLE_TAG_MANAGER_ID", default="")
+# Font Awesome Pro kit url, e.g. https://kit.fontawesome.com/<kit-id>.js. Falls back to Font Awesome Free.
+FONTAWESOME_KIT_URL = config("FONTAWESOME_KIT_URL", default="")
+
 FIREBASE_CONFIG = config("FIREBASE_CONFIG", default="")
 
 UBERDUCK_KEY = config("UBERDUCK_KEY", None)
@@ -404,11 +411,12 @@ VERIFIED_EMAIL_DOMAINS = {
     "googlemail.com",
     "hotmail.com",
     "live.com",
-    "icloud.com",
-    "me.com",
     "zohomail.com",
 }
 FIRST_WORKSPACE_FREE_CREDITS = config("WORKSPACE_FREE_CREDITS", 500, cast=int)
+# once all free workspaces together use this many credits in a day, their runs
+# are refused until the next day. 0 disables the limit.
+FREE_CREDITS_DAILY_LIMIT = config("FREE_CREDITS_DAILY_LIMIT", 20_000, cast=int)
 
 ADDON_CREDITS_PER_DOLLAR = config("ADDON_CREDITS_PER_DOLLAR", 100, cast=int)
 ADDON_AMOUNT_CHOICES = [5, 10, 30, 50, 100, 300, 500, 1000]  # USD
@@ -555,6 +563,9 @@ FIREWORKS_API_KEY = config("FIREWORKS_API_KEY", "")
 MISTRAL_API_KEY = config("MISTRAL_API_KEY", "")
 SEA_LION_API_KEY = config("SEA_LION_API_KEY", "")
 PUBLICAI_API_KEY = config("PUBLICAI_API_KEY", "")
+
+REQUESTY_API_KEY = config("REQUESTY_API_KEY", "")
+REQUESTY_BASE_URL = config("REQUESTY_BASE_URL", "https://router.eu.requesty.ai/v1")
 
 MODAL_TOKEN_ID = config("MODAL_TOKEN_ID", "")
 MODAL_TOKEN_SECRET = config("MODAL_TOKEN_SECRET", "")

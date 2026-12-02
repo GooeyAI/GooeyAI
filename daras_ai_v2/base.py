@@ -1217,6 +1217,7 @@ class BasePage:
                         saved_run=published_run.saved_run,
                         public_access=WorkflowAccessLevel.FIND_AND_VIEW,
                         change_notes=change_notes,
+                        photo_url=published_run.photo_url,
                         tags=list(published_run.tags.all()),
                     )
                     raise gui.RedirectException(self.app_url())
@@ -1776,7 +1777,10 @@ class BasePage:
 
     def get_run_cost_credits(self) -> int | None:
         if self.current_sr.price and not self._has_request_changed():
-            return self.current_sr.price
+            called_workflows = self.current_sr.called_functions.aggregate(
+                total=Sum("function_run__price")
+            )
+            return self.current_sr.price + (called_workflows["total"] or 0)
         elif self.price_deferred:
             return None
         else:

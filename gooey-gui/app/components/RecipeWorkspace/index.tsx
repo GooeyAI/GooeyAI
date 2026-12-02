@@ -191,6 +191,16 @@ export function RecipeWorkspacePanes({
               onClick={() => setActiveEditorPane(pane.id)}
             >
               {pane.label}
+              {/* The space is for the tab's accessible name ("Knowledge 4", not
+                  "Knowledge4"); the flex button drops it from layout, the margin spaces it. */}
+              {pane.count ? (
+                <>
+                  {" "}
+                  <span className="recipe-workspace-pane-count">
+                    {pane.count}
+                  </span>
+                </>
+              ) : null}
             </button>
           );
         })}
@@ -198,7 +208,7 @@ export function RecipeWorkspacePanes({
       <div
         // Both: `scrollbar-gutter` keeps the pane's two margins equal, the thin scrollbar
         // is theirs. Still no `pe-*` - that sat on top of the editor's own inset.
-        className="recipe-workspace-pane-scroll gooey-thin-scroll flex-grow-1 overflow-auto pt-2"
+        className="recipe-workspace-pane-scroll gooey-thin-scroll flex-grow-1 pt-2"
         style={{ minHeight: 0 }}
       >
         {panes.map((pane, index) => (
@@ -373,7 +383,7 @@ function CostReading({
 }) {
   let tooltip = `Run cost: ${label}`;
   if (title) {
-    tooltip = `${tooltip} (${title})`;
+    tooltip = `${tooltip}\n${title}`;
   }
   const inner = (
     <>

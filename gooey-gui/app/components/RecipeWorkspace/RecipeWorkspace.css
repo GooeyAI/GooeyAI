@@ -63,6 +63,9 @@
 }
 
 .recipe-workspace-pane-tabs {
+  /* the count badge's height, and its width with a single digit */
+  --recipe-pane-count-size: 24px;
+
   display: flex;
   flex-shrink: 0;
   flex-wrap: nowrap;
@@ -103,6 +106,37 @@
   background: var(--gooey-surface-100) !important;
   color: var(--gooey-ink) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* How many sources or tools the pane holds, as a tag beside the label rather than "(4)" */
+.recipe-workspace-pane-count {
+  /* Taller than the label's line (14px at 120%, set on the button above), so it overhangs
+     that line by half the difference each way: pills with a badge keep the same height as
+     the ones without, whatever the size is set to. */
+  --recipe-pane-count-overhang: calc(
+    (var(--gooey-text-md) * 1.2 - var(--recipe-pane-count-size)) / 2
+  );
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--recipe-pane-count-size);
+  height: var(--recipe-pane-count-size);
+  margin: var(--recipe-pane-count-overhang) 0 var(--recipe-pane-count-overhang)
+    var(--gooey-space-2);
+  padding: 0 var(--gooey-space-1);
+  border-radius: var(--gooey-radius-xs);
+  background: var(--gooey-surface-200);
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-sm);
+  font-weight: var(--gooey-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--gooey-leading-none);
+}
+
+/* the selected pill's fill is close to the badge's, so the badge steps a shade darker */
+.recipe-workspace-pane-tabs > button.pane-active .recipe-workspace-pane-count {
+  background: var(--gooey-row-selected);
 }
 
 .recipe-workspace-pane-tabs > button.pane-active::before {
@@ -176,14 +210,14 @@
   height: 100%;
 }
 
-/* The failure notice above the output. A flex item's automatic minimum size would hold it at
-   its full content height, which the clipping pane above then cuts off - so it is allowed to
-   shrink (`min-height: 0`), bounded (`max-height`) and given the scrollbar itself. */
+/* Reserve the notice's bounded height before sizing the output. Let long errors
+   scroll here rather than shrinking the notice behind a full-height widget. */
 .v2-run-error {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 45%;
+  flex: 0 0 auto;
+  max-height: 35%;
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   width: 100%;
   max-width: 760px;
   margin-inline: auto;
@@ -333,8 +367,13 @@
 }
 
 /* No side padding of its own - the pane's inset is the inset. `scrollbar-gutter` reserves
-   the scrollbar on both edges, so the margins stay equal and content does not jump. */
+   the scrollbar on both edges, so the margins stay equal and content does not jump.
+   Vertical scroll only: a Bootstrap `.row`'s negative gutter margin pokes 12px past the right
+   edge, which drew a horizontal scrollbar across the form for nothing. The left 12px is
+   already clipped the same way. */
 .recipe-workspace-pane-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-gutter: stable both-edges;
 }
 

@@ -515,9 +515,10 @@ files = [
 name = "azure-cognitiveservices-speech"
 version = "1.51.2"
 description = "Microsoft Cognitive Services Speech SDK for Python"
-optional = false
+optional = true
 python-versions = ">=3.7"
 groups = ["main"]
+markers = "extra == \"azure-tts\""
 files = [
     {file = "azure_cognitiveservices_speech-1.51.2-py3-none-macosx_10_14_x86_64.whl", hash = "sha256:5dee702c2864d2fafe16ba17987c7ac1c99128b6c43dd9c0722834ef584c2ed4"},
     {file = "azure_cognitiveservices_speech-1.51.2-py3-none-macosx_11_0_arm64.whl", hash = "sha256:012d9c0e119441bddd5bb6324c127fd2c8f29ff5afff66884a42e83f2315d19c"},
@@ -1469,14 +1470,14 @@ test = ["pytest"]
 
 [[package]]
 name = "ecocost"
-version = "0.2.7"
+version = "0.2.12"
 description = "Per-run carbon, energy and water estimates for AI inference, with computed confidence and sourced inputs"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "ecocost-0.2.7-py3-none-any.whl", hash = "sha256:65af00d1253e42c8f149be80d9778fbbb13a6a4bbeb54bf27e8ccc14950048c0"},
-    {file = "ecocost-0.2.7.tar.gz", hash = "sha256:12131a23065381b2bd880f718b45b6493be6f3ee279c4145d77276dcabe798da"},
+    {file = "ecocost-0.2.12-py3-none-any.whl", hash = "sha256:7931a2ab51f574f4479a5b696dcbfe9550f499e936e43e08fc0466e1b07c0c9e"},
+    {file = "ecocost-0.2.12.tar.gz", hash = "sha256:fa1495fd5bcbdca457a043bc4bf594497c7c53f34ed85f2832878e8becf835b8"},
 ]
 
 [package.dependencies]
@@ -3779,24 +3780,6 @@ files = [
 [package.dependencies]
 livekit-agents = ">=1.8.11"
 mistralai = {version = ">=3.5.0,<4.0.0", extras = ["realtime"]}
-
-[[package]]
-name = "livekit-plugins-noise-cancellation"
-version = "0.2.5"
-description = "Livekit plugin for noise cancellation of inbound AudioStream"
-optional = false
-python-versions = ">=3.9"
-groups = ["main"]
-files = [
-    {file = "livekit_plugins_noise_cancellation-0.2.5-py3-none-macosx_10_9_x86_64.whl", hash = "sha256:b327424a70a4d4f2ce9a52144fa62f68372b644951a738b12c104cb4f2a15b6b"},
-    {file = "livekit_plugins_noise_cancellation-0.2.5-py3-none-macosx_11_0_arm64.whl", hash = "sha256:584211137dc732ac882fb11a40c35888250c74a8806e46a21ce1fd57a05c1c1e"},
-    {file = "livekit_plugins_noise_cancellation-0.2.5-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:47050db446693e1a260339f5c45b025cd2b6030516a80e976d90ebaa4eef687c"},
-    {file = "livekit_plugins_noise_cancellation-0.2.5-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:535e510d92e0a36e33f60c2ddd4de0da3cbfd21fe02d767f5839b421b5bea9fb"},
-    {file = "livekit_plugins_noise_cancellation-0.2.5-py3-none-win_amd64.whl", hash = "sha256:5879d28120a6b47a7d557832d9432683710987f79e9b514171898be36534380b"},
-]
-
-[package.dependencies]
-livekit = ">=0.21.3"
 
 [[package]]
 name = "livekit-plugins-openai"
@@ -8787,7 +8770,10 @@ enabler = ["pytest-enabler (>=3.4)"]
 test = ["big-O", "jaraco.functools", "jaraco.itertools", "jaraco.test", "more_itertools", "pytest (>=6,!=8.1.*)", "pytest-ignore-flaky"]
 type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 
+[extras]
+azure-tts = ["azure-cognitiveservices-speech"]
+
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.13"
-content-hash = "5859ea02285bcec43241a069c6182b2d92a9a55835e4b7d6d12b29f8be378da7"
+content-hash = "3ee0890e7d9085d9edd05094837eb65bef73f9ace39ceba0cce17fa712aabd7f"

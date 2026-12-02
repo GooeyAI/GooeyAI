@@ -15,15 +15,14 @@ from daras_ai_v2.base_v2 import (
     BasePage,
     RecipeTabs,
     deferred_pane,
+    format_credits_as_dollars,
 )
 from daras_ai_v2.bot_integration_widgets import integrations_welcome_screen
 from daras_ai_v2.doc_search_settings_widgets import bulk_documents_uploader
 from daras_ai_v2.fastapi_tricks import get_api_route_url
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.integrations_tab import render_integrations_tab
-from daras_ai_v2.language_model_settings_widgets import (
-    language_model_selector,
-)
+from daras_ai_v2.language_model_settings_widgets import language_model_picker
 from daras_ai_v2.web_widget_embed import (
     get_chat_widget_messages,
     load_chat_widget_lib,
@@ -42,42 +41,19 @@ from gooey_gui.types.recipe_workspace_props import (
     RecipeWorkspacePanesProps,
     WorkspaceEditorPane,
 )
+from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
+from recipes.TextToSpeech import TextToSpeechPage
 from recipes.VideoBots import VideoBotsPage
 from widgets.switch_with_section import switch_with_section
 from widgets.workflow_bulk_runs_list import render_workflow_bulk_runs_list
 
-# The "Model <selector>" row above the instructions editor.
+# The model picker and Variables row above the instructions editor.
 MODEL_ROW_CSS = """
-/* app.css gives `.gui-input` a `margin-bottom: .9rem` meant for stacked form fields; on a
-   one-line row it just pushes the editor down. Scoped rather than changed on the widget:
-   `.<hash> .gui-input` outranks a bare `.gui-input`, so it needs no `!important` and leaks
-   nowhere. */
-& .gui-input {
-    margin-bottom: 0;
-}
-
-/* Match the pane strip's pills (14px). Neither react-select nor
-   `AIModelSpec.display_html()` sets a font size, so the control was inheriting the page's 1rem
-   and reading a size larger than the tabs directly above it. Set on the wrapper so the value,
-   the placeholder and the open menu all shift together. */
-& .gui-input-select {
+/* The Variables button, at the pane pills' 14px. It carried Bootstrap's `.small`, which is
+   0.875 *em* - a share of the button's own font-size rather than the root's - so it read a
+   step larger. Scoped under the styled class, so it outranks `.btn` without `!important`. */
+& .btn {
     font-size: 0.875rem;
-}
-
-/* The Variables button, to the same size. It carried Bootstrap's `.small`, which is 0.875
-   *em* - a share of the button's own font-size rather than the root's - so beside a control
-   pinned to 0.875rem it still read a step larger. The row holds no other button; scoped
-   under the styled class, so it outranks `.btn` without `!important`. */
-& button {
-    font-size: 0.875rem;
-}
-
-/* ...and the pills' 10px corners. `gui.selectbox` renders react-select with no
-   `classNamePrefix`, so its control has only emotion-generated classes (`css-xxxxx-control`) -
-   hence the attribute match on the one stable part of that name. Scoped under two classes, so
-   it outranks emotion's own single-class rule without `!important`. */
-& .gui-input-select [class*="-control"] {
-    border-radius: 10px;
 }
 """
 
@@ -101,9 +77,24 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
     wins. `VideoBotsPage` supplies the models, the pipeline and the cost maths.
     """
 
+    # set in the model picker's dialog instead
+    reasoning_effort_in_settings = False
+
     @classmethod
     def get_runner_page_cls(cls):
         return VideoBotsPage
+
+    def additional_notes(self):
+        lines = [
+            f"{label}: {format_credits_as_dollars(credits)}"
+            for label, credits in self.get_cost_parts()
+        ]
+        if (
+            gui.session_state.get("tts_provider")
+            == TextToSpeechProviders.ELEVEN_LABS.name
+        ):
+            lines.append(f"ElevenLabs: {TextToSpeechPage().get_cost_note().strip('*')}")
+        return "\n".join(lines)
 
     def _render_running_output(self):
         # The embedded widget renders its own running state. Do not call scrollIntoView:
@@ -267,7 +258,8 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
                 self._about_pane_card(icon, label, ConfigPane.llm_instructions)
             )
             kinds.append("Model")
-        if documents := len(gui.session_state.get("documents") or []):
+        counts = self._pane_counts()
+        if documents := counts[ConfigPane.knowledge.value]:
             noun = "source" if documents == 1 else "sources"
             cards.append(
                 self._about_pane_card(
@@ -275,7 +267,7 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
                 )
             )
             kinds.append("Knowledge base")
-        if tools := len(gui.session_state.get("functions") or []):
+        if tools := counts[ConfigPane.tools.value]:
             noun = "Tool" if tools == 1 else "Tools"
             cards.append(
                 self._about_pane_card(
@@ -343,7 +335,8 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
             ),
             debug_pane,
         ]
-        with gui.model_component(RecipeWorkspacePanesProps(panes=panes)):
+        panes_ctx = gui.model_component(RecipeWorkspacePanesProps(panes=panes))
+        with panes_ctx:
             with gui.div():
                 self._render_llm_instructions_pane()
             with gui.div():
@@ -357,9 +350,27 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
             with gui.div():
                 if debug_loaded:
                     self.render_debug_pane()
+        # Counted only now: the pane bodies change these lists as they render (Tools adds
+        # its new row on "Add"), and counting first would leave the pill one step behind.
+        self._add_pane_counts(panes_ctx.node.props["panes"])
 
         # nothing in this column submits any more; the top bar owns Run
         return False
+
+    def _add_pane_counts(self, panes: list[dict]):
+        """The counts the About cards show, kept on the pills as a badge beside the label.
+        A zero is left off, as the About page leaves off empty cards."""
+        counts = self._pane_counts()
+        for pane in panes:
+            if count := counts.get(pane["id"]):
+                pane["count"] = count
+
+    def _pane_counts(self) -> dict[str, int]:
+        """Knowledge sources and tools, as the About cards and the pane pills count them."""
+        return {
+            ConfigPane.knowledge.value: len(gui.session_state.get("documents") or []),
+            ConfigPane.tools.value: len(gui.session_state.get("functions") or []),
+        }
 
     def _render_variables_button(self):
         """Variables beside the prompt that references them: a count on the button, the
@@ -368,11 +379,14 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
         ref = gui.use_alert_dialog(key="variables-modal")
         # "(0)" reads as a broken counter rather than an empty list, so it is left off
         count = len(self.variable_names())
+        text = "Variables" + (f" ({count})" if count else "")
+        # icon only on phones, where the picker needs the width; aria-label keeps the name
         if gui.button(
-            f"{icons.variables} Variables" + (f" ({count})" if count else ""),
+            f'{icons.variables}<span class="d-none d-md-inline"> {text}</span>',
             type="tertiary",
             className="mb-0 p-2 text-nowrap ms-auto fw-normal",
             key="open-variables",
+            **{"aria-label": text},
         ):
             ref.set_open(True)
         if not ref.is_open:
@@ -395,22 +409,15 @@ class VideoBotsPageV2(BasePage, VideoBotsPage):
             self._render_variables_editor(heading=False)
 
     def _render_llm_instructions_pane(self):
-        """Model selector pinned on top, editor filling the height that is left."""
+        """Model picker pinned on top, editor filling the height that is left."""
         with gui.div(className="d-flex flex-column h-100", style=dict(minHeight=0)):
-            # a compact row - small label left, selector right - rather than v1's full-width
-            # heading and field, so the editor gets the height instead.
+            # a compact row rather than v1's full-width heading and field, so the editor
+            # gets the height instead
             with (
                 gui.styled(MODEL_ROW_CSS),
                 gui.div(className="d-flex align-items-center gap-3 mb-2 flex-shrink-0"),
             ):
-                gui.html('<span class="text-muted small">Model</span>')
-                # a fixed width rather than a percentage: the selector holds one model name,
-                # so it should not keep growing with the pane. Capped as a share of the pane
-                # too, so it still fits when the Builder squeezes the column.
-                with gui.div(
-                    style=dict(width="14rem", maxWidth="45%"), className="m-0"
-                ):
-                    language_model_selector(label="")
+                language_model_picker()
                 self._render_variables_button()
 
             with (
