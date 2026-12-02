@@ -47,16 +47,23 @@ def test_confidence_is_the_least_sure_run():
 def test_render_draws_table_and_charts():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
+        mock.patch.object(
+            bulk_eco_cost.gui,
+            "columns",
+            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
+        ),
         mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
     ):
         bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
-    header, *body = table.call_args.args[0]
-    assert header[0] == "Workflow" and header[-1] == "Confidence"
-    assert body[0][:4] == ["A", 2, 200, 50]
-    assert body[0][-1] == "low (1 high, 1 low)"
-    # the metric grid, then the per-run box plot
-    assert chart.call_count == 2
+    df = table.call_args.args[0]
+    assert list(df.columns)[0] == "Workflow" and list(df.columns)[-1] == "Confidence"
+    first = df.iloc[0].tolist()
+    assert first[:4] == ["A", 2, "200", "50"]
+    assert first[-1] == "low (1 high, 1 low)"
+    # tokens, carbon, water, energy, then the per-run box plot
+    assert chart.call_count == 5
 
 
 def test_render_nothing_without_rows():
@@ -78,7 +85,9 @@ def test_run_urls_come_from_each_workflows_run_url_column():
             "(Copilot v1) Output Text": ["x", "y", ""],
         }
     )
-    assert bulk_eco_cost.bulk_run_urls_from_output([df], "Run URL") == [
+    assert bulk_eco_cost.bulk_run_urls_from_output(
+        [df], "Run URL", default_workflow="1"
+    ) == [
         ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u"),
         ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
         ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u"),
@@ -108,3 +117,39 @@ def test_eco_rows_from_run_urls_look_up_each_saved_run_once():
     assert filt.call_args.kwargs["run_id__in"] == {"r1", "r2", "missing"}
     assert [r.workflow for r in rows] == ["A", "B"]
     assert [c.kwargs["sr"] for c in row.call_args_list] == srs
+
+
+def test_a_bare_run_url_column_is_the_first_workflows():
+    import pandas as pd
+
+    df = pd.DataFrame({"Run URL": ["https://gooey.ai/a?run_id=r1", ""]})
+    assert bulk_eco_cost.bulk_run_urls_from_output(
+        [df], "Run URL", default_workflow="My Copilot"
+    ) == [("My Copilot", "https://gooey.ai/a?run_id=r1")]
+
+
+def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
+    import pandas as pd
+
+    bulk_sr = mock.Mock(
+        state=dict(run_urls=["u1"], output_columns={"run_url": "Run URL"})
+    )
+    workflows = [("Copilot", mock.Mock(id=1))]
+    with (
+        mock.patch.object(
+            bulk_eco_cost, "bulk_workflow_labels", return_value=workflows
+        ),
+        mock.patch.object(
+            bulk_eco_cost, "bulk_eco_cost_rows_from_run_urls", return_value=[]
+        ),
+        mock.patch.object(
+            bulk_eco_cost,
+            "bulk_eco_cost_rows_from_sub_runs",
+            return_value=[_row("Copilot", 1.0)],
+        ) as sub_runs,
+    ):
+        rows = bulk_eco_cost.bulk_eco_cost_rows_for_past_run(
+            bulk_sr, [pd.DataFrame({"Run URL": ["x"]})]
+        )
+    sub_runs.assert_called_once_with(bulk_sr, workflows)
+    assert [r.workflow for r in rows] == ["Copilot"]
