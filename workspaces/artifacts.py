@@ -105,7 +105,7 @@ def record_artifact_changes(
         )
         publish_draft(artifact, draft, user=user)
         if live:
-            refresh_unedited_drafts(artifact, old=live.draft, new=draft)
+            refresh_unedited_drafts(artifact, old=live, new=draft)
         made.append(draft)
         if created and builder_sr:
             ArtifactChat.objects.update_or_create(
@@ -120,17 +120,21 @@ def record_artifact_changes(
 
 
 def refresh_unedited_drafts(
-    artifact: Artifact, *, old: ArtifactDraft, new: ArtifactDraft
+    artifact: Artifact, *, old: ArtifactVersion, new: ArtifactDraft
 ) -> None:
     """
-    A run that writes the live folder itself makes `new` live. Drafts copied from the
-    previous live version `old` and not edited since - such as the one an Ask Gooey message
-    made on send, before it ran a function that wrote the folder - would undo that on
-    Update, so they take the new live files. Drafts with edits are left as they are.
+    A run that writes the live folder itself makes `new` live. Unpublished drafts made
+    since the previous live version `old` that still hold its files - such as the ones Ask
+    Gooey messages made on send, before one ran a function that wrote the folder - would
+    undo that on Update, so they take the new live files. Drafts with edits, and the
+    drafts of published versions, are left as they are.
     """
     workspace = artifact.workspace
-    old_files = get_dir_fingerprint(workspace, draft_dir(old))
-    for draft in artifact.drafts.filter(based_on=old).exclude(id=new.id):
+    old_files = get_dir_fingerprint(workspace, draft_dir(old.draft))
+    drafts = artifact.drafts.filter(
+        versions__isnull=True, created_at__gte=old.created_at
+    ).exclude(id=new.id)
+    for draft in drafts:
         if get_dir_fingerprint(workspace, draft_dir(draft)) != old_files:
             continue
         copy_dir(workspace, draft_dir(new), draft_dir(draft))
