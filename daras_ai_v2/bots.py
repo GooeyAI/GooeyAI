@@ -128,6 +128,7 @@ class BotInterface:
     run_status = "Starting..."
 
     request_overrides: dict | None = None
+    allowed_request_fields: tuple[str, ...] | None = None
 
     def __init__(self):
         assert self.convo, "A conversation must be set"
@@ -557,8 +558,15 @@ def _process_and_send_msg(
     if bot.user_language:
         body["user_language"] = bot.user_language
     if bot.request_overrides:
-        body.update(bot.request_overrides)
-        body["variables"] = variables | bot.request_overrides.get("variables", {})
+        overrides = bot.request_overrides
+        if bot.allowed_request_fields is not None:
+            overrides = {
+                field: value
+                for field, value in overrides.items()
+                if field in bot.allowed_request_fields
+            }
+        body.update(overrides)
+        body["variables"] = variables | overrides.get("variables", {})
     message_thread = MessageThread.objects.get_or_create(
         bot_conversation=bot.convo,
         defaults=dict(title=input_text),
