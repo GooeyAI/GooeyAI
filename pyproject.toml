@@ -98,7 +98,7 @@ modal = "^1.0.3"
 livekit-agents = { extras = ["anthropic", "google", "groq", "mistralai", "openai", "silero", "turn-detector", "utils"], version = "^1.8.11" }
 google-genai = "^2.34.0"
 composio = "^0.13.1"
-ecocost = "^0.2.12"
+ecocost = "^0.2.14"
 
 [tool.poetry.extras]
 azure-tts = ["azure-cognitiveservices-speech"]
