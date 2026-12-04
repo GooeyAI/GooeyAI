@@ -12,11 +12,23 @@ import type {
 import "./BulkProgressCard.css";
 import type { CustomComponentProps } from "~/components";
 
-export function BulkProgressCard({
+export function BulkProgressCard(
+  props: CustomComponentProps & BulkProgressCardProps
+) {
+  // the card sizes itself to this wrapper (a CSS container), not the viewport,
+  // so it lays out the same in a narrow desktop column as on a phone
+  return (
+    <div className="bulk-progress-container">
+      <BulkProgressCardBody {...props} />
+    </div>
+  );
+}
+
+function BulkProgressCardBody({
   snapshot,
   rerun_all_key,
   retry_failed_key,
-}: CustomComponentProps & BulkProgressCardProps) {
+}: BulkProgressCardProps) {
   const liveElapsedSeconds = useLiveElapsedSeconds(
     snapshot.elapsed_seconds,
     snapshotTicksElapsed(snapshot)
@@ -47,7 +59,7 @@ export function BulkProgressCard({
           </div>
         </div>
         <div className="bulk-progress-summary-grid">
-          <SummaryStat label="Total runs" value={model.totalRuns}>
+          <SummaryStat label="Runs" value={model.totalRuns}>
             {model.failedRuns ? (
               <span className="bulk-progress-failed-count">
                 <i
@@ -66,7 +78,7 @@ export function BulkProgressCard({
           <SummaryStat label="Credits" value={model.credits}>
             {model.averageCredits}
           </SummaryStat>
-          <SummaryStat label="Total time" value={model.totalTime}>
+          <SummaryStat label="Time" value={model.totalTime}>
             {model.averageRunTime}
           </SummaryStat>
         </div>
