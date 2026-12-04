@@ -239,19 +239,20 @@ function buildRetryAction(
   failedRuns: number,
   remainingRuns: number
 ): RetryAction | null {
+  // an unfinished (stopped / crashed) run resumes, which also retries its
+  // failed sub-runs; a finished run only has failures left to retry
   const count = failedRuns + remainingRuns;
-  if (!count) {
-    return null;
+  if (remainingRuns) {
+    return { count, label: "Resume", icon: "fa-solid fa-play" };
   }
-  let label: string;
-  if (!remainingRuns) {
-    label = `Retry ${failedRuns} failed`;
-  } else if (!failedRuns) {
-    label = `Resume ${remainingRuns} remaining`;
-  } else {
-    label = `Retry ${failedRuns} failed + ${remainingRuns} remaining`;
+  if (failedRuns) {
+    return {
+      count,
+      label: `Retry ${failedRuns} failed`,
+      icon: "fa-solid fa-arrows-rotate",
+    };
   }
-  return { count, label };
+  return null;
 }
 
 function appendCreditsAndElapsed(

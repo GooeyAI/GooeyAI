@@ -145,7 +145,7 @@ function RerunAllActions({
           type="submit"
           value="1"
         >
-          <i aria-hidden="true" className="fa-solid fa-arrows-rotate" />
+          <i aria-hidden="true" className={retry.icon} />
           {retry.label}
         </button>
       ) : null}

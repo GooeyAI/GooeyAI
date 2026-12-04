@@ -29,6 +29,7 @@ export type DetailDisplay = {
 export type RetryAction = {
   count: number;
   label: string;
+  icon: string;
 };
 
 export type CompleteCardModel = {
