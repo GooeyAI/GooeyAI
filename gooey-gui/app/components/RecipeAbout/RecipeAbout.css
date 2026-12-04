@@ -520,7 +520,7 @@
 .v2-about .v2-about-stat {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--gooey-space-1);
   flex: 0 0 var(--v2-about-card-size);
   min-height: var(--v2-about-card-size);

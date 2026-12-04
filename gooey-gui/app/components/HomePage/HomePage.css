@@ -219,12 +219,6 @@
   margin-bottom: 0;
 }
 
-/* the owner toggle shares the line with that dropdown, so it takes the same
-   height - FILTER_HEIGHT in HistoryPage.tsx */
-.history-header-controls .btn-group .btn {
-  min-height: 38px;
-}
-
 /* Phone: the controls take the full row and centre. `safe` drops the tabs back to
    flex-start once they overflow - centred overflow can't be scrolled back. */
 @media (max-width: 425px) {
@@ -238,10 +232,6 @@
   }
 
   .history-type-filter {
-    width: 100%;
-  }
-
-  .history-header-controls .btn-group {
     width: 100%;
   }
 }

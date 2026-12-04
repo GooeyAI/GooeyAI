@@ -7,7 +7,6 @@ import gooey_gui as gui
 from app_users.models import AppUser
 from bots.models import SavedRun
 from bots.models.workflow import Workflow, WorkflowMetadata
-from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import icons
 from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.meta_content import raw_build_meta_tags
@@ -36,14 +35,8 @@ META_TITLE = "History • Gooey.AI"
 META_DESCRIPTION = "Your run history on Gooey.AI"
 
 HISTORY_PAGE_SIZE = 24
-# a workspace can be named anything, and this label shares the heading's line
-WORKSPACE_NAME_MAXLEN = 30
 
 app = CustomAPIRouter()
-
-OWNER_PARAM = "for"
-OWNER_ALL = "all"
-OWNER_ME = "me"
 
 
 @gui.route(app, "/history/", "/history/{surface}/")
@@ -72,61 +65,23 @@ def render(
         raise gui.RedirectException(_surface_href(DEFAULT_SURFACE, workflow))
 
     workspace = get_current_workspace(user, request.session)
-    mine_only = request.query_params.get(OWNER_PARAM, OWNER_ME) != OWNER_ALL
     cards, load_more_href = _load_history(
         user=user,
         workspace=workspace,
         surface=surface,
         workflow=workflow,
-        mine_only=mine_only,
         request=request,
     )
 
     gui.model_component(
         HistoryPageProps(
-            owner_options=_build_owner_options(
-                user, workspace, surface, workflow, mine_only
-            ),
-            workflow_options=_build_workflow_options(surface, workflow, mine_only),
-            surface_tabs=_build_surface_tabs(surface, surfaces, workflow, mine_only),
+            workflow_options=_build_workflow_options(surface, workflow),
+            surface_tabs=_build_surface_tabs(surface, surfaces, workflow),
             cards=cards,
             load_more_href=load_more_href,
             empty_message=f"No {surface_label(surface).lower()} yet.",
         )
     )
-
-
-def _build_owner_options(
-    user: AppUser,
-    workspace: Workspace,
-    surface: SavedRun.Surface,
-    workflow: Workflow | None,
-    mine_only: bool,
-) -> list[SurfaceTabData]:
-    # a personal workspace holds nobody else's runs, so there is nothing to choose between
-    if workspace.is_personal:
-        return []
-    return [
-        SurfaceTabData(
-            id=OWNER_ME,
-            title="Just me",
-            icon=(
-                f'<img src="{user.get_photo()}" alt=""'
-                f' style="width: 20px; height: 20px; border-radius: 50%;">'
-            ),
-            href=_surface_href(surface, workflow, mine_only=True),
-            active=mine_only,
-        ),
-        SurfaceTabData(
-            id=OWNER_ALL,
-            title=truncate_text_words(
-                workspace.display_name(user), maxlen=WORKSPACE_NAME_MAXLEN
-            ),
-            icon=workspace.html_icon(size="20px"),
-            href=_surface_href(surface, workflow, mine_only=False),
-            active=not mine_only,
-        ),
-    ]
 
 
 def parse_workflow(slug: str) -> Workflow | None:
@@ -153,7 +108,6 @@ def _load_history(
     workspace: Workspace,
     surface: SavedRun.Surface,
     workflow: Workflow | None,
-    mine_only: bool,
     request: Request,
 ) -> tuple[list[WorkflowCardData], str | None]:
     # uses the ["workspace", "surface", "-updated_at"] index on SavedRun
@@ -165,8 +119,6 @@ def _load_history(
     )
     if workflow is not None:
         qs = qs.filter(workflow=workflow)
-    if mine_only:
-        qs = qs.filter(uid=user.uid)
 
     runs, next_cursor = paginate_queryset(
         qs=qs,
@@ -184,13 +136,12 @@ def _load_history(
 def _build_workflow_options(
     surface: SavedRun.Surface,
     active_workflow: Workflow | None,
-    mine_only: bool,
 ) -> list[WorkflowFilterOption]:
     options = [
         WorkflowFilterOption(
             id="",
             title=f"{icons.example}&nbsp; Any",
-            href=_surface_href(surface, mine_only=mine_only),
+            href=_surface_href(surface),
             active=active_workflow is None,
         )
     ]
@@ -206,7 +157,7 @@ def _build_workflow_options(
             WorkflowFilterOption(
                 id=workflow.page_cls.canonical_slug(),
                 title=f"{metadata.emoji} {metadata.short_title}",
-                href=_surface_href(surface, workflow, mine_only=mine_only),
+                href=_surface_href(surface, workflow),
                 active=workflow == active_workflow,
             )
         )
@@ -230,14 +181,13 @@ def _build_surface_tabs(
     active: SavedRun.Surface,
     surfaces: list[SavedRun.Surface],
     workflow: Workflow | None,
-    mine_only: bool,
 ) -> list[SurfaceTabData]:
     return [
         SurfaceTabData(
             id=surface.name,
             title=surface_label(surface),
             icon=SURFACE_ICONS.get(surface),
-            href=_surface_href(surface, workflow, mine_only=mine_only),
+            href=_surface_href(surface, workflow),
             active=surface == active,
         )
         for surface in surfaces
@@ -247,14 +197,10 @@ def _build_surface_tabs(
 def _surface_href(
     surface: SavedRun.Surface,
     workflow: Workflow | None = None,
-    *,
-    mine_only: bool = True,
 ) -> str:
     href = furl(get_route_path(history_page, path_params={"surface": surface.name}))
     if workflow is not None:
         href.args["workflow"] = workflow.page_cls.canonical_slug()
-    if not mine_only:
-        href.args[OWNER_PARAM] = OWNER_ALL
     return str(href)
 
 
