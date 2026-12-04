@@ -15,7 +15,9 @@ from gooey_gui.types.bulk_progress_props import (
 from widgets.bulk_progress_state import is_bulk_progress_complete
 
 
-def render_bulk_runner_progress(*, is_cancelled: bool) -> None:
+def render_bulk_runner_progress(
+    *, is_cancelled: bool, retry_failed_key: str | None = None
+) -> None:
     session = gui.session_state
     progress = session.get("bulk_progress")
     if not progress:
@@ -43,6 +45,8 @@ def render_bulk_runner_progress(*, is_cancelled: bool) -> None:
         BulkProgressCardProps(
             snapshot=snapshot,
             rerun_all_key="-submit-workflow",
+            # runs from before sub runs were tracked can't be retried selectively
+            retry_failed_key=retry_failed_key if session.get("sub_runs") else None,
         )
     )
 

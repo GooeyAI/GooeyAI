@@ -5,6 +5,7 @@ import { formatCredits, formatElapsed } from "./bulkProgressFormat";
 import type {
   BulkProgressCardProps,
   DetailDisplay,
+  RetryAction,
   WorkflowDisplay,
 } from "./bulkProgress.types";
 
@@ -14,6 +15,7 @@ import type { CustomComponentProps } from "~/components";
 export function BulkProgressCard({
   snapshot,
   rerun_all_key,
+  retry_failed_key,
 }: CustomComponentProps & BulkProgressCardProps) {
   const liveElapsedSeconds = useLiveElapsedSeconds(
     snapshot.elapsed_seconds,
@@ -25,8 +27,16 @@ export function BulkProgressCard({
     return (
       <div className="bulk-progress-card bulk-progress-card-complete">
         <div className="bulk-progress-complete-header">
-          <span className="bulk-progress-status-icon">
-            <i className="fa-solid fa-check" />
+          <span
+            className={`bulk-progress-status-icon${
+              model.failedRuns ? " bulk-progress-status-icon-warning" : ""
+            }`}
+          >
+            <i
+              className={`fa-solid ${
+                model.failedRuns ? "fa-exclamation" : "fa-check"
+              }`}
+            />
           </span>
           <div>
             <div className="bulk-progress-kicker">
@@ -36,7 +46,7 @@ export function BulkProgressCard({
         </div>
         <div className="bulk-progress-summary-grid">
           <SummaryStat label="Total runs" value={model.totalRuns}>
-            all completed
+            {model.failedRuns ? `${model.failedRuns} failed` : "all completed"}
           </SummaryStat>
           <SummaryStat label="Rows" value={model.totalRows}>
             {model.rowsCaption}
@@ -51,6 +61,8 @@ export function BulkProgressCard({
         <RerunAllActions
           rerunAllKey={rerun_all_key}
           showRerun={model.showRerun}
+          retryFailedKey={retry_failed_key}
+          retry={model.retry}
         />
       </div>
     );
@@ -90,6 +102,8 @@ export function BulkProgressCard({
       <RerunAllActions
         rerunAllKey={rerun_all_key}
         showRerun={model.showRerun}
+        retryFailedKey={retry_failed_key}
+        retry={model.retry}
       />
     </div>
   );
@@ -98,9 +112,13 @@ export function BulkProgressCard({
 function RerunAllActions({
   rerunAllKey,
   showRerun,
+  retryFailedKey,
+  retry,
 }: {
   rerunAllKey?: string | null;
   showRerun: boolean;
+  retryFailedKey?: string | null;
+  retry: RetryAction | null;
 }) {
   if (!rerunAllKey || !showRerun) {
     return null;
@@ -108,6 +126,17 @@ function RerunAllActions({
 
   return (
     <div className="bulk-progress-actions">
+      {retryFailedKey && retry ? (
+        <button
+          className="btn btn-theme btn-secondary bulk-progress-action"
+          name={retryFailedKey}
+          type="submit"
+          value="1"
+        >
+          <i aria-hidden="true" className="fa-solid fa-arrows-rotate" />
+          {retry.label}
+        </button>
+      ) : null}
       <button
         className="btn btn-theme btn-tertiary bulk-progress-action"
         name={rerunAllKey}

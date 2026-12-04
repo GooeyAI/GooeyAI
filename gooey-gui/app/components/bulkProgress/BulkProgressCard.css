@@ -400,6 +400,10 @@
   white-space: normal;
 }
 
+.bulk-progress-status-icon.bulk-progress-status-icon-warning {
+  background: #b54708;
+}
+
 .bulk-progress-complete-header {
   align-items: center;
   display: flex;

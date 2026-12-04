@@ -25,6 +25,7 @@ class BulkEvalProgress(BaseModel):
 
 class BulkProgressUnitCounts(BaseModel):
     completed_unit_runs: int = 0
+    failed_unit_runs: int = 0
     total_unit_runs: int = 0
     total_rows: int = 0
     current_row_number: int = 0
@@ -96,3 +97,4 @@ class BulkProgressCardProps(BaseModel):
 
     snapshot: BulkProgressSnapshot
     rerun_all_key: str | None = None
+    retry_failed_key: str | None = None

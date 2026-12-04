@@ -44,6 +44,18 @@ if typing.TYPE_CHECKING:
     import pandas as pd
 
 
+RETRY_FAILED_KEY = "-bulk-retry-failed"
+RETRY_SUB_RUNS_KEY = "__bulk_retry_sub_runs"
+
+
+class BulkSubRun(BaseModel):
+    doc_ix: int
+    df_ix: int
+    url_ix: int
+    run_url: HttpUrlStr
+    error_msg: str | None = None
+
+
 class BulkRunnerPage(BasePage):
     title = "Bulk Runner"
     explore_image = "https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/87f35df4-88d7-11ee-aac9-02420a00016b/Bulk%20Runner.png.png"
@@ -101,6 +113,14 @@ _(optional)_ Add one or more Gooey.AI Evaluator Workflows to evaluate the result
             title="Evaluation Run URLs",
             description="""
 List of URLs to the evaluation runs that you requested.
+            """,
+        )
+
+        sub_runs: list[BulkSubRun] | None = Field(
+            None,
+            title="Sub Runs",
+            description="""
+Each workflow run started for a row group, with its error message if it failed.
             """,
         )
 
@@ -250,8 +270,12 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_documents(state)
 
     def render_output(self):
+        if gui.session_state.pop(RETRY_FAILED_KEY, None):
+            self.retry_failed_sub_runs()
+
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
+            retry_failed_key=RETRY_FAILED_KEY,
         )
 
         eval_runs = gui.session_state.get("eval_runs")
@@ -287,6 +311,21 @@ To understand what each field represents, check out our [API docs](https://api.g
                 )
                 gui.data_table(file)
 
+    def retry_failed_sub_runs(self):
+        """
+        Start a new bulk run with the same inputs as the current run.
+        Sub runs that succeeded in the current run are reused,
+        and only the ones that failed (or never ran) are run again.
+        """
+        prev_state = self.current_sr.to_dict()
+        # retry exactly what the current run did, even if the form was edited
+        for field_name in self.RequestModel.model_fields:
+            if field_name in prev_state:
+                gui.session_state[field_name] = prev_state[field_name]
+        self.submit_and_redirect(
+            unsaved_state={RETRY_SUB_RUNS_KEY: prev_state.get("sub_runs") or []},
+        )
+
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
             return
@@ -315,6 +354,10 @@ To understand what each field represents, check out our [API docs](https://api.g
         import pandas as pd
 
         response.output_documents = []
+        response.sub_runs = []
+        reusable_sub_runs = get_reusable_sub_run_urls(
+            gui.session_state.get(RETRY_SUB_RUNS_KEY)
+        )
         array_columns = set()
         dfs = [read_df_any(doc) for doc in request.documents]
         total_rows = sum(len(df) for df in dfs)
@@ -345,29 +388,46 @@ To understand what each field represents, check out our [API docs](https://api.g
                 for url_ix, request_body, page_cls, sr, pr in build_requests_for_df(
                     df, request, df_ix, arr_len, array_columns
                 ):
-                    result, sr = sr.submit_api_call(
-                        workspace=self.current_workspace,
-                        current_user=self.request.user,
-                        request_body=request_body,
-                        parent_pr=pr,
-                        surface=SavedRun.Surface.bulk,
+                    reused_sr = load_reusable_sub_run(
+                        reusable_sub_runs.get((doc_ix, df_ix, url_ix))
                     )
-                    yield progress.workflow_started(
-                        response,
-                        current_row_number=row_offset + df_ix + 1,
-                        workflow_number=url_ix + 1,
-                        page_cls=page_cls,
-                        sr=sr,
-                        pr=pr,
-                        request_body=request_body,
-                    )
-                    sr.wait_for_celery_result(result)
+                    if reused_sr:
+                        sr = reused_sr
+                        progress.counts.current_row_number = row_offset + df_ix + 1
+                        progress.counts.current_workflow_number = url_ix + 1
+                    else:
+                        result, sr = sr.submit_api_call(
+                            workspace=self.current_workspace,
+                            current_user=self.request.user,
+                            request_body=request_body,
+                            parent_pr=pr,
+                            surface=SavedRun.Surface.bulk,
+                        )
+                        yield progress.workflow_started(
+                            response,
+                            current_row_number=row_offset + df_ix + 1,
+                            workflow_number=url_ix + 1,
+                            page_cls=page_cls,
+                            sr=sr,
+                            pr=pr,
+                            request_body=request_body,
+                        )
+                        sr.wait_for_celery_result(result)
 
                     state = sr.to_dict()
                     state["run_url"] = sr.get_app_url()
                     state["price"] = sr.price
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
+                    response.sub_runs.append(
+                        BulkSubRun(
+                            doc_ix=doc_ix,
+                            df_ix=df_ix,
+                            url_ix=url_ix,
+                            run_url=state["run_url"],
+                            error_msg=sr.error_msg or None,
+                        )
+                    )
 
                     workflow_label = _make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),
@@ -419,7 +479,8 @@ To understand what each field represents, check out our [API docs](https://api.g
                         request_body=request_body,
                         arr_len=arr_len,
                         workflow_run_time_seconds=state["run_time"],
-                        workflow_credits=sr.price,
+                        # reused sub runs were already paid for
+                        workflow_credits=0 if reused_sr else sr.price,
                         error_msg=sr.error_msg,
                     )
 
@@ -532,6 +593,30 @@ To understand what each field represents, check out our [API docs](https://api.g
             del_key=del_key,
             current_user=self.request.user,
         )
+
+
+def get_reusable_sub_run_urls(
+    prev_sub_runs: list[dict] | None,
+) -> dict[tuple[int, int, int], str]:
+    ret = {}
+    for sub_run in prev_sub_runs or []:
+        sub_run = BulkSubRun.model_validate(sub_run)
+        if sub_run.error_msg:
+            continue
+        ret[(sub_run.doc_ix, sub_run.df_ix, sub_run.url_ix)] = sub_run.run_url
+    return ret
+
+
+def load_reusable_sub_run(run_url: str | None) -> SavedRun | None:
+    if not run_url:
+        return None
+    try:
+        _, sr, _ = url_to_runs(run_url)
+    except (SavedRun.DoesNotExist, AssertionError):
+        return None
+    if sr.error_msg or sr.run_status:
+        return None
+    return sr
 
 
 def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
