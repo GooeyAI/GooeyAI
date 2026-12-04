@@ -12,6 +12,7 @@ from starlette.status import HTTP_308_PERMANENT_REDIRECT
 
 from app_users.models import AppUser
 from daras_ai_v2 import settings
+from daras_ai_v2.settings import templates
 from routers.custom_api_router import CustomAPIRouter
 
 app = CustomAPIRouter()
@@ -19,7 +20,8 @@ app = CustomAPIRouter()
 
 # Static pages must include this comment in their <head>. serve_static_file swaps
 # it for a <base> tag pointing at the cdn so relative asset urls don't proxy back
-# through here. See static/sovereign/index.html for an example.
+# through here, followed by the app's Google tag (gtag.html).
+# See static/sovereign/index.html for an example.
 BASE_HREF_PLACEHOLDER = "<!-- GOOEY-BASE-HREF -->"
 
 
@@ -58,7 +60,9 @@ def inject_dynamic_html(user: AppUser | None, html: str, base_href: str) -> str:
     # `https://gooey-static-pages.pages.dev/sovereign/`. Without this, the page's
     # relative asset urls would resolve against gooey.ai and round-trip back through
     # this proxy.
-    html = html.replace(BASE_HREF_PLACEHOLDER, f'<base href="{base_href}" />', 1)
+    # The Google tag follows it so GA sees these pages; it renders empty without IDs.
+    gtag = templates.get_template("gtag.html").render().strip()
+    html = html.replace(BASE_HREF_PLACEHOLDER, f'<base href="{base_href}" />{gtag}', 1)
 
     # replace login button with user's name if logged in
     if user and not user.is_anonymous:
