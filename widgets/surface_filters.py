@@ -55,6 +55,13 @@ ADMIN_ONLY_SURFACES: set[SavedRun.Surface] = {
     SavedRun.Surface.internal,
 }
 
+# surfaces where any workspace member can list teammates' runs; elsewhere only Gooey admins can
+WORKSPACE_SHARED_SURFACES: set[SavedRun.Surface] = {
+    SavedRun.Surface.deployment,
+    SavedRun.Surface.api,
+    SavedRun.Surface.export,
+}
+
 
 def parse_surface(slug: str | None) -> SavedRun.Surface:
     if not slug:
@@ -73,3 +80,7 @@ def visible_surfaces(user: AppUser | None) -> list[SavedRun.Surface]:
     if user and user.is_admin():
         return list(SURFACE_ORDER)
     return [s for s in SURFACE_ORDER if s not in ADMIN_ONLY_SURFACES]
+
+
+def can_list_workspace_runs(user: AppUser, surface: SavedRun.Surface) -> bool:
+    return user.is_admin() or surface in WORKSPACE_SHARED_SURFACES
