@@ -197,7 +197,9 @@ function buildTerminalUnitRunModel(
   return activeFromProfile(profile, {
     ...ring,
     metaParts,
-    retry: buildRetryAction(failedRuns, remaining),
+    // a crashed run only offers Re-run all
+    retry:
+      runState === "stopped" ? buildRetryAction(failedRuns, remaining) : null,
     detail: buildDetail(snapshot, {
       rowLabel,
       showStoppingMessage: false,
