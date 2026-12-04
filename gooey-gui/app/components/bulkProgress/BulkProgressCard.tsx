@@ -25,28 +25,40 @@ export function BulkProgressCard({
 
   if (model.kind === "complete") {
     return (
-      <div className="bulk-progress-card bulk-progress-card-complete">
+      <div
+        className={`bulk-progress-card bulk-progress-card-complete${
+          model.failedRuns ? " bulk-progress-card-complete-warning" : ""
+        }`}
+      >
         <div className="bulk-progress-complete-header">
-          <span
-            className={`bulk-progress-status-icon${
-              model.failedRuns ? " bulk-progress-status-icon-warning" : ""
+          <i
+            aria-hidden="true"
+            className={`bulk-progress-status-icon fa-solid ${
+              model.failedRuns ? "fa-circle-exclamation" : "fa-circle-check"
             }`}
-          >
-            <i
-              className={`fa-solid ${
-                model.failedRuns ? "fa-exclamation" : "fa-check"
-              }`}
-            />
-          </span>
-          <div>
-            <div className="bulk-progress-kicker">
-              <strong>{model.title}</strong>
-            </div>
+          />
+          <div className="bulk-progress-kicker">
+            <strong>{model.title}</strong>
+            {model.failedRuns ? (
+              <span className="bulk-progress-kicker-note">
+                · {model.failedRuns} failed
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="bulk-progress-summary-grid">
           <SummaryStat label="Total runs" value={model.totalRuns}>
-            {model.failedRuns ? `${model.failedRuns} failed` : "all completed"}
+            {model.failedRuns ? (
+              <span className="bulk-progress-failed-count">
+                <i
+                  aria-hidden="true"
+                  className="fa-solid fa-triangle-exclamation"
+                />{" "}
+                {model.failedRuns} failed
+              </span>
+            ) : (
+              "all completed"
+            )}
           </SummaryStat>
           <SummaryStat label="Rows" value={model.totalRows}>
             {model.rowsCaption}
@@ -128,7 +140,7 @@ function RerunAllActions({
     <div className="bulk-progress-actions">
       {retryFailedKey && retry ? (
         <button
-          className="btn btn-theme btn-secondary bulk-progress-action"
+          className="btn btn-theme btn-tertiary bulk-progress-action"
           name={retryFailedKey}
           type="submit"
           value="1"

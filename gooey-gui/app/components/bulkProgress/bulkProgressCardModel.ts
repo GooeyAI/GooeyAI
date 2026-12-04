@@ -100,9 +100,7 @@ function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
   const failedRuns = snapshot.failed_unit_runs ?? 0;
   return {
     kind: "complete",
-    title: failedRuns
-      ? `Bulk run complete with ${failedRuns} failed`
-      : "Bulk run complete",
+    title: "Bulk run complete",
     totalRuns: snapshot.total_unit_runs,
     failedRuns,
     totalRows: snapshot.total_rows,
