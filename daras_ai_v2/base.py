@@ -1246,7 +1246,8 @@ class BasePage:
         if self.current_sr_user and self.current_sr_user.is_disabled:
             msg = DISABLED_ACCOUNT_ERROR_MESSAGE
             gui.error(msg, icon="😵")
-            gui.stop()
+            if not self.is_current_user_admin():
+                gui.stop()
 
     def get_tabs(self):
         tabs = [RecipeTabs.run, RecipeTabs.examples, RecipeTabs.run_as_api]
