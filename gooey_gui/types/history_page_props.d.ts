@@ -15,7 +15,6 @@ export interface WorkflowFilterOption {
 }
 export interface HistoryPageProps {
   title: string;
-  owner_options: SurfaceTabData[];
   workflow_options: WorkflowFilterOption[];
   surface_tabs: SurfaceTabData[];
   cards: WorkflowCardData[];
