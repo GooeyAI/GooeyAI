@@ -8,6 +8,7 @@ initFirebaseUi("#firebaseui-auth-sso-container", [
   {
     provider: "oidc.rca",
     providerName: "Royal College of Art",
+    fullLabel: "Sign in with\nRoyal College of Art",
     buttonColor: "#022b87",
     iconUrl:
       "https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/f9ec46a4-f199-11f1-b71d-02420a0001ea/RCA.jpg",
