@@ -53,6 +53,11 @@ export function RecipeWorkspace({
   const surfaces = namedSurfaceSlots(children);
   const roles = paneRolesForLayout(layout);
   const controls = workspaceControlsForLayout(layout, config.views);
+  // opening a second pane goes to the run layout; a page whose run layout is one pane has
+  // nothing to open
+  if (config.run_layout.kind !== "split") {
+    controls.addEditor = controls.addPreview = false;
+  }
 
   return (
     <RecipeWorkspaceProvider key={config.storage_key} config={config}>
