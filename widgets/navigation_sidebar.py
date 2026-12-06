@@ -149,6 +149,8 @@ def _load_nav_items(
     history_items_url: str,
     history_cache_key: str | None,
 ) -> list[NavItemData]:
+    from routers.artifacts import ARTIFACTS_PATH
+
     explore_item = NavItemData(
         key="explore",
         label="Explore",
@@ -171,6 +173,12 @@ def _load_nav_items(
             href=home_path,
         ),
         explore_item,
+        NavItemData(
+            key="artifacts",
+            label="Artifacts",
+            icon='<i class="fa-regular fa-layer-group"></i>',
+            href=ARTIFACTS_PATH,
+        ),
         NavItemData(
             key="saved",
             label="Saved",
