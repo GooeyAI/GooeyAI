@@ -51,56 +51,21 @@ export function GooeyBuilderInlineEmbed(
       }
 
       async function sendMessage(input_data: any) {
-        showSentMessage(input_data);
-        let redirectUrl;
-        try {
-          redirectUrl = await fetchServerAPI<string | null>(
-            "/__/gooey-builder/send-message",
-            {
-              // builder-only pages have no associated workflow to clone
-              workflow_url: propsRef.current.builder_only
-                ? null
-                : window.location.href,
-              builder_run_url: propsRef.current.builder_run_url,
-              workflow_state: propsRef.current.workflow_state,
-              input_data,
-            }
-          );
-        } catch (error) {
-          controllerRef.current?.setMessages?.(propsRef.current.messages);
-          throw error;
-        }
+        let redirectUrl = await fetchServerAPI<string | null>(
+          "/__/gooey-builder/send-message",
+          {
+            // builder-only pages have no associated workflow to clone
+            workflow_url: propsRef.current.builder_only
+              ? null
+              : window.location.href,
+            builder_run_url: propsRef.current.builder_run_url,
+            workflow_state: propsRef.current.workflow_state,
+            input_data,
+          }
+        );
         if (!redirectUrl) return;
         let url = new URL(redirectUrl);
         ctx.current.navigate(url.pathname + url.search);
-      }
-
-      // The new run's messages only arrive once the server has cloned the workflow and
-      // the page has moved to it, which can take a second or more: show the person's
-      // message in the meantime. Edits and reruns replay a turn already on screen.
-      function showSentMessage(input_data: any) {
-        if (!input_data || input_data.edit_run_url) return;
-        const input_prompt = input_data.input_prompt || "";
-        const input_images = input_data.input_images || [];
-        const input_audio = input_data.input_audio || "";
-        const input_documents = input_data.input_documents || [];
-        const hasInput =
-          input_prompt ||
-          input_images.length ||
-          input_audio ||
-          input_documents.length;
-        if (!hasInput) return;
-        controllerRef.current?.setMessages?.([
-          ...(propsRef.current.messages ?? []),
-          {
-            role: "user",
-            input_prompt,
-            input_images,
-            input_audio,
-            input_documents,
-            created_at: new Date().toISOString(),
-          },
-        ]);
       }
 
       controllerRef.current = {

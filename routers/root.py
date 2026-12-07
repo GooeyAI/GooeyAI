@@ -233,6 +233,25 @@ def home_page(request: Request):
     }
 
 
+@gui.route(app, "/artifacts/")
+def artifacts_page(request: Request):
+    from recipes.Website import render_website_grid
+    from routers.base_auth import get_login_url
+
+    if not request.user or request.user.is_anonymous:
+        raise gui.RedirectException(get_login_url(request))
+    with sidebar_page_wrapper(request) as workspace:
+        render_website_grid(request, workspace)
+
+    return {
+        "meta": raw_build_meta_tags(
+            url=get_og_url_path(request),
+            title="Artifacts • Gooey.AI",
+            robots="noindex,nofollow",
+        ),
+    }
+
+
 @gui.route(app, "/tools/{toolkit_slug}/{tool_slug}")
 def tool_page(request: Request, toolkit_slug: str, tool_slug: str):
     tool = load_tool_spec(toolkit_slug, tool_slug)

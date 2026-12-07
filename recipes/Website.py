@@ -1,17 +1,24 @@
 import typing
 
+from django.contrib.humanize.templatetags.humanize import naturaltime
+from django.db.models import Q
+from furl import furl
 from pydantic import BaseModel
+from starlette.requests import Request
 
 import gooey_gui as gui
-from bots.models import PublishedRun, Workflow
+from app_users.models import AppUser
+from bots.models import PublishedRun, Workflow, WorkflowAccessLevel
 from daras_ai_v2 import icons
 from daras_ai_v2.base_v2 import BasePage
 from daras_ai_v2.tab_spec import SingleLayout, SurfaceId, TabSpec, WorkspaceLayout
 from daras_ai.image_input import truncate_text_words
 from daras_ai_v2.website_files import (
+    get_published_dir,
     get_site_dir,
     get_site_title,
     get_website_page_props,
+    read_site_html,
 )
 from gooey_gui.types.recipe_top_bar_props import RunControlIntent
 from gooey_gui.types.recipe_workspace_props import (
@@ -19,11 +26,16 @@ from gooey_gui.types.recipe_workspace_props import (
     RecipeSurfaceProps,
     RecipeWorkspaceProps,
 )
+from gooey_gui.types.website_props import WebsiteCard, WebsiteGridProps
 from workspaces.models import Workspace
 
 
 # a default name longer than this is cut at a word
 MAX_TITLE_LENGTH = 60
+# New website starts in Ask Gooey with this in the prompt box, for the person to finish
+NEW_WEBSITE_PROMPT = "Create a website that "
+# grid thumbnails embed the page; bigger pages get a placeholder
+MAX_THUMBNAIL_HTML_BYTES = 300_000
 
 
 class WebsitePage(BasePage):
@@ -122,6 +134,63 @@ class WebsitePage(BasePage):
                 title=self.current_pr.title or self.title,
             )
         )
+
+
+def render_website_grid(request: Request, workspace: Workspace):
+    """The workspace's published websites, newest edit first, for the Artifacts page."""
+    from daras_ai_v2.fastapi_tricks import get_route_path
+    from routers.ask_gooey_new import ask_gooey_new_page
+
+    user = request.user
+    search = request.query_params.get("q", "").strip()
+    websites = PublishedRun.objects.filter(
+        workflow=Workflow.WEBSITE, workspace=workspace
+    ).exclude(published_run_id="")
+    if not workspace.is_personal:
+        # a private website is only its creator's to see, as in the Saved tab
+        websites = websites.filter(
+            ~Q(workspace_access=WorkflowAccessLevel.VIEW_ONLY)
+            | Q(created_by=user)
+            | ~Q(public_access=WorkflowAccessLevel.VIEW_ONLY)
+        )
+    if search:
+        websites = websites.filter(title__icontains=search)
+    websites = websites.select_related("saved_run", "created_by").order_by(
+        "-updated_at"
+    )
+
+    gui.model_component(
+        WebsiteGridProps(
+            subtitle=f"What people in {workspace.display_name(user)} have made",
+            new_website_href=furl(
+                get_route_path(ask_gooey_new_page),
+                query_params=dict(text=NEW_WEBSITE_PROMPT),
+            ).url,
+            search_value=search,
+            cards=[build_website_card(user, pr) for pr in websites],
+            empty_message=(
+                f"No websites match “{search}”."
+                if search
+                else "No websites yet. Ask Gooey to make one and publish it."
+            ),
+        )
+    )
+
+
+def build_website_card(user: AppUser, pr: PublishedRun) -> WebsiteCard:
+    srcdoc, _ = read_site_html(get_published_dir(pr))
+    if srcdoc and len(srcdoc) > MAX_THUMBNAIL_HTML_BYTES:
+        srcdoc = None
+    author = pr.created_by and pr.created_by.full_name() or "Someone"
+    is_someone_else = bool(pr.created_by_id) and pr.created_by_id != user.id
+    return WebsiteCard(
+        title=pr.title or WebsitePage.title,
+        href=pr.get_app_url(),
+        thumbnail_srcdoc=srcdoc,
+        meta=f"Edited {naturaltime(pr.updated_at)}",
+        author_name=author,
+        author_initial=author[:1].upper() if is_someone_else else None,
+    )
 
 
 def get_unique_website_title(title: str, workspace: Workspace) -> str:

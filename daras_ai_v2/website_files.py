@@ -153,7 +153,6 @@ def list_site_files(site_dir: str) -> list[WebsiteFile]:
             WebsiteFile(
                 path=path,
                 size_label=filesizeformat(blob.size or 0),
-                type_label=ext.upper() or "File",
                 content=content,
                 download_url=get_signed_url(blob, download_name=path.split("/")[-1]),
             )

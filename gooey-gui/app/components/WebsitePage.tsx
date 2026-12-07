@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { WebsiteFile, WebsitePageProps } from "@gooey-types/website_props";
@@ -7,12 +7,9 @@ import { useProvidePageControls } from "./RecipeTopBar/pageControls";
 
 // Mobile is a phone-width frame, centred
 const MOBILE_WIDTH = 390;
-// Full screen's exit button only shows once the mouse reaches the top edge: this strip of
-// it, so it never covers the page's own controls. It goes this long after the mouse leaves.
+// Full screen's exit button only shows once the mouse reaches this strip at the top edge,
+// so it never covers the page's own controls
 const EXIT_EDGE_PX = 4;
-const EXIT_HIDE_MS = 600;
-// how long the passive "Press Esc" hint shows on entering full screen
-const EXIT_HINT_MS = 2000;
 // what the page's frame posts when Esc is pressed in it (see get_embeddable_html)
 const FRAME_ESCAPE_MESSAGE = "gooey-website:escape";
 
@@ -25,9 +22,6 @@ const PRISM_LANGUAGES: Record<string, string> = {
   js: "javascript",
 };
 
-// the app caps a <pre>'s height; here the file view's own pane scrolls instead
-const FILE_CODE_PRE_STYLE = { maxHeight: "none", overflow: "visible" };
-
 type View = "desktop" | "mobile" | "files";
 
 const VIEWS: { key: View; label: string; icon: string }[] = [
@@ -37,8 +31,8 @@ const VIEWS: { key: View; label: string; icon: string }[] = [
 ];
 
 /** A website's body: the page in a sandboxed frame at desktop or phone width, or its
- *  files, and a full screen view without the Gooey chrome (`?view=full` opens in it).
- *  Its tabs and buttons go in the top bar, which lists them in its menu below lg. */
+ *  files, and a full screen view without the Gooey chrome (`?view=full` opens in it). Its tabs and buttons go in
+ *  the top bar, which lists them in its menu below lg. */
 export function WebsitePage({
   title,
   srcdoc,
@@ -153,8 +147,7 @@ export function WebsitePage({
 /**
  * The page over the whole browser tab, without Gooey's chrome; the browser's own stays.
  * Esc exits, from this window or from inside the frame (which passes it up, since its key
- * presses never reach us). The exit button only shows while the mouse is at the top edge,
- * so it never sits on the page's own controls; a hint that takes no clicks says so at first.
+ * presses never reach us). The exit button only shows while the mouse is at the top edge.
  */
 function WebsiteFullScreen({
   frame,
@@ -163,26 +156,7 @@ function WebsiteFullScreen({
   frame: ReactNode;
   onExit: () => void;
 }) {
-  const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   const [showExit, setShowExit] = useState(false);
-  const [showHint, setShowHint] = useState(true);
-
-  const revealExit = useCallback(() => {
-    clearTimeout(hideTimer.current);
-    setShowExit(true);
-  }, []);
-  const hideExit = useCallback(() => {
-    clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setShowExit(false), EXIT_HIDE_MS);
-  }, []);
-
-  useEffect(() => {
-    const hintTimer = setTimeout(() => setShowHint(false), EXIT_HINT_MS);
-    return () => {
-      clearTimeout(hintTimer);
-      clearTimeout(hideTimer.current);
-    };
-  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -207,36 +181,26 @@ function WebsiteFullScreen({
       style={{ zIndex: 1080 }}
     >
       {frame}
-      {/* the mouse over the frame is the page's, not ours: this edge is where we see it */}
+      {/* the mouse over the frame is the page's, not ours: this edge is where we see it,
+          and it grows to hold the button, so moving onto the button keeps it shown */}
       <div
-        className="position-absolute top-0 start-0 w-100"
-        style={{ height: EXIT_EDGE_PX }}
-        onMouseEnter={revealExit}
-        onMouseLeave={hideExit}
-      />
-      <div
-        className="position-absolute top-0 start-50 translate-middle-x mt-2 px-3 py-2 rounded-pill bg-dark text-white small"
-        style={{
-          opacity: showHint && !showExit ? 0.85 : 0,
-          transition: "opacity 300ms ease",
-          pointerEvents: "none",
-        }}
+        className="position-absolute top-0 start-0 w-100 d-flex justify-content-center"
+        style={{ minHeight: EXIT_EDGE_PX }}
+        onMouseEnter={() => setShowExit(true)}
+        onMouseLeave={() => setShowExit(false)}
       >
-        Press Esc to exit full screen
+        {showExit && (
+          <button
+            type="button"
+            className="my-2 btn btn-sm btn-light border shadow-sm"
+            onClick={onExit}
+            title="Exit full screen (Esc)"
+          >
+            <i className="fa-regular fa-compress me-1" />
+            Exit full screen
+          </button>
+        )}
       </div>
-      {showExit && (
-        <button
-          type="button"
-          className="position-absolute top-0 start-50 translate-middle-x mt-2 btn btn-sm btn-light border shadow-sm"
-          onMouseEnter={revealExit}
-          onMouseLeave={hideExit}
-          onClick={onExit}
-          title="Exit full screen (Esc)"
-        >
-          <i className="fa-regular fa-compress me-1" />
-          Exit full screen
-        </button>
-      )}
     </div>,
     document.body
   );
@@ -276,9 +240,6 @@ function WebsiteFiles({ files }: { files: WebsiteFile[] }) {
             <span className="fw-semibold flex-grow-1 text-truncate">
               {file.path}
             </span>
-            <span className="text-muted">
-              {file.type_label} · {file.size_label}
-            </span>
             {file.download_url && (
               <a
                 href={file.download_url}
@@ -306,40 +267,26 @@ function WebsiteFiles({ files }: { files: WebsiteFile[] }) {
   );
 }
 
-/** A text file with line numbers, highlighted where its language is one we know. */
+/** A text file, highlighted where its language is one we know. */
 function FileCode({ path, code }: { path: string; code: string }) {
   const language = PRISM_LANGUAGES[path.split(".").pop()?.toLowerCase() ?? ""];
   const highlighted = useHighlightedCode(code, language);
-  const lineCount = code.split("\n").length;
 
-  // one block for the whole file, not a row per line, so a comment or string over several
-  // lines is highlighted as one; the numbers are a column beside it, in the same line height
+  // the app caps a <pre>'s height; here the file view's own pane scrolls instead
   return (
-    <div className="d-flex font-monospace small" style={{ lineHeight: 1.5 }}>
-      <pre
-        className="m-0 px-3 text-muted text-end user-select-none flex-shrink-0"
-        style={FILE_CODE_PRE_STYLE}
-        aria-hidden="true"
-      >
-        {Array.from({ length: lineCount }, (_, i) => i + 1).join("\n")}
-      </pre>
-      <pre className="m-0 pe-3 flex-grow-1" style={FILE_CODE_PRE_STYLE}>
-        {/* the theme's own font, size and white text shadow would put the lines out of
-            step with the numbers, and its black text is unreadable in dark mode */}
-        <code
-          className={language ? `language-${language}` : undefined}
-          style={{
-            font: "inherit",
-            lineHeight: "inherit",
-            color: "inherit",
-            textShadow: "none",
-          }}
-          {...(highlighted != null
-            ? { dangerouslySetInnerHTML: { __html: highlighted } }
-            : { children: code })}
-        />
-      </pre>
-    </div>
+    <pre
+      className="m-0 p-3 small"
+      style={{ maxHeight: "none", overflow: "visible" }}
+    >
+      {/* the theme's white text shadow and black text are unreadable in dark mode */}
+      <code
+        className={language ? `language-${language}` : undefined}
+        style={{ color: "inherit", textShadow: "none" }}
+        {...(highlighted != null
+          ? { dangerouslySetInnerHTML: { __html: highlighted } }
+          : { children: code })}
+      />
+    </pre>
   );
 }
 

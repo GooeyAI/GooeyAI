@@ -3,7 +3,6 @@
 export interface WebsiteFile {
   path: string;
   size_label: string;
-  type_label: string;
   content: string | null;
   download_url: string | null;
 }
@@ -18,5 +17,23 @@ export interface WebsitePageProps {
   sandbox: string;
   allow: string;
   files: WebsiteFile[];
+  empty_message: string;
+}
+export interface WebsiteCard {
+  title: string;
+  href: string;
+  thumbnail_srcdoc: string | null;
+  meta: string;
+  author_name: string;
+  author_initial: string | null;
+}
+/**
+ * A workspace's published websites, shown under Artifacts.
+ */
+export interface WebsiteGridProps {
+  subtitle: string;
+  new_website_href: string;
+  search_value: string;
+  cards: WebsiteCard[];
   empty_message: string;
 }

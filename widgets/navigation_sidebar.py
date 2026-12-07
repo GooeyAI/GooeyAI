@@ -149,7 +149,8 @@ def _load_nav_items(
     history_items_url: str,
     history_cache_key: str | None,
 ) -> list[NavItemData]:
-    from routers.artifacts import ARTIFACTS_PATH
+    from daras_ai_v2.fastapi_tricks import get_route_path
+    from routers.root import artifacts_page
 
     explore_item = NavItemData(
         key="explore",
@@ -177,7 +178,7 @@ def _load_nav_items(
             key="artifacts",
             label="Artifacts",
             icon='<i class="fa-regular fa-layer-group"></i>',
-            href=ARTIFACTS_PATH,
+            href=get_route_path(artifacts_page),
         ),
         NavItemData(
             key="saved",
