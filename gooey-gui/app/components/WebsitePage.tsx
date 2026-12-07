@@ -8,8 +8,12 @@ import { TOPBAR_PAGE_ACTIONS_ID, TOPBAR_PAGE_TABS_ID } from "./RecipeTopBar";
 
 // Mobile is a phone-width frame, centred
 const MOBILE_WIDTH = 390;
-// how long the full screen exit button stays before fading out
-const EXIT_BUTTON_MS = 2500;
+// Full screen's exit button only shows once the mouse reaches the top edge: this strip of
+// it, so it never covers the page's own controls. It goes this long after the mouse leaves.
+const EXIT_EDGE_PX = 4;
+const EXIT_HIDE_MS = 600;
+// how long the passive "Press Esc" hint shows on entering full screen
+const EXIT_HINT_MS = 2000;
 // what the page's frame posts when Esc is pressed in it (see get_embeddable_html)
 const FRAME_ESCAPE_MESSAGE = "gooey-website:escape";
 
@@ -283,8 +287,8 @@ function PageAction({
 /**
  * The page over the whole browser tab, without Gooey's chrome; the browser's own stays.
  * Esc exits, from this window or from inside the frame (which passes it up, since its key
- * presses never reach us). The exit button fades out and comes back when the mouse
- * reaches the top right corner.
+ * presses never reach us). The exit button only shows while the mouse is at the top edge,
+ * so it never sits on the page's own controls; a hint that takes no clicks says so at first.
  */
 function WebsiteFullScreen({
   frame,
@@ -294,18 +298,25 @@ function WebsiteFullScreen({
   onExit: () => void;
 }) {
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
-  const [showExit, setShowExit] = useState(true);
+  const [showExit, setShowExit] = useState(false);
+  const [showHint, setShowHint] = useState(true);
 
   const revealExit = useCallback(() => {
-    setShowExit(true);
     clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setShowExit(false), EXIT_BUTTON_MS);
+    setShowExit(true);
+  }, []);
+  const hideExit = useCallback(() => {
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setShowExit(false), EXIT_HIDE_MS);
   }, []);
 
   useEffect(() => {
-    revealExit();
-    return () => clearTimeout(hideTimer.current);
-  }, [revealExit]);
+    const hintTimer = setTimeout(() => setShowHint(false), EXIT_HINT_MS);
+    return () => {
+      clearTimeout(hintTimer);
+      clearTimeout(hideTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -330,29 +341,36 @@ function WebsiteFullScreen({
       style={{ zIndex: 1080 }}
     >
       {frame}
-      {/* the mouse over the frame is the page's, not ours: this corner is where we see it */}
+      {/* the mouse over the frame is the page's, not ours: this edge is where we see it */}
       <div
-        className="position-absolute top-0 end-0 d-flex justify-content-end align-items-start p-2"
-        style={{ width: 220, height: 72 }}
+        className="position-absolute top-0 start-0 w-100"
+        style={{ height: EXIT_EDGE_PX }}
         onMouseEnter={revealExit}
-        onMouseMove={revealExit}
+        onMouseLeave={hideExit}
+      />
+      <div
+        className="position-absolute top-0 start-50 translate-middle-x mt-2 px-3 py-2 rounded-pill bg-dark text-white small"
+        style={{
+          opacity: showHint && !showExit ? 0.85 : 0,
+          transition: "opacity 300ms ease",
+          pointerEvents: "none",
+        }}
       >
+        Press Esc to exit full screen
+      </div>
+      {showExit && (
         <button
           type="button"
-          className="btn btn-sm btn-light border shadow-sm"
-          style={{
-            opacity: showExit ? 1 : 0,
-            transition: "opacity 300ms ease",
-            pointerEvents: showExit ? "auto" : "none",
-          }}
+          className="position-absolute top-0 start-50 translate-middle-x mt-2 btn btn-sm btn-light border shadow-sm"
+          onMouseEnter={revealExit}
+          onMouseLeave={hideExit}
           onClick={onExit}
-          onFocus={revealExit}
           title="Exit full screen (Esc)"
         >
           <i className="fa-regular fa-compress me-1" />
           Exit full screen
         </button>
-      </div>
+      )}
     </div>,
     document.body
   );
