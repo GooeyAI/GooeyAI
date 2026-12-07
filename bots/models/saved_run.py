@@ -408,7 +408,7 @@ class SavedRun(models.Model):
             uid = self.uid
         if workspace_id is None:
             workspace_id = self.workspace_id
-        return SavedRun(
+        run = SavedRun(
             parent_id=self.id,
             parent_version_id=parent_version_id,
             workflow=self.workflow,
@@ -425,6 +425,12 @@ class SavedRun(models.Model):
             price=self.price,
             **kwargs,
         )
+        if self.workflow == Workflow.WEBSITE:
+            from daras_ai_v2.website_files import prepare_website_clone
+
+            # a website's files aren't in its state: point the run at the working copy
+            prepare_website_clone(run, source=self)
+        return run
 
 
 def _parse_dt(dt) -> datetime.datetime | None:

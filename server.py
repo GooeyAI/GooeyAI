@@ -88,8 +88,8 @@ for router in api_routers:
 
 app_routers = [
     account.app,
-    ask_gooey_new.app,
     artifacts.app,
+    ask_gooey_new.app,
     memory_routers.app,
     facebook_api.app,
     onedrive_api.app,
