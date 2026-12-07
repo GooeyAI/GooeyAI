@@ -32,6 +32,7 @@ import {
   workspaceViews,
 } from "../RecipeWorkspace/paneState";
 import { MobileActionSheet, type SheetEntry } from "./MobileActionSheet";
+import { usePageControls } from "./pageControls";
 import { isIntegrationLabelled } from "./integrationChips";
 import type { SheetSlot } from "./sheetSlots";
 import { sheetAudience, sheetSlots } from "./sheetSlots";
@@ -98,10 +99,6 @@ const MENU_DELETE_KEY = "--menu-delete";
 // the Publish menu's own entries, distinguishable from anything the server declares
 const PUBLISH_ITEM_KEY = "--topbar-item-publish";
 const SHARE_ITEM_KEY = "--topbar-item-share";
-
-// Where a page with `page_controls` portals its own tabs and buttons into the bar
-export const TOPBAR_PAGE_TABS_ID = "gooey-topbar-page-tabs";
-export const TOPBAR_PAGE_ACTIONS_ID = "gooey-topbar-page-actions";
 
 // Where a "Run of <name>" row lands: the published run's own About. There is no per-surface
 // url to link to, so the layout rides along as navigation state, which the next page reads
@@ -263,6 +260,13 @@ export function RecipeTopBar({
   // Every layout the bar can name, which is what the strip draws below lg. `tabVisibility`
   // is what keeps the supplied Preview off the desktop strip.
   const views = workspaceViews(config.views);
+  // Only a page that asked for them: another page's, left behind, must not show here.
+  const allPageControls = usePageControls();
+  const pageControls = page_controls ? allPageControls : [];
+  const pageTabs = pageControls.filter((control) => control.kind === "tab");
+  const pageActions = pageControls.filter(
+    (control) => control.kind === "action"
+  );
   // Routes rather than panes, so they navigate instead of selecting a layout and the server
   // says which is current. Only Usage is a tab; the other two are destinations the switcher
   // offers, and the pill names whichever of the three you are on.
@@ -612,9 +616,24 @@ export function RecipeTopBar({
     delete: sheetEntry(titleEntries, MENU_DELETE_KEY),
   };
 
-  const switcherEntries: SheetEntry[] = sheetSlots(audience).flatMap(
-    (slot) => slotEntries[slot]
-  );
+  // The page's own tabs and buttons lead the sheet: below lg they have nowhere else to go.
+  // The tab you are on is left out, as the views' rows leave theirs.
+  const pageEntries: SheetEntry[] = pageControls
+    .filter((control) => !control.active && !control.disabled)
+    .map((control) => ({
+      key: `--sheet-page-${control.key}`,
+      label: control.label,
+      iconClass: control.iconClass,
+      // a page's link opens in a new tab, which the sheet's own links never do
+      onPick: control.href
+        ? () => window.open(control.href, "_blank", "noopener,noreferrer")
+        : control.onPick,
+    }));
+
+  const switcherEntries: SheetEntry[] = [
+    ...pageEntries,
+    ...sheetSlots(audience).flatMap((slot) => slotEntries[slot]),
+  ];
 
   // Shared by the two forms the heading takes.
   const titleContent = (
@@ -761,12 +780,28 @@ export function RecipeTopBar({
           )}
         >
           {/* the page's own tabs take the place of its views */}
-          {page_controls && (
-            <div
-              id={TOPBAR_PAGE_TABS_ID}
-              className="d-flex align-items-center"
-            />
-          )}
+          {pageTabs.map((tab) => (
+            <GooeyTooltip
+              key={tab.key}
+              content={tab.label}
+              placement="bottom"
+              fitContent
+            >
+              <button
+                type="button"
+                className={clsx(
+                  "gooey-topbar-tab",
+                  tab.active && "gooey-topbar-tab-active"
+                )}
+                onClick={tab.onPick}
+                aria-pressed={!!tab.active}
+                aria-label={tab.label}
+              >
+                <i className={clsx(tab.iconClass, "gooey-topbar-tab-icon")} />
+                <span className="gooey-topbar-tab-label">{tab.label}</span>
+              </button>
+            </GooeyTooltip>
+          ))}
           {(page_controls ? [] : views).map((view) => (
             <GooeyTooltip
               key={view.key}
@@ -950,12 +985,38 @@ export function RecipeTopBar({
           );
         })}
 
-        {page_controls && (
-          <div
-            id={TOPBAR_PAGE_ACTIONS_ID}
-            className="d-none d-lg-flex align-items-center gap-2"
-          />
-        )}
+        {/* the page's own buttons; aria-disabled rather than `disabled`, which would
+            swallow the hover the tooltip needs */}
+        {pageActions.map((action) => (
+          <GooeyTooltip
+            key={action.key}
+            content={action.label}
+            placement="bottom"
+            fitContent
+          >
+            {action.href && !action.disabled ? (
+              <a
+                href={action.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gooey-topbar-integration d-none d-lg-inline-flex"
+                aria-label={action.label}
+              >
+                <i className={action.iconClass} />
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="gooey-topbar-integration gooey-page-action d-none d-lg-inline-flex"
+                onClick={action.disabled ? undefined : action.onPick}
+                aria-disabled={!!action.disabled}
+                aria-label={action.label}
+              >
+                <i className={action.iconClass} />
+              </button>
+            )}
+          </GooeyTooltip>
+        ))}
 
         {/* One control holding Update and Share. Hidden below lg, where both live in the
             ... menu instead. */}

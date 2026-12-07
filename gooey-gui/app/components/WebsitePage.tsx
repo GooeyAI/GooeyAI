@@ -3,8 +3,7 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { WebsiteFile, WebsitePageProps } from "@gooey-types/website_props";
 import type { CustomComponentProps } from "~/components";
-import { GooeyTooltip } from "./GooeyTooltip";
-import { TOPBAR_PAGE_ACTIONS_ID, TOPBAR_PAGE_TABS_ID } from "./RecipeTopBar";
+import { useProvidePageControls } from "./RecipeTopBar/pageControls";
 
 // Mobile is a phone-width frame, centred
 const MOBILE_WIDTH = 390;
@@ -30,8 +29,6 @@ const PRISM_LANGUAGES: Record<string, string> = {
 const FILE_CODE_PRE_STYLE = { maxHeight: "none", overflow: "visible" };
 
 type View = "desktop" | "mobile" | "files";
-// in the top bar, or in the page's own row below lg, where the bar has no room for them
-type Placement = "topbar" | "inline";
 
 const VIEWS: { key: View; label: string; icon: string }[] = [
   { key: "desktop", label: "Desktop", icon: "fa-regular fa-display" },
@@ -41,7 +38,7 @@ const VIEWS: { key: View; label: string; icon: string }[] = [
 
 /** A website's body: the page in a sandboxed frame at desktop or phone width, or its
  *  files, and a full screen view without the Gooey chrome (`?view=full` opens in it).
- *  Its tabs and buttons go in the top bar; below lg, in a row above the page. */
+ *  Its tabs and buttons go in the top bar, which lists them in its menu below lg. */
 export function WebsitePage({
   title,
   srcdoc,
@@ -55,7 +52,6 @@ export function WebsitePage({
   const [fullScreen, setFullScreen] = useState(false);
   // bumped to load the page again from the start
   const [frameKey, setFrameKey] = useState(0);
-  const slots = useTopBarSlots();
   const exitFullScreen = useCallback(() => setFullScreen(false), []);
 
   useEffect(() => {
@@ -65,6 +61,41 @@ export function WebsitePage({
   }, []);
 
   const hasPage = Boolean(srcdoc || src);
+  useProvidePageControls([
+    ...VIEWS.map(({ key, label, icon }) => ({
+      key,
+      kind: "tab" as const,
+      label,
+      iconClass: icon,
+      active: view === key,
+      onPick: () => setView(key),
+    })),
+    {
+      key: "open",
+      kind: "action",
+      // the frame can't use the camera or microphone; the page in its own tab can
+      label: "Open in new tab",
+      iconClass: "fa-regular fa-arrow-up-right-from-square",
+      href: src ?? undefined,
+      disabled: !src,
+    },
+    {
+      key: "full-screen",
+      kind: "action",
+      label: "Full screen",
+      iconClass: "fa-regular fa-expand",
+      onPick: () => setFullScreen(true),
+      disabled: !hasPage,
+    },
+    {
+      key: "reload",
+      kind: "action",
+      label: "Reload the page",
+      iconClass: "fa-regular fa-rotate-right",
+      onPick: () => setFrameKey((key) => key + 1),
+      disabled: !hasPage,
+    },
+  ]);
   const frame = hasPage ? (
     <iframe
       key={frameKey}
@@ -88,31 +119,9 @@ export function WebsitePage({
     return <WebsiteFullScreen frame={frame} onExit={exitFullScreen} />;
   }
 
-  const controls = (placement: Placement) => ({
-    tabs: <ViewTabs view={view} onChange={setView} placement={placement} />,
-    actions: (
-      <PageActions
-        src={src}
-        hasPage={hasPage}
-        placement={placement}
-        onFullScreen={() => setFullScreen(true)}
-        onReload={() => setFrameKey((key) => key + 1)}
-      />
-    ),
-  });
-  const topbar = controls("topbar");
-  const inline = controls("inline");
-
   return (
     <div className="h-100 px-2 px-lg-0" style={{ minHeight: 0 }}>
-      {slots.tabs && createPortal(topbar.tabs, slots.tabs)}
-      {slots.actions && createPortal(topbar.actions, slots.actions)}
       <div className="d-flex flex-column h-100 border rounded-3 overflow-hidden bg-body">
-        <div className="d-flex d-lg-none align-items-center gap-2 px-2 py-2 border-bottom">
-          {inline.tabs}
-          <div className="flex-grow-1" />
-          {inline.actions}
-        </div>
         <div className="flex-grow-1" style={{ minHeight: 0 }}>
           {view === "files" ? (
             <WebsiteFiles files={files} />
@@ -138,160 +147,6 @@ export function WebsitePage({
         </div>
       </div>
     </div>
-  );
-}
-
-/** The top bar's slots for this page's tabs and buttons, once the bar has drawn them. */
-function useTopBarSlots() {
-  const [slots, setSlots] = useState<{
-    tabs: HTMLElement | null;
-    actions: HTMLElement | null;
-  }>({ tabs: null, actions: null });
-
-  // every render: the bar re-renders with the page, and may have swapped its elements
-  useEffect(() => {
-    const tabs = document.getElementById(TOPBAR_PAGE_TABS_ID);
-    const actions = document.getElementById(TOPBAR_PAGE_ACTIONS_ID);
-    setSlots((prev) =>
-      prev.tabs === tabs && prev.actions === actions ? prev : { tabs, actions }
-    );
-  });
-  return slots;
-}
-
-function ViewTabs({
-  view,
-  onChange,
-  placement,
-}: {
-  view: View;
-  onChange: (view: View) => void;
-  placement: Placement;
-}) {
-  if (placement === "inline") {
-    return (
-      <div className="btn-group btn-group-sm" role="group" aria-label="View">
-        {VIEWS.map(({ key, label, icon }) => (
-          <button
-            key={key}
-            type="button"
-            className={`btn ${view === key ? "btn-dark" : "btn-outline-secondary"}`}
-            onClick={() => onChange(key)}
-          >
-            <i className={`${icon} me-1`} />
-            {label}
-          </button>
-        ))}
-      </div>
-    );
-  }
-  // the bar's own tab style, so they read as the page's tabs
-  return (
-    <>
-      {VIEWS.map(({ key, label, icon }) => (
-        <GooeyTooltip key={key} content={label} placement="bottom" fitContent>
-          <button
-            type="button"
-            className={`gooey-topbar-tab ${view === key ? "gooey-topbar-tab-active" : ""}`}
-            onClick={() => onChange(key)}
-            aria-pressed={view === key}
-            aria-label={label}
-          >
-            <i className={`${icon} gooey-topbar-tab-icon`} />
-            <span className="gooey-topbar-tab-label">{label}</span>
-          </button>
-        </GooeyTooltip>
-      ))}
-    </>
-  );
-}
-
-/** Open in new tab, Full screen and Reload, as icon buttons named by their tooltips. */
-function PageActions({
-  src,
-  hasPage,
-  placement,
-  onFullScreen,
-  onReload,
-}: {
-  src?: string | null;
-  hasPage: boolean;
-  placement: Placement;
-  onFullScreen: () => void;
-  onReload: () => void;
-}) {
-  const className =
-    placement === "topbar"
-      ? "gooey-topbar-integration"
-      : "btn btn-sm btn-outline-secondary";
-  return (
-    <>
-      <PageAction
-        label={
-          src
-            ? "Open in new tab, where the page can use the camera and microphone"
-            : "Open in new tab"
-        }
-        icon="fa-arrow-up-right-from-square"
-        className={className}
-        href={src ?? undefined}
-      />
-      <PageAction
-        label="Full screen"
-        icon="fa-expand"
-        className={className}
-        onClick={hasPage ? onFullScreen : undefined}
-      />
-      <PageAction
-        label="Reload the page"
-        icon="fa-rotate-right"
-        className={className}
-        onClick={hasPage ? onReload : undefined}
-      />
-    </>
-  );
-}
-
-/** A link with `href`, a button with `onClick`, and greyed out with neither. Disabled with
- *  aria-disabled rather than `disabled`, which would swallow the hover its tooltip needs. */
-function PageAction({
-  label,
-  icon,
-  className,
-  href,
-  onClick,
-}: {
-  label: string;
-  icon: string;
-  className: string;
-  href?: string;
-  onClick?: () => void;
-}) {
-  const content = <i className={`fa-regular ${icon}`} />;
-  return (
-    <GooeyTooltip content={label} placement="bottom" fitContent>
-      {href ? (
-        <a
-          className={className}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={label}
-        >
-          {content}
-        </a>
-      ) : (
-        <button
-          type="button"
-          className={`${className} gooey-page-action`}
-          onClick={onClick}
-          aria-label={label}
-          aria-disabled={!onClick}
-        >
-          {content}
-        </button>
-      )}
-    </GooeyTooltip>
   );
 }
 
