@@ -5,6 +5,7 @@ from starlette.requests import Request
 import gooey_gui as gui
 from bots.models import PublishedRun
 from bots.models.workflow import Workflow
+from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.meta_content import raw_build_meta_tags
 from daras_ai_v2.website_files import get_published_dir, read_site_html
 from gooey_gui.types.artifact_props import (
@@ -14,6 +15,7 @@ from gooey_gui.types.artifact_props import (
     ArtifactLink,
 )
 from recipes.Website import WebsitePage
+from routers.ask_gooey_new import ask_gooey_new_page
 from routers.base_auth import get_login_url
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import get_og_url_path, sidebar_page_wrapper
@@ -23,6 +25,8 @@ app = CustomAPIRouter()
 
 ARTIFACTS_PATH = "/artifacts/"
 SORTS = {"edited": "Last edited", "newest": "Newest", "name": "Name"}
+# Create > Website starts in Ask Gooey with this in the prompt box, for the person to finish
+NEW_WEBSITE_PROMPT = "Create a website that "
 # grid thumbnails embed the page; bigger pages get a placeholder
 MAX_THUMBNAIL_HTML_BYTES = 300_000
 
@@ -98,7 +102,10 @@ def render_artifacts_grid(request: Request, workspace: Workspace):
             create_menu=[
                 ArtifactLink(
                     label="Website",
-                    href=WebsitePage.app_url(),
+                    href=furl(
+                        get_route_path(ask_gooey_new_page),
+                        query_params=dict(text=NEW_WEBSITE_PROMPT),
+                    ).url,
                     icon_class="fa-regular fa-globe",
                 ),
             ],
