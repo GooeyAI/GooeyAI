@@ -143,6 +143,8 @@ class WorkflowIdentity(typing.NamedTuple):
 class BasePage(BasePageV1):
     # whether the top bar links to the Deploy and API tabs; off for what can't be run
     offers_deploy_and_api = True
+    # whether the page draws its own tabs and buttons into the top bar
+    has_page_controls = False
 
     def render(self):
         if not self.is_user_authorized(self.request.user):
@@ -812,6 +814,7 @@ class BasePage(BasePageV1):
                 # workflow's run data
                 usage_href=self._usage_href(),
                 active_document_tab=self._active_document_tab(),
+                page_controls=self.has_page_controls,
             )
         )
 
