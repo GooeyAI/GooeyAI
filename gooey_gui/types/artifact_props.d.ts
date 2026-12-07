@@ -4,21 +4,21 @@ export interface ArtifactLink {
   label: string;
   href: string;
   icon_class: string;
-  is_danger?: boolean;
+  is_danger: boolean;
 }
 export interface ArtifactCard {
   title: string;
   href: string;
-  thumbnail_srcdoc?: string | null;
+  thumbnail_srcdoc: string | null;
   meta: string;
-  author_initial?: string | null;
+  author_initial: string | null;
   author_name: string;
   menu: ArtifactLink[];
 }
 export interface ArtifactFilterOption {
   label: string;
   href: string;
-  active?: boolean;
+  active: boolean;
 }
 /**
  * Everything people in a workspace have made: websites today, images, video and
@@ -29,8 +29,8 @@ export interface ArtifactGridProps {
   subtitle: string;
   create_menu: ArtifactLink[];
   search_action: string;
-  search_value?: string;
-  search_hidden?: {
+  search_value: string;
+  search_hidden: {
     [k: string]: string;
   };
   made_by: ArtifactFilterOption[];

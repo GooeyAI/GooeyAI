@@ -4,8 +4,8 @@ export interface WebsiteFile {
   path: string;
   size_label: string;
   type_label: string;
-  content?: string | null;
-  download_url?: string | null;
+  content: string | null;
+  download_url: string | null;
 }
 /**
  * A website's body: the page in a frame (Desktop or Mobile width) or its files, and a
@@ -13,11 +13,11 @@ export interface WebsiteFile {
  */
 export interface WebsitePageProps {
   title: string;
-  srcdoc?: string | null;
-  src?: string | null;
+  srcdoc: string | null;
+  src: string | null;
   sandbox: string;
   allow: string;
   files: WebsiteFile[];
-  sandbox_path?: string | null;
+  sandbox_path: string | null;
   empty_message: string;
 }
