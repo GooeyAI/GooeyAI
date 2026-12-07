@@ -17,7 +17,6 @@ publishing a version (`PublishedRun.add_version`) freezes one.
 
 from __future__ import annotations
 
-import difflib
 import html
 import re
 import typing
@@ -91,9 +90,7 @@ def freeze_website_version(pr: PublishedRun, saved_run: SavedRun) -> None:
     saved_run.save(update_fields=["state", "updated_at"])
 
 
-def get_website_page_props(
-    site_dir: str, *, title: str, workspace_id: int
-) -> WebsitePageProps:
+def get_website_page_props(site_dir: str, *, title: str) -> WebsitePageProps:
     """What the page shows for a run: its index.html in a frame, and its files."""
     srcdoc, src = read_site_html(site_dir)
     return WebsitePageProps(
@@ -103,7 +100,6 @@ def get_website_page_props(
         sandbox=FRAME_SANDBOX,
         allow=FRAME_ALLOW,
         files=list_site_files(site_dir),
-        sandbox_path=get_sandbox_path(site_dir, workspace_id),
         empty_message="This website has no index.html yet. Ask Gooey to make one.",
     )
 
@@ -185,38 +181,6 @@ def get_signed_url(
     return blob.generate_signed_url(
         version="v4", expiration=timedelta(minutes=60), **kwargs
     )
-
-
-def get_website_changes(published_dir: str, site_dir: str) -> str:
-    """The files added, removed or changed since the published version, and a diff of
-    the index.html."""
-    before = {
-        name: (crc, size) for name, crc, size in get_dir_fingerprint(published_dir)
-    }
-    after = {name: (crc, size) for name, crc, size in get_dir_fingerprint(site_dir)}
-    lines = []
-    for name in sorted(before.keys() | after.keys()):
-        if name not in before:
-            lines.append(f"- added {name}")
-        elif name not in after:
-            lines.append(f"- removed {name}")
-        elif before[name] != after[name]:
-            lines.append(f"- changed {name}")
-    if (
-        INDEX_FILE in before
-        and INDEX_FILE in after
-        and before[INDEX_FILE] != after[INDEX_FILE]
-    ):
-        diff = difflib.unified_diff(
-            read_site_text(published_dir, INDEX_FILE).splitlines(),
-            read_site_text(site_dir, INDEX_FILE).splitlines(),
-            fromfile=f"published/{INDEX_FILE}",
-            tofile=INDEX_FILE,
-            n=1,
-            lineterm="",
-        )
-        lines += ["", *diff]
-    return "\n".join(lines)
 
 
 def read_site_text(site_dir: str, path: str) -> str:

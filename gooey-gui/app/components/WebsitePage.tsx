@@ -49,7 +49,6 @@ export function WebsitePage({
   sandbox,
   allow,
   files,
-  sandbox_path,
   empty_message,
 }: CustomComponentProps & WebsitePageProps) {
   const [view, setView] = useState<View>("desktop");
@@ -116,7 +115,7 @@ export function WebsitePage({
         </div>
         <div className="flex-grow-1" style={{ minHeight: 0 }}>
           {view === "files" ? (
-            <WebsiteFiles files={files} sandboxPath={sandbox_path} />
+            <WebsiteFiles files={files} />
           ) : view === "mobile" ? (
             <div
               className="d-flex justify-content-center h-100 py-3"
@@ -388,13 +387,7 @@ function WebsiteFullScreen({
   );
 }
 
-function WebsiteFiles({
-  files,
-  sandboxPath,
-}: {
-  files: WebsiteFile[];
-  sandboxPath?: string | null;
-}) {
+function WebsiteFiles({ files }: { files: WebsiteFile[] }) {
   const [path, setPath] = useState(files[0]?.path);
   const file = files.find((entry) => entry.path === path) ?? files[0];
 
@@ -407,7 +400,6 @@ function WebsiteFiles({
         className="border-end bg-body-tertiary p-2 overflow-auto flex-shrink-0"
         style={{ width: 220 }}
       >
-        {sandboxPath && <CopyPath path={sandboxPath} />}
         {files.map((entry) => (
           <button
             key={entry.path}
@@ -538,28 +530,4 @@ function inlineStyleAndScript(Prism: any) {
   if (!markup.script && Prism.languages.javascript) {
     markup.tag.addInlined("script", "javascript");
   }
-}
-
-/** The folder as a function sees it, to paste into a function's `site_dir` variable. */
-function CopyPath({ path }: { path: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () =>
-    navigator.clipboard?.writeText(path).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      },
-      () => {}
-    );
-  return (
-    <button
-      type="button"
-      className="btn btn-sm w-100 text-start text-muted border-0 mb-1"
-      onClick={copy}
-      title="Copy this folder's path, for a function's site_dir variable"
-    >
-      <i className="fa-regular fa-copy me-1" />
-      <span className="font-monospace small">{copied ? "Copied" : path}</span>
-    </button>
-  );
 }

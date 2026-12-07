@@ -30,6 +30,4 @@ class WebsitePageProps(StrictComponentModel):
     # features the page may use, such as the camera and microphone
     allow: str
     files: list[WebsiteFile]
-    # the folder as the function sandbox sees it, for copying into a function's variables
-    sandbox_path: str | None = None
     empty_message: str

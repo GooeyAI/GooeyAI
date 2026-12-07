@@ -112,12 +112,10 @@ class WebsitePage(BasePage):
         )
 
     def render_output(self):
-        sr = self.current_sr
         gui.model_component(
             get_website_page_props(
                 gui.session_state.get("site_dir") or "",
                 title=self.current_pr.title or self.title,
-                workspace_id=sr.workspace_id,
             )
         )
 

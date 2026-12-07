@@ -14,7 +14,6 @@ def test_a_website_without_a_folder_lists_no_files(monkeypatch):
     assert list(website_files.list_dir_files("")) == []
     assert website_files.list_site_files("") == []
     assert website_files.get_dir_fingerprint("") == set()
-    assert website_files.get_website_changes("", "") == ""
 
 
 def test_a_new_website_is_named_after_its_page_title(monkeypatch):

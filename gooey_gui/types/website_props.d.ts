@@ -18,6 +18,5 @@ export interface WebsitePageProps {
   sandbox: string;
   allow: string;
   files: WebsiteFile[];
-  sandbox_path: string | null;
   empty_message: string;
 }
