@@ -45,15 +45,7 @@ if typing.TYPE_CHECKING:
 
 
 RETRY_FAILED_KEY = "-bulk-retry-failed"
-RETRY_SUB_RUNS_KEY = "__bulk_retry_sub_runs"
-
-
-class BulkSubRun(BaseModel):
-    doc_ix: int
-    df_ix: int
-    url_ix: int
-    run_url: HttpUrlStr
-    error_msg: str | None = None
+RESUME_FROM_KEY = "__bulk_resume_from"
 
 
 class BulkRunnerPage(BasePage):
@@ -116,11 +108,19 @@ List of URLs to the evaluation runs that you requested.
             """,
         )
 
-        sub_runs: list[BulkSubRun] | None = Field(
+        sub_run_urls: list[HttpUrlStr] | None = Field(
             None,
-            title="Sub Runs",
+            title="Sub Run URLs",
             description="""
-Each workflow run started for a row group, with its error message if it failed.
+URL of each workflow run started for a row group, in the order they were run.
+            """,
+        )
+
+        failed_rows: list[list[int]] | None = Field(
+            None,
+            title="Failed Rows",
+            description="""
+For each output document, the (0-based) rows that had a workflow run fail.
             """,
         )
 
@@ -275,7 +275,8 @@ To understand what each field represents, check out our [API docs](https://api.g
 
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
-            retry_failed_key=RETRY_FAILED_KEY,
+            # the pointer to this run is lost in the login redirect
+            retry_failed_key=RETRY_FAILED_KEY if self.is_logged_in() else None,
         )
 
         eval_runs = gui.session_state.get("eval_runs")
@@ -302,14 +303,17 @@ To understand what each field represents, check out our [API docs](https://api.g
             gui.set_session_state(_backup)
         else:
             files = gui.session_state.get("output_documents", [])
-            for file in files:
+            failed_rows = gui.session_state.get("failed_rows") or []
+            for doc_ix, file in enumerate(files):
                 gui.html(
                     '<span class="float-end">'
                     '<i class="fa fa-file-csv"></i>'
                     f' <a href="{file}" target="_blank">Download</a>'
                     "</span><br>"
                 )
-                gui.data_table(file)
+                # colour the rows that had a workflow run fail
+                error_rows = failed_rows[doc_ix] if doc_ix < len(failed_rows) else None
+                gui.data_table(file, errorRows=error_rows)
 
     def retry_failed_sub_runs(self):
         """
@@ -323,7 +327,7 @@ To understand what each field represents, check out our [API docs](https://api.g
             if field_name in prev_state:
                 gui.session_state[field_name] = prev_state[field_name]
         self.submit_and_redirect(
-            unsaved_state={RETRY_SUB_RUNS_KEY: prev_state.get("sub_runs") or []},
+            unsaved_state={RESUME_FROM_KEY: self.current_sr.get_app_url()},
         )
 
     def _render_running_output(self):
@@ -351,13 +355,9 @@ To understand what each field represents, check out our [API docs](https://api.g
         request: "BulkRunnerPage.RequestModel",
         response: "BulkRunnerPage.ResponseModel",
     ) -> typing.Iterator[str | None]:
-        import pandas as pd
-
         response.output_documents = []
-        response.sub_runs = []
-        reusable_sub_runs = get_reusable_sub_run_urls(
-            gui.session_state.get(RETRY_SUB_RUNS_KEY)
-        )
+        response.sub_run_urls = []
+        response.failed_rows = []
         array_columns = set()
         dfs = [read_df_any(doc) for doc in request.documents]
         total_rows = sum(len(df) for df in dfs)
@@ -367,11 +367,17 @@ To understand what each field represents, check out our [API docs](https://api.g
             total_row_groups=total_row_groups,
             total_workflows=len(request.run_urls),
         )
+        prev_sub_run_urls = get_resumable_sub_run_urls(
+            gui.session_state.get(RESUME_FROM_KEY),
+            total_unit_runs=progress.counts.total_unit_runs,
+        )
 
         row_offset = 0
         for doc_ix, df in enumerate(dfs):
             in_recs = df.to_dict(orient="records")
             out_recs = []
+            failed_recs = set()
+            response.failed_rows.append([])
 
             f = upload_file_from_bytes(
                 filename=f"bulk-runner-{doc_ix}-0-0.csv",
@@ -389,7 +395,7 @@ To understand what each field represents, check out our [API docs](https://api.g
                     df, request, df_ix, arr_len, array_columns
                 ):
                     reused_sr = load_reusable_sub_run(
-                        reusable_sub_runs.get((doc_ix, df_ix, url_ix))
+                        prev_sub_run_urls, unit_ix=len(response.sub_run_urls)
                     )
                     if reused_sr:
                         sr = reused_sr
@@ -419,15 +425,10 @@ To understand what each field represents, check out our [API docs](https://api.g
                     state["price"] = sr.price
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
-                    response.sub_runs.append(
-                        BulkSubRun(
-                            doc_ix=doc_ix,
-                            df_ix=df_ix,
-                            url_ix=url_ix,
-                            run_url=state["run_url"],
-                            error_msg=sr.error_msg or None,
-                        )
-                    )
+                    response.sub_run_urls.append(state["run_url"])
+                    if sr.error_msg:
+                        failed_recs.update(range(rec_ix, rec_ix + arr_len))
+                        response.failed_rows[doc_ix] = sorted(failed_recs)
 
                     workflow_label = _make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),
@@ -464,14 +465,13 @@ To understand what each field represents, check out our [API docs](https://api.g
                         else:
                             out_recs[rec_ix][col] = str(out_val)
 
-                    out_df = pd.DataFrame.from_records(out_recs)
-                    f = upload_file_from_bytes(
-                        filename=f"bulk-runner-{doc_ix}-{url_ix}-{df_ix}.csv",
-                        data=out_df.to_csv(index=False).encode(),
-                        content_type="text/csv",
-                    )
-                    response.output_documents[doc_ix] = f
-                    yield progress.workflow_completed(
+                    # fast-forward through reused sub runs:
+                    # no csv upload or progress push for each of them
+                    if not reused_sr:
+                        response.output_documents[doc_ix] = upload_output_csv(
+                            out_recs, f"bulk-runner-{doc_ix}-{url_ix}-{df_ix}.csv"
+                        )
+                    run_status = progress.workflow_completed(
                         response,
                         page_cls=page_cls,
                         sr=sr,
@@ -483,7 +483,14 @@ To understand what each field represents, check out our [API docs](https://api.g
                         workflow_credits=0 if reused_sr else sr.price,
                         error_msg=sr.error_msg,
                     )
+                    if not reused_sr:
+                        yield run_status
 
+            if prev_sub_run_urls:
+                # the last sub runs of this document may have been reused
+                response.output_documents[doc_ix] = upload_output_csv(
+                    out_recs, f"bulk-runner-{doc_ix}-resumed.csv"
+                )
             row_offset += len(df)
 
         if not request.eval_urls:
@@ -595,28 +602,44 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
 
 
-def get_reusable_sub_run_urls(
-    prev_sub_runs: list[dict] | None,
-) -> dict[tuple[int, int, int], str]:
-    ret = {}
-    for sub_run in prev_sub_runs or []:
-        sub_run = BulkSubRun.model_validate(sub_run)
-        if sub_run.error_msg:
-            continue
-        ret[(sub_run.doc_ix, sub_run.df_ix, sub_run.url_ix)] = sub_run.run_url
-    return ret
+def get_resumable_sub_run_urls(
+    resume_from_url: str | None, *, total_unit_runs: int
+) -> list[str]:
+    """Sub run urls of the bulk run being resumed, in the order they were run."""
+    if not resume_from_url:
+        return []
+    _, prev_sr, _ = url_to_runs(resume_from_url)
+    prev_progress = prev_sr.state.get("bulk_progress") or {}
+    # the sheet or the workflows changed, so sub runs no longer line up by position
+    if prev_progress.get("total_unit_runs") != total_unit_runs:
+        return []
+    return prev_sr.state.get("sub_run_urls") or []
 
 
-def load_reusable_sub_run(run_url: str | None) -> SavedRun | None:
-    if not run_url:
+def load_reusable_sub_run(
+    prev_sub_run_urls: list[str], *, unit_ix: int
+) -> SavedRun | None:
+    if unit_ix >= len(prev_sub_run_urls):
         return None
     try:
-        _, sr, _ = url_to_runs(run_url)
+        _, sr, _ = url_to_runs(prev_sub_run_urls[unit_ix])
     except (SavedRun.DoesNotExist, AssertionError):
         return None
+    # failed or unfinished sub runs are run again
     if sr.error_msg or sr.run_status:
         return None
     return sr
+
+
+def upload_output_csv(out_recs: list[dict], filename: str) -> str:
+    import pandas as pd
+
+    out_df = pd.DataFrame.from_records(out_recs)
+    return upload_file_from_bytes(
+        filename=filename,
+        data=out_df.to_csv(index=False).encode(),
+        content_type="text/csv",
+    )
 
 
 def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:

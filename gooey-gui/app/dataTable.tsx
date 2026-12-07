@@ -9,6 +9,10 @@ import * as XLSX from "xlsx";
 import * as cptable from "codepage";
 import ReactDOM from "react-dom";
 
+// position of the row in the source data, so its colour follows it through sorting
+const ROW_INDEX_KEY = "__rowIndex__";
+const ERROR_ROW_STYLE = { backgroundColor: "#fdecea" };
+
 const theme = themeQuartz.withParams({
   borderRadius: 6,
   browserColorScheme: "light",
@@ -31,11 +35,14 @@ export function DataTable({
   fileUrl,
   cells,
   headerSelect,
+  errorRows,
   onChange,
   state,
 }: {
   fileUrl?: string;
   cells?: Array<any>;
+  // 0-based indices of the data rows to colour as failed
+  errorRows?: Array<number> | null;
   headerSelect?: Record<string, any>;
   onChange?: (value: any) => void;
   state?: Record<string, any>;
@@ -58,13 +65,12 @@ export function DataTable({
       );
       setColHeaders(rows[0].map((col: any) => col.value));
       setRowData(
-        rows
-          .slice(1)
-          .map((row: any) =>
-            Object.fromEntries(
-              rows[0].map((col: any, idx: number) => [col.value, row[idx]])
-            )
-          )
+        rows.slice(1).map((row: any, rowIndex: number) => ({
+          ...Object.fromEntries(
+            rows[0].map((col: any, idx: number) => [col.value, row[idx]])
+          ),
+          [ROW_INDEX_KEY]: rowIndex,
+        }))
       );
       setLoading(false);
     } else if (fileUrl) {
@@ -95,15 +101,17 @@ export function DataTable({
           setRowData(
             allRows
               .slice(1)
-              .filter((row: any) => row.length > 0)
-              .map((row: any[]) =>
-                Object.fromEntries(
+              .map((row: any[], rowIndex: number) => ({ row, rowIndex }))
+              .filter(({ row }) => row.length > 0)
+              .map(({ row, rowIndex }) => ({
+                ...Object.fromEntries(
                   headerRow.map((col: string, idx: number) => [
                     col,
                     { value: decodeHTMLEntities(row[idx] ?? "") },
                   ])
-                )
-              )
+                ),
+                [ROW_INDEX_KEY]: rowIndex,
+              }))
           );
         }
         setLoading(false);
@@ -157,6 +165,16 @@ export function DataTable({
     return cols;
   }, [colHeaders]);
 
+  // keyed on the contents: the server sends a new array on every render
+  const errorRowsKey = JSON.stringify(errorRows ?? []);
+  const getRowStyle = useMemo(() => {
+    const errorRowSet = new Set<number>(JSON.parse(errorRowsKey));
+    return (params: any) =>
+      errorRowSet.has(params.data?.[ROW_INDEX_KEY])
+        ? ERROR_ROW_STYLE
+        : undefined;
+  }, [errorRowsKey]);
+
   if (loading) return <div>Loading...</div>;
 
   return (
@@ -171,6 +189,7 @@ export function DataTable({
           defaultMaxWidth: 300,
         }}
         readOnlyEdit={true}
+        getRowStyle={getRowStyle}
         columnDefs={columnDefs}
         defaultColDef={
           headerSelect

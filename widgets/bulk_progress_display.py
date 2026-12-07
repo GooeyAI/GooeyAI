@@ -46,7 +46,7 @@ def render_bulk_runner_progress(
             snapshot=snapshot,
             rerun_all_key="-submit-workflow",
             # runs from before sub runs were tracked can't be retried selectively
-            retry_failed_key=retry_failed_key if session.get("sub_runs") else None,
+            retry_failed_key=retry_failed_key if session.get("sub_run_urls") else None,
         )
     )
 

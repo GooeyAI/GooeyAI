@@ -97,7 +97,7 @@ export function snapshotTicksElapsed(snapshot: BulkProgressSnapshot): boolean {
 }
 
 function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
-  const failedRuns = snapshot.failed_unit_runs ?? 0;
+  const failedRuns = snapshot.failed_unit_runs;
   return {
     kind: "complete",
     title: "Bulk run complete",
@@ -180,7 +180,7 @@ function buildTerminalUnitRunModel(
     snapshot.total_unit_runs - snapshot.completed_unit_runs,
     0
   );
-  const failedRuns = snapshot.failed_unit_runs ?? 0;
+  const failedRuns = snapshot.failed_unit_runs;
   const metaParts = [
     `${snapshot.completed_unit_runs} of ${snapshot.total_unit_runs} total runs (${remaining} remaining)`,
   ];
@@ -243,13 +243,11 @@ function buildRetryAction(
 ): RetryAction | null {
   // an unfinished (stopped / crashed) run resumes, which also retries its
   // failed sub-runs; a finished run only has failures left to retry
-  const count = failedRuns + remainingRuns;
   if (remainingRuns) {
-    return { count, label: "Resume", icon: "fa-solid fa-play" };
+    return { label: "Resume", icon: "fa-solid fa-play" };
   }
   if (failedRuns) {
     return {
-      count,
       label: `Retry ${failedRuns} failed`,
       icon: "fa-solid fa-arrows-rotate",
     };
