@@ -36,6 +36,8 @@ class WebsitePage(BasePage):
     slug_versions = ["website", "websites"]
     price = 0
     offers_deploy_and_api = False
+    # Desktop / Mobile / Files and the page's buttons sit in the top bar
+    has_page_controls = True
 
     class RequestModel(BasePage.RequestModel):
         site_dir: str | None = None
@@ -68,6 +70,10 @@ class WebsitePage(BasePage):
 
     def narrow_surface(self) -> SurfaceId:
         return SurfaceId.preview
+
+    def _usage_href(self) -> str | None:
+        # nothing runs, so there is no usage to show
+        return None
 
     def _top_bar_run_intent(self) -> RunControlIntent | None:
         return None

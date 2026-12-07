@@ -31,6 +31,21 @@ def test_a_new_website_is_named_after_its_page_title(monkeypatch):
     assert website_files.get_site_title("") == ""
 
 
+def test_the_framed_page_passes_esc_up_and_keeps_its_own_base():
+    page = "<!doctype html><html><head><title>Hi</title></head></html>"
+    framed = website_files.get_embeddable_html(page)
+    assert framed.startswith(
+        '<!doctype html><html><head><base href="about:srcdoc">'
+        + website_files.ESCAPE_RELAY_SCRIPT
+        + "<title>"
+    )
+
+    own_base = '<html><head><base href="https://example.com/"></head></html>'
+    framed = website_files.get_embeddable_html(own_base)
+    assert "about:srcdoc" not in framed
+    assert website_files.ESCAPE_RELAY_SCRIPT in framed
+
+
 def test_a_website_name_already_taken_gets_a_number(
     transactional_db, force_authentication
 ):

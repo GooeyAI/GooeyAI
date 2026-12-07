@@ -47,6 +47,14 @@ FRAME_ALLOW = (
 )
 
 
+# Esc in the frame, for the Gooey page around it; not when the page used Esc itself
+ESCAPE_RELAY_SCRIPT = (
+    "<script>addEventListener('keydown',function(e){"
+    "if(e.key==='Escape'&&!e.defaultPrevented)parent.postMessage('gooey-website:escape','*')"
+    "})</script>"
+)
+
+
 def prepare_website_clone(run: SavedRun, *, source: SavedRun) -> None:
     """Point a run made from `source` at the working copy its author may edit."""
     pr = run.parent_published_run()
@@ -125,17 +133,20 @@ def get_embeddable_html(html: str) -> str:
     Adds `<base href="about:srcdoc">` so `#...` links and `history.replaceState` work in the
     frame; without it they resolve against the Gooey address and throw. Relative links to
     other files don't load. A page's own `<base>` is kept.
+
+    Also adds a script passing Esc up to the Gooey page: key presses inside the frame never
+    reach it, and Esc is how full screen exits.
     """
-    if re.search(r"<base\b", html, re.IGNORECASE):
-        return html
-    base = '<base href="about:srcdoc">'
+    head = ESCAPE_RELAY_SCRIPT
+    if not re.search(r"<base\b", html, re.IGNORECASE):
+        head = '<base href="about:srcdoc">' + head
     # after <head>, or after the doctype so the page stays out of quirks mode
     match = re.search(r"<head\b[^>]*>", html, re.IGNORECASE) or re.match(
         r"\s*<!doctype[^>]*>", html, re.IGNORECASE
     )
     if not match:
-        return base + html
-    return html[: match.end()] + base + html[match.end() :]
+        return head + html
+    return html[: match.end()] + head + html[match.end() :]
 
 
 def list_site_files(site_dir: str) -> list[WebsiteFile]:
