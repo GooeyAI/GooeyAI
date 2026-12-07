@@ -17,6 +17,18 @@ const EXIT_HINT_MS = 2000;
 // what the page's frame posts when Esc is pressed in it (see get_embeddable_html)
 const FRAME_ESCAPE_MESSAGE = "gooey-website:escape";
 
+// Files view highlights these, with the Prism the app already loads (see app.tsx), by
+// file extension. Prism's names: markup is HTML.
+const PRISM_LANGUAGES: Record<string, string> = {
+  html: "markup",
+  htm: "markup",
+  css: "css",
+  js: "javascript",
+};
+
+// the app caps a <pre>'s height; here the file view's own pane scrolls instead
+const FILE_CODE_PRE_STYLE = { maxHeight: "none", overflow: "visible" };
+
 type View = "desktop" | "mobile" | "files";
 // in the top bar, or in the page's own row below lg, where the bar has no room for them
 type Placement = "topbar" | "inline";
@@ -385,7 +397,6 @@ function WebsiteFiles({
 }) {
   const [path, setPath] = useState(files[0]?.path);
   const file = files.find((entry) => entry.path === path) ?? files[0];
-  const lines = file?.content?.split("\n") ?? [];
 
   return (
     <div
@@ -434,26 +445,7 @@ function WebsiteFiles({
         )}
         <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
           {file?.content != null ? (
-            <table
-              className="font-monospace small mb-0"
-              style={{ borderSpacing: 0 }}
-            >
-              <tbody>
-                {lines.map((line, i) => (
-                  <tr key={i}>
-                    <td
-                      className="text-muted text-end user-select-none px-3"
-                      style={{ verticalAlign: "top" }}
-                    >
-                      {i + 1}
-                    </td>
-                    <td className="pe-3" style={{ whiteSpace: "pre" }}>
-                      {line}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <FileCode path={file.path} code={file.content} />
           ) : (
             <div className="text-muted p-4">
               {file
@@ -465,6 +457,87 @@ function WebsiteFiles({
       </div>
     </div>
   );
+}
+
+/** A text file with line numbers, highlighted where its language is one we know. */
+function FileCode({ path, code }: { path: string; code: string }) {
+  const language = PRISM_LANGUAGES[path.split(".").pop()?.toLowerCase() ?? ""];
+  const highlighted = useHighlightedCode(code, language);
+  const lineCount = code.split("\n").length;
+
+  // one block for the whole file, not a row per line, so a comment or string over several
+  // lines is highlighted as one; the numbers are a column beside it, in the same line height
+  return (
+    <div className="d-flex font-monospace small" style={{ lineHeight: 1.5 }}>
+      <pre
+        className="m-0 px-3 text-muted text-end user-select-none flex-shrink-0"
+        style={FILE_CODE_PRE_STYLE}
+        aria-hidden="true"
+      >
+        {Array.from({ length: lineCount }, (_, i) => i + 1).join("\n")}
+      </pre>
+      <pre className="m-0 pe-3 flex-grow-1" style={FILE_CODE_PRE_STYLE}>
+        {/* the theme's own font, size and white text shadow would put the lines out of
+            step with the numbers, and its black text is unreadable in dark mode */}
+        <code
+          className={language ? `language-${language}` : undefined}
+          style={{
+            font: "inherit",
+            lineHeight: "inherit",
+            color: "inherit",
+            textShadow: "none",
+          }}
+          {...(highlighted != null
+            ? { dangerouslySetInnerHTML: { __html: highlighted } }
+            : { children: code })}
+        />
+      </pre>
+    </div>
+  );
+}
+
+/** `code` as Prism's highlighted HTML (which escapes it), or null before the language
+ *  has loaded or for a language we don't highlight, to show as plain text. */
+function useHighlightedCode(code: string, language?: string): string | null {
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHighlighted(null);
+    const Prism = (window as { Prism?: any }).Prism;
+    if (!language || !Prism) return;
+    let cancelled = false;
+    const highlight = () => {
+      const grammar = Prism.languages[language];
+      if (cancelled || !grammar) return;
+      if (language === "markup") inlineStyleAndScript(Prism);
+      setHighlighted(Prism.highlight(code, grammar, language));
+    };
+    // the autoloader fetches grammars as they're asked for; HTML's <style> and <script>
+    // are only highlighted once CSS and JS have loaded too
+    const autoloader = Prism.plugins?.autoloader;
+    if (autoloader) {
+      autoloader.loadLanguages(["markup", "css", "javascript"], highlight);
+    } else {
+      highlight();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [code, language]);
+
+  return highlighted;
+}
+
+/** CSS and JS only add themselves to HTML's <style> and <script> when they load after
+ *  HTML, and the autoloader may load them in either order. */
+function inlineStyleAndScript(Prism: any) {
+  const markup = Prism.languages.markup;
+  if (!markup.style && Prism.languages.css) {
+    markup.tag.addInlined("style", "css");
+  }
+  if (!markup.script && Prism.languages.javascript) {
+    markup.tag.addInlined("script", "javascript");
+  }
 }
 
 /** The folder as a function sees it, to paste into a function's `site_dir` variable. */
