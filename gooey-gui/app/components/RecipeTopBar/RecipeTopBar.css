@@ -750,12 +750,10 @@ button.gooey-topbar-cost-eco:focus-visible {
   }
 }
 
-/* v2 supplies the Builder header because the embedded widget's header is hidden. */
+/* v2 supplies the Builder header because the embedded widget's header is hidden. A row of
+   its own above the chat: laid over it, its buttons covered the first message. */
 .v2-builder-header {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
+  position: relative;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -764,7 +762,6 @@ button.gooey-topbar-cost-eco:focus-visible {
 }
 
 .v2-builder-header:has(+ .gooey-builder-insufficient-credits) {
-  position: relative;
   background: var(--gooey-bg-page);
 }
 
