@@ -316,6 +316,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr = builder_pr.saved_run
 
     workspace = get_current_workspace(request.user, request.session)
+    rerun_workspace = None
     if builder_sr.error_type == exceptions.InsufficientCredits.__name__:
         # Builder retries bypass the shared credit error handler.
         rerun_workspace = get_insufficient_credits_rerun_workspace(
@@ -327,9 +328,11 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
             workspace = rerun_workspace
             set_current_workspace(request.session, workspace.id)
     if body.workflow_url:
-        workspace = get_website_editor_workspace(
-            request.user, workspace, body.workflow_url
-        )
+        # a retry billed elsewhere keeps that choice, and edits a draft copy there
+        if not rerun_workspace:
+            workspace = get_website_editor_workspace(
+                request.user, workspace, body.workflow_url
+            )
         workflow_sr = clone_builder_workflow(
             request.user, workspace, body.workflow_url, body.workflow_state
         )
@@ -415,7 +418,7 @@ def get_website_editor_workspace(
     """
     An editor's message on a website runs in the website's workspace, where its shared
     working copy lives, so the Bash tool can reach it and the run is billed there.
-    Everyone else works on a fork in their own workspace.
+    Everyone else works on a draft copy in their own workspace.
     """
     from daras_ai_v2.workflow_url_input import url_to_runs
 

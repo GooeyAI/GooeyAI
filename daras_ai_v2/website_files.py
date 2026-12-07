@@ -5,14 +5,14 @@ A website run's state holds `site_dir`, the bucket folder its files are in:
 
 - `.sites/<website>/work/` in the website's workspace files: the working copy, shared by
   everyone who can edit it and by every run made since the last publish.
-- `.sites/forks/<website>/<user>/` in a viewer's workspace files: the working copy of
-  someone who can't edit the website, copied from its published version.
-- `.sites/new/<run>/`: the working copy of a website not saved yet.
+- `.sites/new/<run>/`: the working copy of a website not saved yet, or of someone who
+  can't edit the website, copied from its published version.
 - `site-versions/<website>/<key>/` beside the workspace files, outside the folder the
   function sandbox mounts: a published version's frozen copy, which only publishing writes.
 
 A run made for an Ask Gooey message (`SavedRun.clone`) gets the right working copy, and
-publishing a version (`PublishedRun.add_version`) freezes one.
+publishing a version (`PublishedRun.add_version`) freezes one. A folder is only used
+through `get_site_dir`, since a run's state is its author's to set.
 """
 
 from __future__ import annotations
@@ -57,16 +57,12 @@ ESCAPE_RELAY_SCRIPT = (
 def prepare_website_clone(run: SavedRun, *, source: SavedRun) -> None:
     """Point a run made from `source` at the working copy its author may edit."""
     pr = run.parent_published_run()
-    source_dir = source.state.get("site_dir") or ""
-    if not pr or pr.is_root():
-        site_dir = get_draft_dir(run, source_dir)
-    elif can_edit_website(run, pr):
+    source_dir = get_site_dir(source, pr)
+    if pr and not pr.is_root() and can_edit_website(run, pr):
         site_dir = get_work_dir(pr)
         sync_work_dir(pr, source_dir)
     else:
-        site_dir = get_fork_dir(run, pr)
-        if not dir_exists(site_dir):
-            copy_dir(get_published_dir(pr), site_dir)
+        site_dir = get_draft_dir(run, source_dir)
     run.state = run.state | dict(site_dir=site_dir)
 
 
@@ -76,7 +72,7 @@ def freeze_website_version(pr: PublishedRun, saved_run: SavedRun) -> None:
     so later edits to the working copy can't change a published version. Publishing an
     older version again makes it the working copy.
     """
-    site_dir = saved_run.state.get("site_dir")
+    site_dir = get_site_dir(saved_run, pr)
     if not site_dir:
         return
     if is_frozen_dir(site_dir):
@@ -253,19 +249,33 @@ def get_work_dir(pr: PublishedRun) -> str:
     )
 
 
-def get_fork_dir(run: SavedRun, pr: PublishedRun) -> str:
-    return (
-        gcs_v2.workspace_files_prefix(run.workspace_id)
-        + f"{SITES_DIR}/forks/{pr.published_run_id}/{run.uid}/"
-    )
-
-
 def get_version_dir(pr: PublishedRun, key: str) -> str:
     return f"workspaces/{pr.workspace_id}/{VERSIONS_DIR}/{pr.published_run_id}/{key}/"
 
 
 def get_published_dir(pr: PublishedRun) -> str:
-    return (pr.saved_run and pr.saved_run.state.get("site_dir")) or ""
+    return get_site_dir(pr.saved_run, pr) if pr.saved_run else ""
+
+
+def get_site_dir(run: SavedRun, pr: PublishedRun | None) -> str:
+    """
+    The run's folder, if it's one the run may use: a website folder in the run's own
+    workspace, or a published version of `pr`. Anything else reads as no folder: a run's
+    state is its author's to set (through the API, say), and the folder decides which
+    files the page shows and copies with Gooey's own access to the bucket.
+    """
+    site_dir = run.state.get("site_dir") or ""
+    if ".." in site_dir.split("/"):
+        return ""
+    allowed = [
+        gcs_v2.workspace_files_prefix(run.workspace_id) + f"{SITES_DIR}/",
+        f"workspaces/{run.workspace_id}/{VERSIONS_DIR}/",
+    ]
+    if pr and pr.published_run_id:
+        allowed.append(
+            f"workspaces/{pr.workspace_id}/{VERSIONS_DIR}/{pr.published_run_id}/"
+        )
+    return site_dir if site_dir.startswith(tuple(allowed)) else ""
 
 
 def is_frozen_dir(site_dir: str) -> bool:
@@ -282,7 +292,9 @@ def get_sandbox_path(site_dir: str, workspace_id: int) -> str | None:
 
 
 def dir_exists(directory: str) -> bool:
-    return bool(directory) and any(list_dir_files(directory, max_results=1))
+    # any() stops at the first real file; asking the bucket for only one entry could get
+    # a folder placeholder, which list_dir_files skips, and call a full folder empty
+    return any(list_dir_files(directory))
 
 
 def get_dir_fingerprint(directory: str) -> set[tuple[str, str, int]]:
@@ -313,14 +325,12 @@ def delete_dir(directory: str) -> None:
         blob.delete()
 
 
-def list_dir_files(
-    directory: str, *, max_results: int | None = None
-) -> typing.Iterator[storage.Blob]:
+def list_dir_files(directory: str) -> typing.Iterator[storage.Blob]:
     # an empty prefix would list the whole bucket: a website not edited yet has no folder
     if not directory:
         return
     # skips the zero-byte "folder/" placeholders the sandbox's bucket mount creates
-    for blob in _bucket().list_blobs(prefix=directory, max_results=max_results):
+    for blob in _bucket().list_blobs(prefix=directory):
         if not blob.name.endswith("/"):
             yield blob
 

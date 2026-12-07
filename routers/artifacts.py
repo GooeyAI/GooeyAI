@@ -1,9 +1,10 @@
 from django.contrib.humanize.templatetags.humanize import naturaltime
+from django.db.models import Q
 from furl import furl
 from starlette.requests import Request
 
 import gooey_gui as gui
-from bots.models import PublishedRun
+from bots.models import PublishedRun, WorkflowAccessLevel
 from bots.models.workflow import Workflow
 from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.meta_content import raw_build_meta_tags
@@ -55,10 +56,18 @@ def render_artifacts_grid(request: Request, workspace: Workspace):
     if sort not in SORTS:
         sort = "edited"
 
-    websites = (
-        PublishedRun.objects.filter(workflow=Workflow.WEBSITE, workspace=workspace)
-        .exclude(published_run_id="")
-        .select_related("saved_run", "created_by")
+    websites = PublishedRun.objects.filter(
+        workflow=Workflow.WEBSITE, workspace=workspace
+    )
+    if not workspace.is_personal:
+        # a private website is only its creator's to see, as in the Saved tab
+        websites = websites.filter(
+            ~Q(workspace_access=WorkflowAccessLevel.VIEW_ONLY)
+            | Q(created_by=user)
+            | ~Q(public_access=WorkflowAccessLevel.VIEW_ONLY)
+        )
+    websites = websites.exclude(published_run_id="").select_related(
+        "saved_run", "created_by"
     )
     makers = {pr.created_by for pr in websites if pr.created_by_id}
     if search:

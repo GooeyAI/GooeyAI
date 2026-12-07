@@ -8,7 +8,11 @@ from daras_ai_v2 import icons
 from daras_ai_v2.base_v2 import BasePage
 from daras_ai_v2.tab_spec import SingleLayout, SurfaceId, TabSpec, WorkspaceLayout
 from daras_ai.image_input import truncate_text_words
-from daras_ai_v2.website_files import get_site_title, get_website_page_props
+from daras_ai_v2.website_files import (
+    get_site_dir,
+    get_site_title,
+    get_website_page_props,
+)
 from gooey_gui.types.recipe_top_bar_props import RunControlIntent
 from gooey_gui.types.recipe_workspace_props import (
     PageShellConfig,
@@ -103,7 +107,7 @@ class WebsitePage(BasePage):
         numbered if the workspace already has a website by that name."""
         builder_sr = self.current_sr.parent_builder_saved_run
         title = (
-            get_site_title(gui.session_state.get("site_dir") or "")
+            get_site_title(get_site_dir(self.current_sr, self.current_pr))
             or (builder_sr and builder_sr.state.get("input_prompt"))
             or super()._get_default_pr_title()
         )
@@ -114,7 +118,7 @@ class WebsitePage(BasePage):
     def render_output(self):
         gui.model_component(
             get_website_page_props(
-                gui.session_state.get("site_dir") or "",
+                get_site_dir(self.current_sr, self.current_pr),
                 title=self.current_pr.title or self.title,
             )
         )
