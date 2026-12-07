@@ -9,8 +9,8 @@ from daras_ai_v2.crypto import get_random_doc_id
 from recipes.BulkRunner import (
     RESUME_FROM_KEY,
     BulkRunnerPage,
-    get_resumable_sub_run_urls,
-    load_reusable_sub_run,
+    load_prev_sub_run_urls,
+    load_successful_sub_run,
 )
 from recipes.TextToSpeech import TextToSpeechPage
 
@@ -102,12 +102,12 @@ def test_retry_runs_only_failed_sub_runs(bulk_run):
     assert progress["completed_unit_runs"] == 3
     assert progress["failed_unit_runs"] == 0
     assert sr.state["failed_rows"] == [[]]
-    # the third (reused) sub run is in the output even though it came last
+    # the third (already done) sub run is in the output even though it came last
     assert uploads[-1] == "bulk-runner-0-resumed.csv"
     assert sr.state["output_documents"] == [f"https://example.com/{uploads[-1]}"]
 
 
-def test_reused_sub_runs_skip_upload_and_progress_push(bulk_run):
+def test_done_sub_runs_skip_upload_and_progress_push(bulk_run):
     prev_sr, _, prev_uploads, prev_yields = bulk_run(failing={"third"})
 
     _, _, uploads, yields = bulk_run(resume_from=prev_sr)
@@ -142,11 +142,11 @@ def test_changed_sheet_reruns_everything(bulk_run):
     assert submitted == ROWS
 
 
-def test_get_resumable_sub_run_urls_without_pointer():
-    assert get_resumable_sub_run_urls(None, total_unit_runs=3) == []
+def test_load_prev_sub_run_urls_without_pointer():
+    assert load_prev_sub_run_urls(None, total_unit_runs=3) == []
 
 
-def test_load_reusable_sub_run(root_run_url, force_authentication):
+def test_load_successful_sub_run(root_run_url, force_authentication):
     user = force_authentication
     ok = _create_sub_run(user)
     failed = _create_sub_run(user, failed=True)
@@ -155,10 +155,10 @@ def test_load_reusable_sub_run(root_run_url, force_authentication):
     running.save()
     urls = [sr.get_app_url() for sr in (ok, failed, running)]
 
-    assert load_reusable_sub_run(urls, unit_ix=0) == ok
-    assert load_reusable_sub_run(urls, unit_ix=1) is None
-    assert load_reusable_sub_run(urls, unit_ix=2) is None
-    assert load_reusable_sub_run(urls, unit_ix=3) is None
+    assert load_successful_sub_run(urls[0]) == ok
+    assert load_successful_sub_run(urls[1]) is None
+    assert load_successful_sub_run(urls[2]) is None
+    assert load_successful_sub_run(None) is None
 
 
 def _create_sub_run(user, *, failed: bool = False) -> SavedRun:

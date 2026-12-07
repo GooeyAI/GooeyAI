@@ -271,7 +271,7 @@ To understand what each field represents, check out our [API docs](https://api.g
 
     def render_output(self):
         if gui.session_state.pop(RETRY_FAILED_KEY, None):
-            self.retry_failed_sub_runs()
+            self.resume_bulk_run()
 
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
@@ -315,10 +315,10 @@ To understand what each field represents, check out our [API docs](https://api.g
                 error_rows = failed_rows[doc_ix] if doc_ix < len(failed_rows) else None
                 gui.data_table(file, errorRows=error_rows)
 
-    def retry_failed_sub_runs(self):
+    def resume_bulk_run(self):
         """
         Start a new bulk run with the same inputs as the current run.
-        Sub runs that succeeded in the current run are reused,
+        Sub runs that succeeded in the current run are kept as they are,
         and only the ones that failed (or never ran) are run again.
         """
         prev_state = self.current_sr.to_dict()
@@ -367,9 +367,12 @@ To understand what each field represents, check out our [API docs](https://api.g
             total_row_groups=total_row_groups,
             total_workflows=len(request.run_urls),
         )
-        prev_sub_run_urls = get_resumable_sub_run_urls(
-            gui.session_state.get(RESUME_FROM_KEY),
-            total_unit_runs=progress.counts.total_unit_runs,
+        resume_from_url = gui.session_state.get(RESUME_FROM_KEY)
+        # consumed one per sub run, in the same order the previous run made them
+        prev_sub_run_urls = iter(
+            load_prev_sub_run_urls(
+                resume_from_url, total_unit_runs=progress.counts.total_unit_runs
+            )
         )
 
         row_offset = 0
@@ -394,11 +397,11 @@ To understand what each field represents, check out our [API docs](https://api.g
                 for url_ix, request_body, page_cls, sr, pr in build_requests_for_df(
                     df, request, df_ix, arr_len, array_columns
                 ):
-                    reused_sr = load_reusable_sub_run(
-                        prev_sub_run_urls, unit_ix=len(response.sub_run_urls)
+                    succeeded_sr = load_successful_sub_run(
+                        next(prev_sub_run_urls, None)
                     )
-                    if reused_sr:
-                        sr = reused_sr
+                    if succeeded_sr:
+                        sr = succeeded_sr
                         progress.counts.current_row_number = row_offset + df_ix + 1
                         progress.counts.current_workflow_number = url_ix + 1
                     else:
@@ -465,9 +468,9 @@ To understand what each field represents, check out our [API docs](https://api.g
                         else:
                             out_recs[rec_ix][col] = str(out_val)
 
-                    # fast-forward through reused sub runs:
+                    # fast-forward through sub runs that are already done:
                     # no csv upload or progress push for each of them
-                    if not reused_sr:
+                    if not succeeded_sr:
                         response.output_documents[doc_ix] = upload_output_csv(
                             out_recs, f"bulk-runner-{doc_ix}-{url_ix}-{df_ix}.csv"
                         )
@@ -479,15 +482,15 @@ To understand what each field represents, check out our [API docs](https://api.g
                         request_body=request_body,
                         arr_len=arr_len,
                         workflow_run_time_seconds=state["run_time"],
-                        # reused sub runs were already paid for
-                        workflow_credits=0 if reused_sr else sr.price,
+                        # sub runs that were already done are already paid for
+                        workflow_credits=0 if succeeded_sr else sr.price,
                         error_msg=sr.error_msg,
                     )
-                    if not reused_sr:
+                    if not succeeded_sr:
                         yield run_status
 
-            if prev_sub_run_urls:
-                # the last sub runs of this document may have been reused
+            if resume_from_url:
+                # the last sub runs of this document may have been skipped as already done
                 response.output_documents[doc_ix] = upload_output_csv(
                     out_recs, f"bulk-runner-{doc_ix}-resumed.csv"
                 )
@@ -602,10 +605,10 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
 
 
-def get_resumable_sub_run_urls(
+def load_prev_sub_run_urls(
     resume_from_url: str | None, *, total_unit_runs: int
 ) -> list[str]:
-    """Sub run urls of the bulk run being resumed, in the order they were run."""
+    """Urls of every sub run the bulk run being resumed made, failed ones included."""
     if not resume_from_url:
         return []
     _, prev_sr, _ = url_to_runs(resume_from_url)
@@ -616,16 +619,14 @@ def get_resumable_sub_run_urls(
     return prev_sr.state.get("sub_run_urls") or []
 
 
-def load_reusable_sub_run(
-    prev_sub_run_urls: list[str], *, unit_ix: int
-) -> SavedRun | None:
-    if unit_ix >= len(prev_sub_run_urls):
+def load_successful_sub_run(run_url: str | None) -> SavedRun | None:
+    """The sub run at this url if it finished without an error, so needn't run again."""
+    if not run_url:
         return None
     try:
-        _, sr, _ = url_to_runs(prev_sub_run_urls[unit_ix])
+        _, sr, _ = url_to_runs(run_url)
     except (SavedRun.DoesNotExist, AssertionError):
         return None
-    # failed or unfinished sub runs are run again
     if sr.error_msg or sr.run_status:
         return None
     return sr
