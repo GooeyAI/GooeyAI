@@ -1,6 +1,8 @@
 import uuid
 from types import SimpleNamespace
 
+import pytest
+
 from bots.models import PublishedRun, SavedRun, Workflow
 from daras_ai_v2 import website_files
 from recipes.Website import get_unique_website_title
@@ -42,6 +44,32 @@ def test_a_folder_whose_first_entry_is_a_placeholder_still_has_files(monkeypatch
     monkeypatch.setattr(website_files, "_bucket", lambda: bucket)
 
     assert website_files.dir_exists("site/")
+
+
+def test_a_failed_copy_leaves_no_half_folder(monkeypatch):
+    blobs = {"src/index.html", "src/style.css"}
+    copied = set()
+
+    def copy_blob(blob, bucket, name):
+        if name.endswith("style.css"):
+            raise OSError("copy failed")
+        copied.add(name)
+
+    def list_blobs(prefix):
+        names = (
+            blobs if prefix == "src/" else {n for n in copied if n.startswith(prefix)}
+        )
+        return [
+            SimpleNamespace(name=n, delete=lambda n=n: copied.discard(n))
+            for n in sorted(names)
+        ]
+
+    bucket = SimpleNamespace(list_blobs=list_blobs, copy_blob=copy_blob)
+    monkeypatch.setattr(website_files, "_bucket", lambda: bucket)
+
+    with pytest.raises(OSError):
+        website_files.copy_dir("src/", "dst/")
+    assert not website_files.dir_exists("dst/")
 
 
 def test_a_new_website_is_named_after_its_page_title(monkeypatch):

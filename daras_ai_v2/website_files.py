@@ -314,8 +314,13 @@ def copy_dir(source: str, destination: str) -> None:
     if not source:
         return
     bucket = _bucket()
-    for blob in list_dir_files(source):
-        bucket.copy_blob(blob, bucket, destination + blob.name.removeprefix(source))
+    try:
+        for blob in list_dir_files(source):
+            bucket.copy_blob(blob, bucket, destination + blob.name.removeprefix(source))
+    except Exception:
+        # half a copy would pass for a folder already started, or for unpublished edits
+        delete_dir(destination)
+        raise
 
 
 def delete_dir(directory: str) -> None:

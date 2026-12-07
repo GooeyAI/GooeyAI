@@ -250,6 +250,13 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
     ) -> typing.Any:
         page_cls, sr, pr = self.get_current_runs(run_url)
         should_create_new_runs = self.should_create_new_runs(run_url, sr)
+        if page_cls.workflow == Workflow.WEBSITE:
+            from daras_ai_v2.website_files import is_frozen_dir
+
+            # a published website reads this run's frozen folder: edit in a new run
+            should_create_new_runs = should_create_new_runs or is_frozen_dir(
+                sr.state.get("site_dir") or ""
+            )
 
         if should_create_new_runs:
             sr = sr.clone(
@@ -260,12 +267,8 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
             )
 
         if page_cls.workflow == Workflow.WEBSITE:
-            from daras_ai_v2.website_files import is_frozen_dir, prepare_website_clone
-
-            # the clone picked its folder; a published one is frozen, so edit a working copy
+            # the clone picked its folder
             request.pop("site_dir", None)
-            if is_frozen_dir(sr.state.get("site_dir") or ""):
-                prepare_website_clone(sr, source=sr)
 
         # update the state
         sr.state.update(request)

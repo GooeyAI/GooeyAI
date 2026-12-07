@@ -391,7 +391,8 @@ export function RecipeTopBar({
       run_intent?.kind,
       usage_href,
       cost_label,
-      page_controls,
+      // the page hands its controls over after the first pass
+      pageControls.map((control) => control.label).join(","),
     ].join("|")
   );
   // Absent on a tab that carries no run control, where nothing is running as far as the
@@ -624,10 +625,14 @@ export function RecipeTopBar({
       key: `--sheet-page-${control.key}`,
       label: control.label,
       iconClass: control.iconClass,
-      // a page's link opens in a new tab, which the sheet's own links never do
+      // a page's link opens in a new tab, which the sheet's own links never do; anything
+      // else shows the page, so it closes Ask Gooey, as the views' rows do
       onPick: control.href
         ? () => window.open(control.href, "_blank", "noopener,noreferrer")
-        : control.onPick,
+        : () => {
+            setBuilder(false);
+            control.onPick?.();
+          },
     }));
 
   const switcherEntries: SheetEntry[] = [
