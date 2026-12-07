@@ -18,6 +18,7 @@ publishing a version (`PublishedRun.add_version`) freezes one.
 from __future__ import annotations
 
 import difflib
+import html
 import re
 import typing
 from datetime import timedelta
@@ -210,6 +211,18 @@ def get_website_changes(published_dir: str, site_dir: str) -> str:
 def read_site_text(site_dir: str, path: str) -> str:
     blob = _bucket().get_blob(site_dir + path)
     return blob.download_as_text() if blob else ""
+
+
+def get_site_title(site_dir: str) -> str:
+    """The page's <title>, to name a new website after."""
+    if not site_dir:
+        return ""
+    match = re.search(
+        r"<title[^>]*>(.*?)</title>",
+        read_site_text(site_dir, INDEX_FILE),
+        re.IGNORECASE | re.DOTALL,
+    )
+    return " ".join(html.unescape(match.group(1)).split()) if match else ""
 
 
 def can_edit_website(run: SavedRun, pr: PublishedRun) -> bool:
