@@ -1,15 +1,11 @@
-import json
 import typing
 
-import requests
 from pydantic.main import BaseModel
 
 import gooey_gui as gui
 from bots.models import Workflow
-from daras_ai.text_format import daras_ai_format_str
 from daras_ai_v2.base import BasePage
-from daras_ai_v2.exceptions import raise_for_status
-from daras_ai_v2.language_model import run_language_model
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.text_training_data_widget import text_training_data, TrainingDataModel
 
 
@@ -208,86 +204,7 @@ class LetterWriterPage(BasePage):
         gui.checkbox("Strip all HTML -> Text?", key="strip_html_2_text")
 
     def run(self, state: dict) -> typing.Iterator[str | None]:
-        yield "Calling API.."
-
-        request = self.RequestModel.model_validate(state)
-
-        url = request.api_url.replace("{{ action_id }}", request.action_id)
-        method = request.api_http_method.replace("{{ action_id }}", request.action_id)
-        headers = request.api_headers.replace("{{ action_id }}", request.action_id)
-        json_body = request.api_json_body.replace("{{ action_id }}", request.action_id)
-
-        if not (url and method):
-            raise ValueError("HTTP method / URL is empty. Please check your settings.")
-
-        if headers:
-            headers = json.loads(headers)
-        else:
-            headers = None
-
-        if json_body:
-            body = json.loads(json_body)
-        else:
-            body = None
-
-        r = requests.request(method=method, url=url, headers=headers, json=body)
-        raise_for_status(r, is_user_url=True)
-        response_json = r.json()
-
-        state["response_json"] = response_json
-        yield "Generating Prompt..."
-
-        if not request.input_prompt:
-            raise ValueError("Input prompt is Empty. Please check your settings.")
-
-        input_prompt = daras_ai_format_str(
-            format_str=request.input_prompt,
-            variables=response_json,
-        )
-
-        state["generated_input_prompt"] = input_prompt
-        yield "Generating Prompt..."
-
-        if not request.prompt_header:
-            raise ValueError(
-                "Task description not provided. Please check your settings."
-            )
-        if not request.example_letters:
-            raise ValueError(
-                "Example letters not provided. Please check your settings."
-            )
-
-        prompt_prefix = "TalkingPoints:"
-        completion_prefix = "Letter:"
-
-        prompt_sep = "\n####\n"
-        completion_sep = "\n$$$$\n"
-
-        prompt_prefix = prompt_prefix.strip() + " "
-        completion_prefix = completion_prefix.strip() + " "
-
-        final_prompt = request.prompt_header.strip() + "\n\n"
-
-        for value in request.example_letters:
-            prompt_part = prompt_prefix + value.prompt + prompt_sep
-            completion_part = completion_prefix + value.completion + completion_sep
-            final_prompt += prompt_part + completion_part
-
-        final_prompt += prompt_prefix + input_prompt + prompt_sep + completion_prefix
-
-        state["final_prompt"] = final_prompt
-        yield "Running Language Model..."
-
-        state["output_letters"] = run_language_model(
-            request.lm_selected_api,
-            engine=request.lm_selected_engine,
-            quality=request.quality,
-            num_outputs=request.num_outputs,
-            temperature=request.lm_sampling_temperature,
-            prompt=final_prompt,
-            max_tokens=256,
-            stop=[prompt_sep, completion_sep],
-        )
+        raise UserError("The Letter Writer workflow is deprecated and can't be run.")
 
     def render_output(self):
         gui.write("### Generated Letters")
