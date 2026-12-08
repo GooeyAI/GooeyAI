@@ -35,7 +35,9 @@ from files.artifact_files import (
     list_artifact_files,
     read_index_html,
 )
-from files.models import Artifact, ArtifactVisibility
+from bots.models.workflow import WorkflowAccessLevel
+from files.models import Artifact
+from widgets.workflow_share import render_workspace_with_invite_button
 from gooey_gui.types.artifact_props import (
     ArtifactCard,
     ArtifactGridProps,
@@ -120,7 +122,7 @@ def artifact_route(request: Request, title: str, artifact_id: str):
             title=f"{artifact.title or 'Untitled'} • Gooey.AI",
             robots=(
                 None
-                if artifact.visibility == ArtifactVisibility.PUBLIC
+                if artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW
                 else "noindex,nofollow"
             ),
         )
@@ -133,8 +135,9 @@ def render_artifact_grid(request: Request, workspace: Workspace):
 
     user = request.user
     search = request.query_params.get("q", "").strip()
+    # members find the ones that aren't Private, as on Saved for workflows
     artifacts = Artifact.objects.filter(workspace=workspace).filter(
-        ~Q(visibility=ArtifactVisibility.PRIVATE) | Q(created_by=user)
+        ~Q(workspace_access=WorkflowAccessLevel.VIEW_ONLY) | Q(created_by=user)
     )
     if search:
         artifacts = artifacts.filter(title__icontains=search)
@@ -273,12 +276,13 @@ def render_artifact_top_bar(
 ):
     url = get_artifact_url(artifact)
     layout = SingleLayout(surface=SurfaceId.preview)
+    can_manage = artifact.can_manage(request.user)
     menu_items = []
     if can_edit:
         menu_items.append(menu_item(MENU_RENAME, "Rename", icons.edit))
     if request.user and not request.user.is_anonymous:
         menu_items.append(menu_item(MENU_DUPLICATE, "Duplicate", icons.fork))
-    if can_edit:
+    if can_manage:
         menu_items.append(menu_item(MENU_DELETE, "Delete", icons.trash, is_danger=True))
 
     gui.model_component(
@@ -298,7 +302,7 @@ def render_artifact_top_bar(
             submit_intent_key=INTENT_KEY,
             share=(
                 ManageShare(icon_html=icons.share)
-                if can_edit
+                if can_manage
                 else CopyShare(url=url, icon_html=icons.share)
             ),
             title_menu_items=menu_items,
@@ -334,13 +338,15 @@ def handle_artifact_actions(request: Request, artifact: Artifact, can_edit: bool
 
     if not can_edit:
         return
+    # sharing and deleting are its creator's and the workspace admins', as for a workflow
+    can_manage = artifact.can_manage(request.user)
 
     share_ref = gui.use_alert_dialog(key="artifact-share")
-    if isinstance(intent, ShareIntent):
+    if isinstance(intent, ShareIntent) and can_manage:
         share_ref.set_open(True)
-    if share_ref.is_open:
+    if share_ref.is_open and can_manage:
         with gui.alert_dialog(ref=share_ref, modal_title="#### Share"):
-            render_share_dialog(artifact)
+            render_share_dialog(request.user, artifact)
 
     rename_ref = gui.use_confirm_dialog(key="artifact-rename")
     if picked == MENU_RENAME:
@@ -357,6 +363,8 @@ def handle_artifact_actions(request: Request, artifact: Artifact, can_edit: bool
         artifact.save(update_fields=["title", "updated_at"])
         raise gui.RedirectException(get_artifact_url(artifact))
 
+    if not can_manage:
+        return
     delete_ref = gui.use_confirm_dialog(key="artifact-delete")
     if picked == MENU_DELETE:
         delete_ref.set_open(True)
@@ -390,43 +398,60 @@ def pop_intent() -> RecipeSubmitIntent | None:
         return None
 
 
-def render_share_dialog(artifact: Artifact):
-    """Publishing an artifact is only choosing who can open it. Who can edit follows:
-    members of its workspace who can open it (`Artifact.can_edit`)."""
+def render_share_dialog(user: AppUser, artifact: Artifact):
+    """Sharing, worded as for a workflow: what the workspace's members may do with it, and
+    whether anyone with the link may view it. Publishing is only this."""
     workspace = artifact.workspace
-    # keyed by str: the form posts the picked value back as a string
-    options = {
-        str(ArtifactVisibility.PRIVATE): "**Private** · only its creator can open it",
-        str(ArtifactVisibility.WORKSPACE): (
-            f"**{workspace.display_name()}** · members can open it"
-        ),
-        str(ArtifactVisibility.PUBLIC): "**Anyone with the link** can open it",
-    }
-    if workspace.is_personal:
-        # its only member is its owner: the same as Private
-        del options[str(ArtifactVisibility.WORKSPACE)]
-    visibility = int(
-        gui.radio(
-            "Who can open it",
-            options=options,
-            format_func=options.__getitem__,
-            value=str(artifact.visibility),
-            key="artifact-visibility",
-        )
+    creator = (
+        "you"
+        if artifact.created_by_id == user.id
+        else (artifact.created_by and artifact.created_by.full_name()) or "its creator"
     )
-    if visibility != artifact.visibility:
-        artifact.visibility = visibility
-        artifact.save(update_fields=["visibility", "updated_at"])
     if workspace.is_personal:
-        editors = "Only you can edit it, as the only member of your personal workspace"
+        workspace_access = WorkflowAccessLevel.VIEW_ONLY
     else:
-        editors = (
-            f"Every member of {workspace.display_name()} who can open it can edit it"
-        )
-    gui.caption(
-        f"{editors}, with Ask Gooey. Anyone else who can open it can duplicate it and "
-        "edit their copy."
+        with gui.div(className="mb-4"):
+            render_workspace_with_invite_button(workspace, user.id)
+        # keyed by str: the form posts the picked value back as a string
+        options = {
+            str(
+                level.value
+            ): f"{level.get_team_sharing_icon()} **{level.get_team_sharing_label()}**: {text}"
+            for level, text in {
+                WorkflowAccessLevel.VIEW_ONLY: f"Only {creator} + admins can view and edit.",
+                WorkflowAccessLevel.FIND_AND_VIEW: "Members can find and view, but not edit.",
+                WorkflowAccessLevel.EDIT: "Members can find and edit.",
+            }.items()
+        }
+        with gui.div(className="mb-3"):
+            workspace_access = int(
+                gui.radio(
+                    "",
+                    options=options,
+                    format_func=options.__getitem__,
+                    value=str(artifact.workspace_access),
+                    key="artifact-workspace-access",
+                )
+            )
+    public = WorkflowAccessLevel.FIND_AND_VIEW
+    is_public = gui.checkbox(
+        f"{public.get_public_sharing_icon()} **{public.get_public_sharing_label()}**: "
+        "Anyone with the link can view.",
+        value=artifact.public_access == public,
+        key="artifact-public-access",
     )
+    public_access = public if is_public else WorkflowAccessLevel.VIEW_ONLY
+    if (workspace_access, public_access) != (
+        artifact.workspace_access,
+        artifact.public_access,
+    ):
+        artifact.workspace_access = workspace_access
+        artifact.public_access = public_access
+        artifact.save(update_fields=["workspace_access", "public_access", "updated_at"])
+    gui.caption(
+        "Anyone else who can view it can duplicate it and edit their copy with Ask Gooey."
+    )
+
     url = get_artifact_url(artifact)
     with gui.div(className="d-flex align-items-center gap-2 mt-3"):
         # min-width 0, or a flex item won't shrink below the link's length to truncate it
