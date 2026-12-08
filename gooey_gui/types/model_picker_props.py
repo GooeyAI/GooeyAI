@@ -23,7 +23,9 @@ class ModelPickerRegion(StrictComponentModel):
 class ModelPickerOption(StrictComponentModel):
     name: str  # AIModelSpec.name, the value written to the form
     label: str
-    creator: str | None = None
+    description: str = ""  # shown in the detail panel when set
+    creator: str | None = None  # the list groups models under this name
+    featured: bool = False  # listed above every creator group, under "Featured"
     icon_url: str | None = None
     # input · output USD per 1M tokens, e.g. "$2 · $10"; None when either is unpriced
     price: str | None = None
