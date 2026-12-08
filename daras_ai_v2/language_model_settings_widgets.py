@@ -197,7 +197,8 @@ def _model_picker_option(
     return ModelPickerOption(
         name=llm.name,
         label=llm.label,
-        description=llm.description,
+        # the first spec that has one describes the model, since its regions share it
+        description=next((spec.description for spec in specs if spec.description), ""),
         creator=creator and creator.name,
         # one featured spec features the model, as one spec naming the maker names it
         featured=any(spec.is_featured for spec in specs),
