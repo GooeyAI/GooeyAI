@@ -1,10 +1,15 @@
+import http.server
 import socket
+import threading
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
 
 from daras_ai_v2 import settings
 from daras_ai_v2.doc_search_settings_widgets import is_user_uploaded_url
 from daras_ai_v2.exceptions import UserError
+from daras_ai_v2 import user_url_requests
 from daras_ai_v2.user_url_requests import get_user_url, raise_for_non_public_url
 
 BUCKET = "test-bucket"
@@ -91,9 +96,20 @@ def test_public_address_is_allowed(gcs_settings, resolves_to):
     raise_for_non_public_url("https://example.com/file.pdf")
 
 
-def test_uploads_skip_the_address_check(local_settings, resolves_to):
+def test_uploads_skip_the_address_check(local_settings, resolves_to, monkeypatch):
     resolves_to("127.0.0.1")
-    raise_for_non_public_url("http://localhost:3000/media/abc/file.pdf")
+    sent = []
+
+    def send(self, request, **kwargs):
+        sent.append(type(self))
+        resp = requests.Response()
+        resp.status_code = 200
+        resp.request = request
+        return resp
+
+    monkeypatch.setattr("requests.adapters.HTTPAdapter.send", send)
+    get_user_url("http://localhost:3000/media/abc/file.pdf")
+    assert sent == [HTTPAdapter]
 
 
 def test_request_is_refused_before_it_is_sent(gcs_settings, resolves_to, monkeypatch):
@@ -110,8 +126,6 @@ def test_request_is_refused_before_it_is_sent(gcs_settings, resolves_to, monkeyp
 
 
 def test_redirect_to_a_non_public_address_is_refused(gcs_settings, monkeypatch):
-    import requests
-
     def getaddrinfo(host, port, *args, **kwargs):
         ip = "93.184.216.34" if host == "example.com" else "10.0.0.5"
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
@@ -130,3 +144,77 @@ def test_redirect_to_a_non_public_address_is_refused(gcs_settings, monkeypatch):
     monkeypatch.setattr("requests.adapters.HTTPAdapter.send", send)
     with pytest.raises(UserError):
         get_user_url("https://example.com/file.pdf")
+
+
+@pytest.fixture
+def local_server():
+    seen_hosts = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen_hosts.append(self.headers["Host"])
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server.server_address[1], seen_hosts
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def fake_dns(monkeypatch):
+    """Resolve host names from a list of answers, one per lookup."""
+    real = socket.getaddrinfo
+    lookups = []
+
+    def set_answers(*answers: str):
+        def getaddrinfo(host, port, *args, **kwargs):
+            try:
+                socket.inet_aton(host)
+            except OSError:
+                pass
+            else:
+                return real(host, port, *args, **kwargs)
+            lookups.append(host)
+            ip = answers[min(len(lookups), len(answers)) - 1]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+        return lookups
+
+    return set_answers
+
+
+def test_connects_to_the_address_it_checked(
+    gcs_settings, local_server, fake_dns, monkeypatch
+):
+    port, seen_hosts = local_server
+    # pretend the test server's address is a public one
+    monkeypatch.setattr(user_url_requests, "is_public_ip", lambda ip: True)
+    fake_dns("127.0.0.1")
+
+    r = get_user_url(f"http://files.example:{port}/a.pdf", timeout=5)
+
+    assert r.content == b"ok"
+    assert seen_hosts == [f"files.example:{port}"]
+
+
+def test_host_that_changes_its_address_is_refused(gcs_settings, local_server, fake_dns):
+    port, seen_hosts = local_server
+    # public for the check, then our own machine for the connection
+    lookups = fake_dns("93.184.216.34", "127.0.0.1")
+
+    with pytest.raises(UserError):
+        get_user_url(f"http://rebind.example:{port}/a.pdf", timeout=5)
+
+    assert len(lookups) == 2
+    assert not seen_hosts
