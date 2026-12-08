@@ -205,8 +205,8 @@ def authenticate_session(session: dict) -> AppUser | None:
         return None
 
     user = _verify_session_cookie(session_cookie)
-    if not user:
-        # Session cookie was invalid
+    if not user or user.is_disabled:
+        # Session cookie was invalid, or the account has been disabled
         session.pop(FIREBASE_SESSION_COOKIE, None)
         return None
 
