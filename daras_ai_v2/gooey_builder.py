@@ -32,6 +32,7 @@ from workspaces.widgets import get_current_workspace, set_current_workspace
 
 if typing.TYPE_CHECKING:
     from daras_ai_v2.base import BasePage
+    from files.models import Artifact
 
 DEFAULT_GOOEY_BUILDER_PHOTO_URL = "https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/63bdb560-b891-11f0-b9bc-02420a00014a/generate-ai-abstract-symbol-artificial-intelligence-colorful-stars-icon-vector%201.jpg"
 GOOEY_BUILDER_EVENT_KEY = "builder-sidebar"
@@ -326,7 +327,13 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         if rerun_workspace:
             workspace = rerun_workspace
             set_current_workspace(request.session, workspace.id)
-    if body.workflow_url:
+    artifact = get_edited_artifact(request.user, body.workflow_url)
+    if artifact:
+        # its chat runs in its workspace, where its files are, so Bash can reach them
+        workspace = artifact.workspace
+        workflow_sr = None
+        workflow_url = ""
+    elif body.workflow_url:
         workflow_sr = clone_builder_workflow(
             request.user, workspace, body.workflow_url, body.workflow_state
         )
@@ -343,6 +350,8 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr, builder_sr.state, input_data
     )
     insert_gooey_builder_variables(request_body, workflow_url)
+    if artifact:
+        insert_artifact_variables(request_body, artifact, request.user)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
         insert_collect_feedback_variable(request_body, request.user, builder_sr)
@@ -370,6 +379,10 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     if workflow_sr:
         workflow_sr.parent_builder_saved_run = builder_prompt_sr
         workflow_sr.save(update_fields=["parent_builder_saved_run"])
+    if artifact:
+        artifact.builder_saved_run = builder_prompt_sr
+        artifact.save(update_fields=["builder_saved_run", "updated_at"])
+        return artifact.get_app_url()
     if request.user.is_anonymous:
         # with or without a workflow, the standalone builder page sends them through
         # login and back to run it (see gooey_builder_run_route)
@@ -385,6 +398,28 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         # no workflow attached - navigate to the standalone builder page,
         # which redirects to the child workflow once the builder creates one
         return get_gooey_builder_run_url(builder_prompt_sr)
+
+
+def get_edited_artifact(user: AppUser, page_url: str | None) -> Artifact | None:
+    """The artifact whose page a message was sent from, 404ing unless the person may
+    edit it; None when the page isn't an artifact's."""
+    from routers.artifacts import get_artifact_from_url
+
+    artifact = page_url and get_artifact_from_url(page_url)
+    if not artifact:
+        return None
+    if not artifact.can_edit(user):
+        raise fastapi.HTTPException(status_code=404)
+    return artifact
+
+
+def insert_artifact_variables(request_body: dict, artifact: Artifact, user: AppUser):
+    """Tell Ask Gooey which folder holds the artifact's files, as Bash sees them."""
+    from routers.artifacts import get_artifact_variables
+
+    for name, value in get_artifact_variables(artifact, user).items():
+        request_body["variables"][name] = value
+        request_body["variables_schema"][name] = {"role": "system"}
 
 
 def insert_collect_feedback_variable(
