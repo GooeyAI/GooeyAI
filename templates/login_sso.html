@@ -5,6 +5,14 @@
 {% block head %}
     <meta name="description" content="Sign in for incredible Open source, shared AI workflows."/>
     <link type="text/css" rel="stylesheet" href="https://www.gstatic.com/firebasejs/ui/6.0.2/firebase-ui-auth.css"/>
+    <style>
+        [data-provider-id="oidc.rca"] .firebaseui-idp-icon {
+            transform: scale(2);
+        }
+        [data-provider-id="oidc.rca"] .firebaseui-idp-text-long {
+            white-space: pre-line;
+        }
+    </style>
 {% endblock %}
 
 {% block content %}
@@ -21,5 +29,5 @@
         </div>
     </div>
     <script src="https://www.gstatic.com/firebasejs/ui/6.0.2/firebase-ui-auth.js"></script>
-    <script src="/static/js/login_sso.js?v=1"></script>
+    <script src="/static/js/login_sso.js?v=2"></script>
 {% endblock %}
