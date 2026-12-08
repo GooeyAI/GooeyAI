@@ -107,7 +107,9 @@ def authentication(
         # Only process if the user signed in within the last 5 minutes.
         if time() - decoded_claims["auth_time"] < 5 * 60:
             uid = decoded_claims["uid"]
-            if error := alias_email_login_error(uid, decoded_claims.get("email")):
+            if error := unverified_email_login_error(
+                decoded_claims
+            ) or alias_email_login_error(uid, decoded_claims.get("email")):
                 # don't sign them in. The gooey-gui proxy (remix) only passes a
                 # redirect through from a form POST, anything else is swallowed
                 # and the GET is re-rendered — so flash the error via the
@@ -146,6 +148,22 @@ def authentication(
         return PlainTextResponse(
             status_code=401, content="Failed to create a session cookie"
         )
+
+
+def unverified_email_login_error(claims: dict) -> str | None:
+    """
+    Firebase lets anyone sign up with an email + password they don't own
+    (straight through its public REST API), and leaves email_verified false.
+    Our login page only offers email-link sign-in and Google, which verify the
+    email, so refuse any sign-in with an unverified email — including existing
+    accounts, which may have been created that way before this check.
+    """
+    if not claims.get("email") or claims.get("email_verified"):
+        return None
+    return (
+        f"We couldn't verify {claims['email']}. Please sign in with the email "
+        f"link we send you, or with Google."
+    )
 
 
 def alias_email_login_error(uid: str, email: str | None) -> str | None:
