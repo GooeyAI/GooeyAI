@@ -123,6 +123,10 @@ def get_or_create_firebase_user_by_email(
             raise
 
 
+class FirebaseUserRefused(Exception):
+    """The Firebase account is disabled or its email is unverified."""
+
+
 class PaymentProvider(models.IntegerChoices):
     STRIPE = 1, "Stripe"
     PAYPAL = 2, "PayPal"
@@ -246,6 +250,12 @@ class AppUser(models.Model):
 
     def copy_from_firebase_user(self, user: auth.UserRecord) -> "AppUser":
         from payments.credits import is_free_credits_daily_limit_reached
+
+        # Firebase lets anyone sign up with an email + password they don't own,
+        # leaving it unverified. Saving would auto-join them into workspaces
+        # that claim that email's domain, so never let such an account in.
+        if user.disabled or (user.email and not user.email_verified):
+            raise FirebaseUserRefused(user.uid)
 
         # copy data from firebase user
         self.uid = user.uid

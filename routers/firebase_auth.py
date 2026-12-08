@@ -12,7 +12,7 @@ from firebase_admin.exceptions import FirebaseError
 from furl import furl
 from starlette.responses import PlainTextResponse
 
-from app_users.models import AppUser, canonicalize_email
+from app_users.models import AppUser, FirebaseUserRefused, canonicalize_email
 from daras_ai_v2 import settings
 from daras_ai_v2.base import BasePageRequest
 from daras_ai_v2.fastapi_tricks import (
@@ -217,8 +217,13 @@ def _verify_session_cookie(firebase_cookie: str) -> AppUser | None:
     try:
         decoded_claims = auth.verify_session_cookie(firebase_cookie)
         return AppUser.objects.get_or_create_from_uid(decoded_claims["uid"])[0]
-    except (auth.UserNotFoundError, auth.InvalidSessionCookieError):
-        # Session cookie is invalid, expired or revoked. Force user to login.
+    except (
+        auth.UserNotFoundError,
+        auth.InvalidSessionCookieError,
+        FirebaseUserRefused,
+    ):
+        # Session cookie is invalid, expired or revoked, or the account may not
+        # sign in. Force user to login.
         return None
 
 
