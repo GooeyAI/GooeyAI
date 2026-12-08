@@ -6,6 +6,7 @@ from api_keys.models import ApiKey
 from app_users.models import AppUser
 from auth.auth_backend import authlocal
 from bots.models import RetentionPolicy, SavedRun
+from daras_ai_v2 import settings
 from daras_ai_v2.manage_api_keys_widget import (
     CREATE_API_KEY_BUTTON_KEY,
     manage_api_keys,
@@ -103,6 +104,15 @@ def test_paid_workspace_can_create_api_key(workspace, user):
     _press_create_api_key(workspace, user)
 
     assert ApiKey.objects.filter(workspace=workspace).count() == 1
+
+
+def test_api_key_creation_can_be_switched_off(workspace, user, monkeypatch):
+    _set_paying(workspace, True)
+    monkeypatch.setattr(settings, "DISABLE_API_KEY_CREATION", True)
+
+    _press_create_api_key(workspace, user)
+
+    assert not ApiKey.objects.filter(workspace=workspace).exists()
 
 
 def _set_paying(workspace, is_paying: bool):

@@ -404,6 +404,9 @@ ENABLE_LAYOUT_V2 = config("ENABLE_LAYOUT_V2", default=True, cast=bool)
 CREDITS_TO_DEDUCT_PER_RUN = config("CREDITS_TO_DEDUCT_PER_RUN", 5, cast=int)
 
 ANON_USER_FREE_CREDITS = config("ANON_USER_FREE_CREDITS", 25, cast=int)
+
+# emergency switch: stops new API keys from being created (existing keys keep working)
+DISABLE_API_KEY_CREATION = config("DISABLE_API_KEY_CREATION", default=False, cast=bool)
 VERIFIED_EMAIL_USER_FREE_CREDITS = config(
     "VERIFIED_EMAIL_USER_FREE_CREDITS", 500, cast=int
 )
