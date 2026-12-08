@@ -383,7 +383,9 @@ function ModelPickerDialog({
                   onKeyDown={onListKeyDown}
                 >
                   {groupByCreator(matches).map(([creator, group]) => (
-                    <div key={creator} role="group" aria-label={creator}>
+                    // keyed by a model, not the heading: a legacy creator named
+                    // "Featured" would otherwise collide with the Featured group
+                    <div key={group[0].name} role="group" aria-label={creator}>
                       <div
                         className="gooey-model-list-overline"
                         aria-hidden="true"
