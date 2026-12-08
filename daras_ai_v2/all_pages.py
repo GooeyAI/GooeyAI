@@ -95,7 +95,6 @@ all_api_pages = all_home_pages.copy() + [
     GoogleGPTPage,
     GoogleImageGenPage,
     ImageSegmentationPage,
-    LetterWriterPage,
     EmbeddingsPage,
     ObjectInpaintingPage,
     RelatedQnADocPage,
@@ -104,10 +103,13 @@ all_api_pages = all_home_pages.copy() + [
     TranslationPage,
 ]
 
+# deprecated pages (no api, can't be run; kept so that existing runs still resolve)
+all_deprecated_pages = [
+    LetterWriterPage,
+]
+
 # pytest suite
 all_test_pages = all_api_pages.copy()
-# deprecated
-all_test_pages.remove(LetterWriterPage)
 
 
 def normalize_slug(page_slug):
@@ -116,10 +118,10 @@ def normalize_slug(page_slug):
 
 page_slug_map: dict[str, typing.Type[BasePage]] = {
     normalize_slug(slug): page
-    for page in (all_api_pages + all_hidden_pages)
+    for page in (all_api_pages + all_hidden_pages + all_deprecated_pages)
     for slug in page.slug_versions
-} | {str(page.workflow.value): page for page in all_api_pages}
+} | {str(page.workflow.value): page for page in (all_api_pages + all_deprecated_pages)}
 
 workflow_map: dict[Workflow, typing.Type[BasePage]] = {
-    page.workflow: page for page in all_api_pages
+    page.workflow: page for page in (all_api_pages + all_deprecated_pages)
 }
