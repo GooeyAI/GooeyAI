@@ -45,6 +45,7 @@ class CreateArtifactLLMTool(BaseLLMTool):
             created_by=AppUser.objects.filter(uid=self.builder_sr.uid).first(),
             title=truncate_text_words(title.strip(), maxlen=100),
             builder_saved_run=self.builder_sr,
+            created_by_run=self.builder_sr,
         )
         self.url = artifact.get_app_url()
         # the page the person is on follows, as when Ask Gooey opens a new workflow

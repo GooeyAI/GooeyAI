@@ -1,3 +1,4 @@
+import html
 import re
 
 import fastapi
@@ -10,7 +11,7 @@ from starlette.requests import Request
 
 import gooey_gui as gui
 from app_users.models import AppUser
-from bots.models import Workflow
+from bots.models import SavedRun, Workflow
 from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import exceptions, icons, settings
 from daras_ai_v2.copy_to_clipboard_button_widget import copy_to_clipboard_button
@@ -73,9 +74,11 @@ MAX_THUMBNAIL_HTML_BYTES = 300_000
 # where the top bar posts its Share and title-menu picks
 INTENT_KEY = "artifact-intent"
 MENU_RENAME = "rename"
-MENU_COPY = "copy"
+MENU_DUPLICATE = "duplicate"
 MENU_DELETE = "delete"
 ARTIFACT_PATH_RE = re.compile(r"^/artifacts/[^/]+-([a-z0-9]+)/?$")
+# Artifact.sandbox_path
+ARTIFACT_FOLDER_RE = re.compile(r"^\.artifacts/([a-z0-9]+)/$")
 
 
 @gui.route(app, "/artifacts/")
@@ -274,7 +277,7 @@ def render_artifact_top_bar(
     if can_edit:
         menu_items.append(menu_item(MENU_RENAME, "Rename", icons.edit))
     if request.user and not request.user.is_anonymous:
-        menu_items.append(menu_item(MENU_COPY, "Copy", icons.fork))
+        menu_items.append(menu_item(MENU_DUPLICATE, "Duplicate", icons.fork))
     if can_edit:
         menu_items.append(menu_item(MENU_DELETE, "Delete", icons.trash, is_danger=True))
 
@@ -324,7 +327,7 @@ def handle_artifact_actions(request: Request, artifact: Artifact, can_edit: bool
     intent = pop_intent()
     picked = intent.item_key if isinstance(intent, MenuIntent) else None
 
-    if picked == MENU_COPY and request.user and not request.user.is_anonymous:
+    if picked == MENU_DUPLICATE and request.user and not request.user.is_anonymous:
         workspace = get_current_workspace(request.user, request.session)
         copy = copy_artifact(artifact, request.user, workspace)
         raise gui.RedirectException(get_artifact_url(copy))
@@ -388,13 +391,20 @@ def pop_intent() -> RecipeSubmitIntent | None:
 
 
 def render_share_dialog(artifact: Artifact):
-    """Publishing an artifact is only choosing who can open it."""
+    """Publishing an artifact is only choosing who can open it. Who can edit follows:
+    members of its workspace who can open it (`Artifact.can_edit`)."""
+    workspace = artifact.workspace
     # keyed by str: the form posts the picked value back as a string
     options = {
-        str(value): label
-        for value, label in ArtifactVisibility.choices
-        if value != ArtifactVisibility.WORKSPACE or not artifact.workspace.is_personal
+        str(ArtifactVisibility.PRIVATE): "**Private** · only its creator can open it",
+        str(ArtifactVisibility.WORKSPACE): (
+            f"**{workspace.display_name()}** · members can open it"
+        ),
+        str(ArtifactVisibility.PUBLIC): "**Anyone with the link** can open it",
     }
+    if workspace.is_personal:
+        # its only member is its owner: the same as Private
+        del options[str(ArtifactVisibility.WORKSPACE)]
     visibility = int(
         gui.radio(
             "Who can open it",
@@ -407,9 +417,24 @@ def render_share_dialog(artifact: Artifact):
     if visibility != artifact.visibility:
         artifact.visibility = visibility
         artifact.save(update_fields=["visibility", "updated_at"])
+    if workspace.is_personal:
+        editors = "Only you can edit it, as the only member of your personal workspace"
+    else:
+        editors = (
+            f"Every member of {workspace.display_name()} who can open it can edit it"
+        )
+    gui.caption(
+        f"{editors}, with Ask Gooey. Anyone else who can open it can duplicate it and "
+        "edit their copy."
+    )
     url = get_artifact_url(artifact)
     with gui.div(className="d-flex align-items-center gap-2 mt-3"):
-        gui.write(url, className="text-muted small text-truncate flex-grow-1")
+        # min-width 0, or a flex item won't shrink below the link's length to truncate it
+        with gui.div(
+            className="text-muted small text-truncate flex-grow-1",
+            style=dict(minWidth=0),
+        ):
+            gui.html(html.escape(url))
         copy_to_clipboard_button(
             f"{icons.copy_solid} Copy link", value=url, type="secondary"
         )
@@ -448,6 +473,24 @@ def get_artifact_from_url(url: str) -> Artifact | None:
     if not match:
         return None
     return Artifact.objects.filter(artifact_id=match.group(1)).first()
+
+
+def get_chat_artifact(builder_sr: SavedRun) -> Artifact | None:
+    """The artifact an Ask Gooey chat edits, found from any turn of it: one sent from the
+    artifact's page names its folder; the rest share a thread with the turn that made it
+    or with its latest turn."""
+    variables = builder_sr.state.get("variables") or {}
+    match = ARTIFACT_FOLDER_RE.match(variables.get("artifact_files") or "")
+    if match:
+        return Artifact.objects.filter(artifact_id=match.group(1)).first()
+    if not builder_sr.message_thread_id:
+        return Artifact.objects.filter(
+            Q(builder_saved_run=builder_sr) | Q(created_by_run=builder_sr)
+        ).first()
+    return Artifact.objects.filter(
+        Q(builder_saved_run__message_thread_id=builder_sr.message_thread_id)
+        | Q(created_by_run__message_thread_id=builder_sr.message_thread_id)
+    ).first()
 
 
 def get_author_name(artifact: Artifact) -> str:
