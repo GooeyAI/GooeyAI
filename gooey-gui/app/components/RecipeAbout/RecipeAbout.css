@@ -280,15 +280,16 @@
 }
 
 /* A square tile: mark and chevron on the top row, label under. Fixed width so a set of one
-   lines up with a set of three; no fill, since it sits on the panel's tint with its own edge. */
+   lines up with a set of three; no fill, since it sits on the panel's tint with its own edge.
+   Padding and gap match a stat card's, so a three-line label still fits the square. */
 .v2-about .v2-about-meta-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--gooey-space-2);
+  gap: var(--gooey-space-1);
   flex: 0 0 var(--v2-about-card-size);
   min-height: var(--v2-about-card-size);
-  padding: var(--gooey-space-4) var(--gooey-space-3) var(--gooey-space-3);
+  padding: var(--gooey-space-3);
   border: 1px solid var(--gooey-line-default);
   border-radius: var(--gooey-radius-md);
   /* A fill of its own: the card stands on the panel's tint rather than lying in it. */
@@ -497,6 +498,7 @@
   display: block;
   width: var(--v2-about-card-size);
   height: var(--v2-about-card-size);
+  padding: var(--gooey-space-1);
   border: 1px solid var(--gooey-line-default);
   border-radius: var(--gooey-radius-md);
   overflow: hidden;
