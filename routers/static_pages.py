@@ -33,12 +33,17 @@ def serve_static_file(request: Request) -> Response | None:
     file extension is redirected straight to the Cloudflare Pages cdn -- the proxied
     html points its own assets there via an injected `<base>` tag, so this is only a
     fallback for stray asset requests and avoids proxying large files.
+    The one exception is `pages-sitemap.xml`, proxied because crawlers only accept a
+    sitemap served from the host whose urls it lists.
     """
     if not settings.CLOUDFLARE_PAGES_URL:
         raise HTTPException(status_code=404)
 
     relpath = request.url.path.strip("/") or "index"
     cdn_url = os.path.join(settings.CLOUDFLARE_PAGES_URL, relpath)
+
+    if relpath == "pages-sitemap.xml":
+        return proxy_sitemap(cdn_url)
 
     # assets are served straight from the cdn
     if os.path.splitext(relpath)[1]:
@@ -51,6 +56,18 @@ def serve_static_file(request: Request) -> Response | None:
     return HTMLResponse(
         inject_dynamic_html(request.user, r.text, r.url), status_code=r.status_code
     )
+
+
+def proxy_sitemap(cdn_url: str) -> Response:
+    # A 503 makes crawlers retry later; an error page would be read as the sitemap.
+    try:
+        r = requests.get(cdn_url, timeout=10)
+        r.raise_for_status()
+    except requests.RequestException:
+        raise HTTPException(status_code=503)
+    if not r.content or "xml" not in r.headers.get("content-type", ""):
+        raise HTTPException(status_code=503)
+    return Response(r.content, media_type="application/xml")
 
 
 def inject_dynamic_html(user: AppUser | None, html: str, base_href: str) -> str:

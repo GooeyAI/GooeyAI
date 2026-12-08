@@ -12,7 +12,7 @@ from furl import furl
 from loguru import logger
 from starlette.datastructures import FormData
 from starlette.requests import Request
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, PlainTextResponse, Response
 
 import gooey_gui as gui
 from bots.models import BotIntegration, PublishedRun, Workflow
@@ -56,8 +56,9 @@ def get_sitemap():
     my_sitemap = """<?xml version="1.0" encoding="UTF-8"?>
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">"""
 
-    all_urls = [
-        furl(settings.APP_BASE_URL) / path
+    # fixed pages have no real modification date, so they get no <lastmod>
+    all_urls: list[tuple[furl | str, datetime.datetime | None]] = [
+        (furl(settings.APP_BASE_URL) / path, None)
         for path in [
             "/",
             "/faq",
@@ -73,22 +74,31 @@ def get_sitemap():
             "/api",
         ]
     ] + [
-        pr.get_app_url()
+        (pr.get_app_url(), pr.updated_at)
         for pr in (
             PublishedRun.objects.filter(is_approved_example=True).order_by("workflow")
         )
     ]
-    for url in all_urls:
-        my_sitemap += f"""<url>
-          <loc>{url}</loc>
-          <lastmod>{datetime.datetime.today().strftime("%Y-%m-%d")}</lastmod>
-          <changefreq>daily</changefreq>
-          <priority>1.0</priority>
-        </url>"""
+    for url, lastmod in all_urls:
+        my_sitemap += f"<url><loc>{url}</loc>"
+        if lastmod:
+            my_sitemap += f"<lastmod>{lastmod.strftime('%Y-%m-%d')}</lastmod>"
+        my_sitemap += "</url>"
 
     my_sitemap += """</urlset>"""
 
     return Response(content=my_sitemap, media_type="application/xml")
+
+
+@app.get("/robots.txt")
+async def get_robots_txt():
+    return PlainTextResponse(
+        "User-agent: *\n"
+        "Allow: /\n"
+        "\n"
+        f"Sitemap: {furl(settings.APP_BASE_URL) / 'sitemap.xml'}\n"
+        f"Sitemap: {furl(settings.APP_BASE_URL) / 'pages-sitemap.xml'}\n"
+    )
 
 
 @app.get("/favicon")
