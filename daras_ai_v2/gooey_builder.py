@@ -327,7 +327,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         if rerun_workspace:
             workspace = rerun_workspace
             set_current_workspace(request.session, workspace.id)
-    artifact = get_edited_artifact(request.user, body.workflow_url)
+    artifact = get_edited_artifact(request.user, body.workflow_url, builder_sr)
     if artifact:
         # its chat runs in its workspace, where its files are, so Bash can reach them
         workspace = artifact.workspace
@@ -400,17 +400,26 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         return get_gooey_builder_run_url(builder_prompt_sr)
 
 
-def get_edited_artifact(user: AppUser, page_url: str | None) -> Artifact | None:
-    """The artifact whose page a message was sent from, 404ing unless the person may
-    edit it; None when the page isn't an artifact's."""
-    from routers.artifacts import get_artifact_from_url
+def get_edited_artifact(
+    user: AppUser, page_url: str | None, builder_sr: SavedRun
+) -> Artifact | None:
+    """The artifact a message edits: the one whose page it was sent from (404ing unless
+    the person may edit it), or else the one its chat edits, wherever the chat is open
+    (when they may edit it). None when there's neither."""
+    from routers.artifacts import get_artifact_from_url, get_chat_artifact
 
     artifact = page_url and get_artifact_from_url(page_url)
-    if not artifact:
+    if artifact:
+        if not artifact.can_edit(user):
+            raise fastapi.HTTPException(status_code=404)
+        return artifact
+    if page_url:
+        # sent from a workflow's page: the message is about that workflow
         return None
-    if not artifact.can_edit(user):
-        raise fastapi.HTTPException(status_code=404)
-    return artifact
+    artifact = get_chat_artifact(builder_sr)
+    if artifact and artifact.can_edit(user):
+        return artifact
+    return None
 
 
 def insert_artifact_variables(request_body: dict, artifact: Artifact, user: AppUser):
