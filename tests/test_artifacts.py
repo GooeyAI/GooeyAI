@@ -7,14 +7,15 @@ from starlette.testclient import TestClient
 from app_users.models import AppUser
 from bots.models import MessageThread, SavedRun, Workflow
 from files import artifact_files
-from files.models import Artifact, ArtifactVisibility
+from bots.models.workflow import WorkflowAccessLevel
+from files.models import Artifact
 from routers.artifacts import (
     get_artifact_from_url,
     get_artifact_url,
     get_chat_artifact,
 )
 from server import app
-from workspaces.models import Workspace, WorkspaceMembership
+from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole
 
 client = TestClient(app)
 
@@ -43,34 +44,57 @@ def owner(transactional_db) -> AppUser:
 @pytest.fixture
 def team(owner) -> Workspace:
     workspace = Workspace.objects.create(created_by=owner, name="team")
-    WorkspaceMembership.objects.get_or_create(workspace=workspace, user=owner)
+    WorkspaceMembership.objects.update_or_create(
+        workspace=workspace, user=owner, defaults=dict(role=WorkspaceRole.OWNER)
+    )
     return workspace
 
 
-def test_can_view_and_can_edit(owner, team):
+def test_access(owner, team):
+    """Who can view, edit and manage (share, delete) it at each sharing level."""
+    creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
     member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
-    WorkspaceMembership.objects.create(workspace=team, user=member)
+    for user in (creator, member):
+        WorkspaceMembership.objects.create(workspace=team, user=user)
     outsider = AppUser.objects.create(uid="outsider_uid", is_anonymous=False)
-    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    # the team's owner (`owner`) is one of its admins
+    users = (creator, owner, member, outsider, None)
+    artifact = Artifact.objects.create(workspace=team, created_by=creator)
 
+    private, view_only, editable = (
+        WorkflowAccessLevel.VIEW_ONLY,
+        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.EDIT,
+    )
+    #      (creator, admin, member, outsider, logged out)
     expected = {
-        # visibility: (owner, member, outsider) can view
-        ArtifactVisibility.PRIVATE: (True, False, False),
-        ArtifactVisibility.WORKSPACE: (True, True, False),
-        ArtifactVisibility.PUBLIC: (True, True, True),
+        (private, False): dict(
+            view=(1, 1, 0, 0, 0), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+        ),
+        (view_only, False): dict(
+            view=(1, 1, 1, 0, 0), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+        ),
+        (editable, False): dict(
+            view=(1, 1, 1, 0, 0), edit=(1, 1, 1, 0, 0), manage=(1, 1, 0, 0, 0)
+        ),
+        # anyone with the link views it; editing still follows the workspace's level
+        (private, True): dict(
+            view=(1, 1, 1, 1, 1), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+        ),
     }
-    for visibility, can_view in expected.items():
-        artifact.visibility = visibility
-        users = (owner, member, outsider)
-        assert tuple(artifact.can_view(user) for user in users) == can_view
-        # editing needs membership as well as view access
-        assert tuple(artifact.can_edit(user) for user in users) == (
-            can_view[0],
-            can_view[1],
-            False,
+    for (workspace_access, public), rights in expected.items():
+        artifact.workspace_access = workspace_access
+        artifact.public_access = (
+            WorkflowAccessLevel.FIND_AND_VIEW
+            if public
+            else WorkflowAccessLevel.VIEW_ONLY
         )
-    artifact.visibility = ArtifactVisibility.PRIVATE
-    assert not artifact.can_view(None)
+        actual = dict(
+            view=tuple(int(artifact.can_view(user)) for user in users),
+            edit=tuple(int(artifact.can_edit(user)) for user in users),
+            manage=tuple(int(artifact.can_manage(user)) for user in users),
+        )
+        assert actual == rights, (workspace_access, public)
 
 
 def test_get_artifact_from_url(owner, team):
@@ -115,7 +139,9 @@ def test_outsider_post_cannot_delete_public_artifact(empty_bucket, team, owner):
     """Anyone with the link can view it; deleting needs edit rights, whatever state the
     client posts."""
     artifact = Artifact.objects.create(
-        workspace=team, created_by=owner, visibility=ArtifactVisibility.PUBLIC
+        workspace=team,
+        created_by=owner,
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
     )
 
     client.post(_path(artifact), json={"state": CONFIRM_DELETE}, follow_redirects=False)
