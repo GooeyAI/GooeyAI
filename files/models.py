@@ -123,10 +123,12 @@ class UploadedFile(models.Model):
         ]
 
 
-class ArtifactVisibility(models.IntegerChoices):
-    PRIVATE = 1, "Private"
-    WORKSPACE = 2, "Workspace"
-    PUBLIC = 3, "Anyone with the link"
+# above Artifact, whose fields call it as their class body runs
+def get_access_level_choices():
+    # imported here: bots.models imports app_users.models, which imports this module
+    from bots.models.workflow import WorkflowAccessLevel
+
+    return WorkflowAccessLevel.choices
 
 
 class Artifact(models.Model):
@@ -135,8 +137,9 @@ class Artifact(models.Model):
     website, an `index.html` and the files beside it in the workspace files.
 
     Its files are a folder named after its id (`folder`), edited in place by the Bash
-    function runs Ask Gooey writes; there are no versions or drafts. Visibility is its only
-    publishing.
+    function runs Ask Gooey writes; there are no versions or drafts. Sharing, as for a
+    workflow, is its only publishing: what its workspace's members may do with it
+    (`workspace_access`), and whether anyone with the link may view it (`public_access`).
     """
 
     artifact_id = models.CharField(
@@ -153,8 +156,16 @@ class Artifact(models.Model):
         related_name="artifacts",
     )
     title = models.TextField(default="", blank=True)
-    visibility = models.IntegerField(
-        choices=ArtifactVisibility.choices, default=ArtifactVisibility.PRIVATE
+    # Private (VIEW_ONLY): its creator and the workspace's admins; View Only
+    # (FIND_AND_VIEW): members find and view it; Editable (EDIT): members find and edit it
+    workspace_access = models.IntegerField(
+        choices=get_access_level_choices,
+        default=1,  # VIEW_ONLY
+    )
+    # FIND_AND_VIEW: anyone with the link can view it (it's listed nowhere)
+    public_access = models.IntegerField(
+        choices=get_access_level_choices,
+        default=1,  # VIEW_ONLY
     )
     cloned_from = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="copies"
@@ -198,18 +209,31 @@ class Artifact(models.Model):
 
         return get_artifact_url(self)
 
-    def can_edit(self, user: AppUser | None) -> bool:
-        """Members of its workspace who can see it edit it; anyone else copies it first."""
-        return self.can_view(user) and self.is_member(user)
-
     def can_view(self, user: AppUser | None) -> bool:
-        match self.visibility:
-            case ArtifactVisibility.PUBLIC:
-                return True
-            case ArtifactVisibility.WORKSPACE:
-                return self.is_member(user)
-            case _:
-                return bool(user and user.id == self.created_by_id)
+        from bots.models.workflow import WorkflowAccessLevel
+
+        if self.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
+            return True
+        if self.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
+            return self.can_manage(user)
+        return self.is_member(user)
+
+    def can_edit(self, user: AppUser | None) -> bool:
+        """Anyone else who can view it duplicates it to edit their copy."""
+        from bots.models.workflow import WorkflowAccessLevel
+
+        if self.workspace_access == WorkflowAccessLevel.EDIT:
+            return self.is_member(user)
+        return self.can_manage(user)
+
+    def can_manage(self, user: AppUser | None) -> bool:
+        """Share and delete it: its creator and the workspace's admins, as for a workflow."""
+        if not self.is_member(user):
+            return False
+        return (
+            user.id == self.created_by_id
+            or self.workspace.get_admins().filter(id=user.id).exists()
+        )
 
     def is_member(self, user: AppUser | None) -> bool:
         if not user or user.is_anonymous:

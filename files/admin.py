@@ -56,8 +56,15 @@ class UploadedFileAdmin(admin.ModelAdmin):
 
 @admin.register(Artifact)
 class ArtifactAdmin(admin.ModelAdmin):
-    list_display = ("__str__", "workspace", "created_by", "visibility", "updated_at")
-    list_filter = ("visibility",)
+    list_display = (
+        "__str__",
+        "workspace",
+        "created_by",
+        "workspace_access",
+        "public_access",
+        "updated_at",
+    )
+    list_filter = ("workspace_access", "public_access")
     search_fields = ("title", "artifact_id")
     autocomplete_fields = (
         "workspace",
