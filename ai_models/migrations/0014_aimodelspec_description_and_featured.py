@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("ai_models", "0012_requesty_regions"),
+        ("ai_models", "0013_anthropic_provider"),
     ]
 
     operations = [
