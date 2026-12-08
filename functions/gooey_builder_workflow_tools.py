@@ -20,6 +20,8 @@ from widgets.workflow_search import SearchFilters, get_filtered_published_runs
 from workspaces.models import Workspace
 
 WORKFLOW_URL_KEY = "builder_workflow_url"
+# a website run's folder, as the bash tool sees it
+WEBSITE_FILES_KEY = "website_files"
 
 MAX_SEARCH_RESULTS = 10
 
@@ -241,6 +243,13 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
     ) -> typing.Any:
         page_cls, sr, pr = self.get_current_runs(run_url)
         should_create_new_runs = self.should_create_new_runs(run_url, sr)
+        if page_cls.workflow == Workflow.WEBSITE:
+            from daras_ai_v2.website_files import is_frozen_dir
+
+            # a published website reads this run's frozen folder: edit in a new run
+            should_create_new_runs = should_create_new_runs or is_frozen_dir(
+                sr.state.get("site_dir") or ""
+            )
 
         if should_create_new_runs:
             sr = sr.clone(
@@ -249,6 +258,10 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
                 workspace_id=self.builder_sr.workspace_id,
                 surface=SavedRun.Surface.builder_child,
             )
+
+        if page_cls.workflow == Workflow.WEBSITE:
+            # the clone picked its folder
+            request.pop("site_dir", None)
 
         # update the state
         sr.state.update(request)
@@ -267,7 +280,17 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
         if should_create_new_runs:
             self.handle_redirect(background)
 
-        return dict(success=True, run_url=self.url)
+        result = dict(success=True, run_url=self.url)
+        if page_cls.workflow == Workflow.WEBSITE:
+            result[WEBSITE_FILES_KEY] = get_website_files(sr)
+        return result
+
+
+def get_website_files(sr: SavedRun) -> str | None:
+    """A website run's folder, as the bash tool sees it."""
+    from daras_ai_v2.website_files import get_sandbox_path
+
+    return get_sandbox_path(sr.state.get("site_dir") or "", sr.workspace_id)
 
 
 class RunWorkflowLLMTool(GooeyBuilderLLMTool):

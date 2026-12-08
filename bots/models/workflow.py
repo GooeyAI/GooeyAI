@@ -224,6 +224,7 @@ class Workflow(models.IntegerChoices):
     MODEL_TRAINER = (34, "Model Trainer")
     VIDEO_GEN = (35, "Video Generation")
     IMAGE_GEN = (36, "Image Generation")
+    WEBSITE = (38, "Website")
 
     @property
     def short_slug(self):

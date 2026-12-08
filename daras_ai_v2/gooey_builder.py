@@ -17,7 +17,7 @@ from bots.models import (
     PublishedRun,
     SavedRun,
 )
-from bots.models.workflow import Workflow
+from bots.models.workflow import Workflow, WorkflowAccessLevel
 from daras_ai_v2 import exceptions, settings
 from daras_ai_v2.fastapi_tricks import fastapi_login_required
 from daras_ai_v2.web_widget_embed import (
@@ -307,7 +307,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     if not request.user:
         init_firebase_anonymous_user(request)
 
-    if body.builder_run_url:
+    if body.builder_run_url and can_continue_builder_chat(request.user, body):
         builder_sr, builder_pr = url_to_authorized_runs(
             request.user, body.builder_run_url
         )
@@ -316,6 +316,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr = builder_pr.saved_run
 
     workspace = get_current_workspace(request.user, request.session)
+    rerun_workspace = None
     if builder_sr.error_type == exceptions.InsufficientCredits.__name__:
         # Builder retries bypass the shared credit error handler.
         rerun_workspace = get_insufficient_credits_rerun_workspace(
@@ -327,6 +328,11 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
             workspace = rerun_workspace
             set_current_workspace(request.session, workspace.id)
     if body.workflow_url:
+        # a retry billed elsewhere keeps that choice, and edits a draft copy there
+        if not rerun_workspace:
+            workspace = get_website_editor_workspace(
+                request.user, workspace, body.workflow_url
+            )
         workflow_sr = clone_builder_workflow(
             request.user, workspace, body.workflow_url, body.workflow_state
         )
@@ -343,6 +349,8 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr, builder_sr.state, input_data
     )
     insert_gooey_builder_variables(request_body, workflow_url)
+    if workflow_sr:
+        insert_website_files_variable(request_body, workflow_sr)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
         insert_collect_feedback_variable(request_body, request.user, builder_sr)
@@ -385,6 +393,59 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         # no workflow attached - navigate to the standalone builder page,
         # which redirects to the child workflow once the builder creates one
         return get_gooey_builder_run_url(builder_prompt_sr)
+
+
+def can_continue_builder_chat(user: AppUser, body: GooeyBuilderSendMessage) -> bool:
+    """
+    Whether the message continues the chat on screen. Someone forking a website from
+    outside its workspace may not be allowed to see the chat that built it; they start
+    their own instead of failing. Everything else keeps the usual check.
+    """
+    from daras_ai_v2.workflow_url_input import url_to_runs
+
+    if not body.workflow_url:
+        return True
+    page_cls, sr, pr = url_to_runs(body.workflow_url)
+    if page_cls.workflow != Workflow.WEBSITE:
+        return True
+    builder_cls, builder_sr, builder_pr = url_to_runs(body.builder_run_url)
+    return builder_cls.is_user_authorized_for_run(user, builder_sr, builder_pr)
+
+
+def get_website_editor_workspace(
+    user: AppUser, workspace: Workspace, workflow_url: str
+) -> Workspace:
+    """
+    An editor's message on a website runs in the website's workspace, where its shared
+    working copy lives, so the Bash tool can reach it and the run is billed there.
+    Everyone else works on a draft copy in their own workspace.
+    """
+    from daras_ai_v2.workflow_url_input import url_to_runs
+
+    page_cls, sr, pr = url_to_runs(workflow_url)
+    if page_cls.workflow != Workflow.WEBSITE or pr.is_root():
+        return workspace
+    if WorkflowAccessLevel.can_user_edit_published_run(
+        workspace=pr.workspace, user=user, pr=pr
+    ):
+        return pr.workspace
+    return workspace
+
+
+def insert_website_files_variable(request_body: dict, workflow_sr: SavedRun):
+    """Tell Ask Gooey where the website's files are, as its Bash tool sees them."""
+    from functions.gooey_builder_workflow_tools import (
+        WEBSITE_FILES_KEY,
+        get_website_files,
+    )
+
+    if workflow_sr.workflow != Workflow.WEBSITE:
+        return
+    site_path = get_website_files(workflow_sr)
+    if not site_path:
+        return
+    request_body["variables"][WEBSITE_FILES_KEY] = site_path
+    request_body["variables_schema"][WEBSITE_FILES_KEY] = {"role": "system"}
 
 
 def insert_collect_feedback_variable(
@@ -462,7 +523,11 @@ def clone_builder_workflow(
         workspace_id=workspace.id,
         surface=SavedRun.Surface.builder_child,
     )
-    workflow_sr.state.update(workflow_state or {})
+    workflow_state = dict(workflow_state or {})
+    if workflow_sr.workflow == Workflow.WEBSITE:
+        # the clone picked the working copy; the page on screen may show another folder
+        workflow_state.pop("site_dir", None)
+    workflow_sr.state.update(workflow_state)
     workflow_sr.save()
     return workflow_sr
 
