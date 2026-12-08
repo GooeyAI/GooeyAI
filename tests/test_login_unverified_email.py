@@ -6,7 +6,11 @@ from starlette.testclient import TestClient
 
 from app_users.models import AppUser
 from daras_ai_v2 import settings
-from routers.firebase_auth import unverified_email_login_error
+from routers.firebase_auth import (
+    FIREBASE_SESSION_COOKIE,
+    authenticate_session,
+    unverified_email_login_error,
+)
 from server import app
 
 
@@ -70,3 +74,35 @@ def test_existing_account_with_unverified_email_is_refused():
         assert r.status_code == 303, r.text
         create_cookie.assert_not_called()
     assert "firebase_session" not in client.cookies
+
+
+def _firebase_user(email_verified=False, disabled=False):
+    return mock.Mock(
+        uid="uid-new",
+        email="someone@dara.network",
+        email_verified=email_verified,
+        disabled=disabled,
+    )
+
+
+@pytest.mark.skipif(
+    not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
+)
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "firebase_user",
+    [_firebase_user(), _firebase_user(email_verified=True, disabled=True)],
+    ids=["unverified", "disabled"],
+)
+def test_session_cookie_of_refused_account_creates_no_user(firebase_user):
+    session = {FIREBASE_SESSION_COOKIE: "x"}
+    with (
+        mock.patch(
+            "routers.firebase_auth.auth.verify_session_cookie",
+            return_value=_claims(email_verified=True),
+        ),
+        mock.patch("app_users.models.auth.get_user", return_value=firebase_user),
+    ):
+        assert authenticate_session(session) is None
+    assert FIREBASE_SESSION_COOKIE not in session
+    assert not AppUser.objects.filter(uid="uid-new").exists()
