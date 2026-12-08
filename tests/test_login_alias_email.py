@@ -39,7 +39,12 @@ def test_alias_email_login_error():
 def test_login_with_alias_of_taken_inbox_shows_error_and_sets_no_session():
     _owner()
     client = TestClient(app)
-    claims = dict(uid="uid-alias", email="jane.doe@gmail.com", auth_time=time())
+    claims = dict(
+        uid="uid-alias",
+        email="jane.doe@gmail.com",
+        email_verified=True,
+        auth_time=time(),
+    )
     with (
         mock.patch("routers.firebase_auth.auth.verify_id_token", return_value=claims),
         mock.patch("routers.firebase_auth.auth.create_session_cookie") as create_cookie,
