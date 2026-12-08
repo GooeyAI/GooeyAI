@@ -5,9 +5,14 @@ import yarl
 from starlette.testclient import TestClient
 
 from app_users.models import AppUser
+from bots.models import MessageThread, SavedRun, Workflow
 from files import artifact_files
 from files.models import Artifact, ArtifactVisibility
-from routers.artifacts import get_artifact_from_url, get_artifact_url
+from routers.artifacts import (
+    get_artifact_from_url,
+    get_artifact_url,
+    get_chat_artifact,
+)
 from server import app
 from workspaces.models import Workspace, WorkspaceMembership
 
@@ -75,6 +80,35 @@ def test_get_artifact_from_url(owner, team):
     assert get_artifact_from_url(f"/artifacts/x-{artifact.artifact_id}") == artifact
     assert get_artifact_from_url("/artifacts/x-doesnotexist/") is None
     assert get_artifact_from_url(f"/new/x-{artifact.artifact_id}/") is None
+
+
+def test_get_chat_artifact(owner, team):
+    """Any turn of the chat that made an artifact finds it, even after a turn sent from
+    the artifact's page moved its latest turn into a new thread."""
+    made_in = MessageThread.objects.create()
+    create_turn = _builder_run("create", made_in)
+    artifact = Artifact.objects.create(
+        workspace=team,
+        created_by=owner,
+        created_by_run=create_turn,
+        builder_saved_run=create_turn,
+    )
+    # a later turn of that chat, sent from /new/, without the artifact's folder
+    later_turn = _builder_run("later", made_in)
+    # a turn sent from the artifact's page, forked into a thread of its own
+    page_turn = _builder_run(
+        "page",
+        MessageThread.objects.create(),
+        variables=dict(artifact_files=artifact.sandbox_path),
+    )
+    artifact.builder_saved_run = page_turn
+    artifact.save()
+
+    assert get_chat_artifact(later_turn) == artifact
+    assert get_chat_artifact(page_turn) == artifact
+    assert (
+        get_chat_artifact(_builder_run("other", MessageThread.objects.create())) is None
+    )
 
 
 def test_outsider_post_cannot_delete_public_artifact(empty_bucket, team, owner):
@@ -145,6 +179,18 @@ def test_get_embeddable_html():
     no_head = artifact_files.get_embeddable_html("<!DOCTYPE html><p>hi</p>")
     assert no_head.startswith('<!DOCTYPE html><base href="about:srcdoc">')
     assert no_head.endswith("<p>hi</p>")
+
+
+def _builder_run(
+    run_id: str, thread: MessageThread, variables: dict | None = None
+) -> SavedRun:
+    return SavedRun.objects.create(
+        workflow=Workflow.VIDEO_BOTS,
+        run_id=run_id,
+        surface=SavedRun.Surface.builder_prompt,
+        message_thread=thread,
+        state=dict(variables=variables or {}),
+    )
 
 
 def _path(artifact: Artifact) -> str:

@@ -167,6 +167,14 @@ class Artifact(models.Model):
         blank=True,
         related_name="+",
     )
+    # the Ask Gooey turn that made it, so the rest of that chat finds it too
+    created_by_run = models.ForeignKey(
+        "bots.SavedRun",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

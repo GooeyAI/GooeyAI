@@ -46,14 +46,26 @@ export function ArtifactPage({
   empty_message,
 }: CustomComponentProps & ArtifactPageProps) {
   const [view, setView] = useState<View>("desktop");
-  const [fullScreen, setFullScreen] = useState(false);
+  const [fullScreen, setFullScreenState] = useState(false);
   // bumped to load the page again from the start
   const [frameKey, setFrameKey] = useState(0);
-  const exitFullScreen = useCallback(() => setFullScreen(false), []);
+  // full screen is in the address as `?view=full`, so the link opens it full screen
+  const setFullScreen = useCallback((on: boolean) => {
+    setFullScreenState(on);
+    const url = new URL(window.location.href);
+    if (on) url.searchParams.set("view", "full");
+    else url.searchParams.delete("view");
+    // not a navigation: the page around the frame stays as it is
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
+  const exitFullScreen = useCallback(
+    () => setFullScreen(false),
+    [setFullScreen]
+  );
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("view") === "full") {
-      setFullScreen(true);
+      setFullScreenState(true);
     }
   }, []);
 

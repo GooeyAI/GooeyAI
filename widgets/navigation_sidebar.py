@@ -397,11 +397,18 @@ def _sr_to_nav_workflow(sr: SavedRun) -> NavWorkflowItem:
         builder_intent = "open"
         href = sr.get_app_url()
     elif sr.surface == SavedRun.Surface.builder_prompt:
-        # standalone builder conversation -> the /new/ page for this run
+        # standalone builder conversation -> the /new/ page for this run, or the page of
+        # the artifact it edits, with the chat open beside it
+        from routers.artifacts import get_chat_artifact
         from routers.ask_gooey_new import get_gooey_builder_run_url
 
         title = (sr.builder_prompt_title or "").strip()
-        href = get_gooey_builder_run_url(sr)
+        artifact = get_chat_artifact(sr)
+        if artifact:
+            builder_intent = "open"
+            href = artifact.get_app_url()
+        else:
+            href = get_gooey_builder_run_url(sr)
     else:
         title = _history_title(sr, pr)
         href = sr.get_app_url()
