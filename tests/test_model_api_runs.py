@@ -7,7 +7,7 @@ from starlette.testclient import TestClient
 from app_users.models import AppUserTransaction
 from bots.models import AppUser, SavedRun, Workflow
 from daras_ai_v2.all_pages import all_api_pages, all_home_pages, workflow_map
-from model_api.hooks import answering_model, deduct_cost
+from model_api.hooks import answering_model, client_session_id, deduct_cost
 from recipes.model_api_page import ModelApiPage
 from server import app
 from widgets.credit_usage import _month_range, _monthly_usage_by_workflow, _this_month
@@ -76,6 +76,44 @@ def test_credit_usage_shows_model_api_charges(transactional_db):
     ]
 
 
+def test_calls_in_a_session_stay_separate_runs(transactional_db):
+    workspace, user = make_workspace()
+    for call_id in ["call-1", "call-2"]:
+        async_to_sync(deduct_cost)(
+            logged_call(workspace, user), call_id, 0.0123, "ses_1"
+        )
+
+    runs = SavedRun.objects.filter(workflow=Workflow.MODEL_API)
+    assert sorted(runs.values_list("run_id", flat=True)) == ["call-1", "call-2"]
+    for run in runs:
+        assert run.state["variables"] == {"session_id": "ses_1"}
+        assert run.message_thread is None
+    # a session's runs can be found by its id
+    assert (
+        runs.filter(workspace=workspace, state__variables__session_id="ses_1").count()
+        == 2
+    )
+
+
+@pytest.mark.parametrize(
+    "litellm_params, session_id",
+    [
+        ({"metadata": {"session_id": "ses_1"}}, "ses_1"),
+        ({"litellm_metadata": {"session_id": "ses_1"}}, "ses_1"),
+        # LiteLLM fills litellm_session_id from a W3C traceparent, which
+        # clients reuse across sessions
+        ({"litellm_session_id": "4bf92f35", "metadata": {}}, None),
+        # a body's metadata.session_id isn't checked by LiteLLM
+        ({"metadata": {"session_id": {"id": "ses_1"}}}, None),
+        ({"metadata": {"session_id": "a | b"}}, None),
+        ({"metadata": {"session_id": "a" * 257}}, None),
+        ({}, None),
+    ],
+)
+def test_client_session_id(litellm_params, session_id):
+    assert client_session_id({"litellm_params": litellm_params}) == session_id
+
+
 @pytest.fixture
 def model_api_root_pr(transactional_db):
     # force_authentication renames the default workspace's owner, after which
@@ -86,12 +124,15 @@ def model_api_root_pr(transactional_db):
 def test_model_api_runs_show_in_history(model_api_root_pr, force_authentication):
     workspace = force_authentication.get_or_create_personal_workspace()[0]
     workspace.add_balance(amount=1000, invoice_id="test_topup")
-    async_to_sync(deduct_cost)(
-        logged_call(workspace, force_authentication), "call-1", 0.0123
-    )
+    for call_id in ["call-1", "call-2"]:
+        async_to_sync(deduct_cost)(
+            logged_call(workspace, force_authentication), call_id, 0.0123, "ses_1"
+        )
 
     history = post_page("/history/api/")
+    # each call is listed, even within a session
     assert "run_id=call-1" in history
+    assert "run_id=call-2" in history
     assert "Model API" in history
 
     run_page = post_page(f"/model-api/?run_id=call-1&uid={force_authentication.uid}")
