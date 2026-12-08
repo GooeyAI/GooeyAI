@@ -30,6 +30,11 @@ FIREBASE_SESSION_COOKIE = "firebase_session"
 ANONYMOUS_USER_COOKIE = "anonymous_user"
 LOGIN_ERROR_SESSION_KEY = "login_error"
 
+# email domains (and their subdomains) each SSO provider's directory owns
+SSO_PROVIDER_EMAIL_DOMAINS = {
+    "oidc.rca": ("rca.ac.uk",),
+}
+
 app = CustomAPIRouter()
 
 
@@ -157,8 +162,19 @@ def unverified_email_login_error(claims: dict) -> str | None:
     Our login page only offers email-link sign-in and Google, which verify the
     email, so refuse any sign-in with an unverified email — including existing
     accounts, which may have been created that way before this check.
+
+    SSO providers like Microsoft Entra don't send `email_verified`, so their
+    emails are trusted only for the domains that provider's directory owns.
     """
-    if not claims.get("email") or claims.get("email_verified"):
+    email = claims.get("email")
+    if not email or claims.get("email_verified"):
+        return None
+    provider = claims.get("firebase", {}).get("sign_in_provider")
+    domain = email.rpartition("@")[2].lower()
+    if any(
+        domain == trusted or domain.endswith("." + trusted)
+        for trusted in SSO_PROVIDER_EMAIL_DOMAINS.get(provider, ())
+    ):
         return None
     return (
         f"We couldn't verify {claims['email']}. Please sign in with the email "

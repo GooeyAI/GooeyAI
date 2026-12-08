@@ -10,10 +10,16 @@ from routers.firebase_auth import unverified_email_login_error
 from server import app
 
 
-def _claims(uid="uid-new", email_verified=False, provider="password", **kwargs):
+def _claims(
+    uid="uid-new",
+    email_verified=False,
+    provider="password",
+    email="someone@dara.network",
+    **kwargs,
+):
     return dict(
         uid=uid,
-        email="someone@dara.network",
+        email=email,
         email_verified=email_verified,
         firebase=dict(sign_in_provider=provider),
         auth_time=time(),
@@ -29,6 +35,20 @@ def test_unverified_email_login_error():
     assert unverified_email_login_error(_claims(email_verified=True)) is None
     # phone sign-ins have no email
     assert unverified_email_login_error(dict(uid="uid-new")) is None
+
+
+def test_sso_provider_email_trusted_for_its_domains():
+    # Entra sends no email_verified; trust the provider's own domains
+    for email in ["1234567@network.rca.ac.uk", "prof@rca.ac.uk", "x@RCA.AC.UK"]:
+        claims = _claims(provider="oidc.rca", email=email)
+        assert unverified_email_login_error(claims) is None, email
+    # but not other domains, or lookalikes
+    for email in ["someone@dara.network", "x@evilrca.ac.uk", "x@rca.ac.uk.evil.com"]:
+        assert unverified_email_login_error(
+            _claims(provider="oidc.rca", email=email)
+        ), email
+    # and not the same domain through another provider
+    assert unverified_email_login_error(_claims(email="prof@rca.ac.uk"))
 
 
 @pytest.mark.skipif(
