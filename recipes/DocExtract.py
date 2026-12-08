@@ -30,6 +30,7 @@ from daras_ai_v2.doc_search_settings_widgets import (
     is_user_uploaded_url,
 )
 from daras_ai_v2.exceptions import raise_for_status
+from daras_ai_v2.user_url_requests import get_user_url
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import (
     apply_parallel,
@@ -386,7 +387,7 @@ def extract_info(url: str) -> list[dict | None]:
             if is_user_uploaded_url(url):
                 r = requests.get(url)
             else:
-                r = requests.get(
+                r = get_user_url(
                     url,
                     timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC,
                     **requests_scraping_kwargs(),

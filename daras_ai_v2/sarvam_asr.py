@@ -5,6 +5,7 @@ import yarl
 
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
+from daras_ai_v2.user_url_requests import get_user_url
 
 SAARAS_V3_BATCH_MAX_POLLS = 360
 SAARAS_V3_BATCH_POLL_INTERVAL_SECONDS = 5
@@ -21,7 +22,7 @@ def sarvam_saaras_v3_asr(
     if not settings.SARVAM_API_KEY:
         raise UserError("Sarvam AI ASR is not configured: missing SARVAM_API_KEY")
 
-    audio_response = requests.get(audio_url)
+    audio_response = get_user_url(audio_url)
     raise_for_status(audio_response, is_user_url=True)
 
     result = _sarvam_saaras_v3_batch_asr(

@@ -385,13 +385,16 @@ def is_gs_upload_url(url: str) -> bool:
     """
     Whether this is a file uploaded to our bucket's media folder.
 
-    Parsed rather than matched as a substring (like is_user_uploaded_url), so a url
+    Parsed rather than matched as a substring, so a url
     can't pass by containing the prefix in its query string, or climb out of it with
     percent-encoded slashes or dot segments.
     """
     if not settings.GS_BUCKET_NAME:
         return False
-    f = furl(url)
+    try:
+        f = furl(url)
+    except ValueError:
+        return False
     prefix = [settings.GS_BUCKET_NAME, *settings.GS_MEDIA_PATH.strip("/").split("/")]
     segments = f.path.segments
     if f.scheme != "https" or f.netloc != furl(gcs_v2.GCS_BASE_URL).netloc:

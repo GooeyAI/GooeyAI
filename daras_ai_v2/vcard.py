@@ -1,10 +1,10 @@
 import base64
 
-import requests
 from pydantic import BaseModel
 
 from daras_ai.image_input import resize_img_scale
 from daras_ai_v2.exceptions import raise_for_status, UserError
+from daras_ai_v2.user_url_requests import get_user_url
 
 # see - https://datatracker.ietf.org/doc/html/rfc6350#section-3.2
 CRLF = "\r\n"
@@ -114,7 +114,7 @@ class VCARD(BaseModel):
 
 def vard_img(prop: str, img: str, compress_and_base64: bool, fmt: str = "PNG") -> str:
     if compress_and_base64:
-        r = requests.get(img)
+        r = get_user_url(img)
         raise_for_status(r, is_user_url=True)
         downscaled = resize_img_scale(r.content, (400, 400))
         img = base64.b64encode(downscaled).decode()

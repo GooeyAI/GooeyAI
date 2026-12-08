@@ -1,4 +1,3 @@
-import os
 import typing
 
 import gooey_gui as gui
@@ -6,6 +5,7 @@ from app_users.models import AppUser
 from furl import furl
 from sentry_sdk import capture_exception
 
+from daras_ai.image_input import is_gs_upload_url
 from daras_ai_v2 import settings
 from daras_ai_v2.embedding_model import EmbeddingModels
 from daras_ai_v2.enum_selector_widget import enum_selector
@@ -16,13 +16,6 @@ from daras_ai_v2.search_ref import CitationStyles
 if typing.TYPE_CHECKING:
     from daras_ai_v2.base import BasePage
 
-
-if settings.GS_BUCKET_NAME:
-    _user_media_url_prefix = os.path.join(
-        "storage.googleapis.com", settings.GS_BUCKET_NAME, settings.GS_MEDIA_PATH
-    )
-else:
-    _user_media_url_prefix = os.path.join(settings.APP_BASE_URL, settings.MEDIA_URL)
 
 SUPPORTED_SPREADSHEET_TYPES = (
     ".csv",
@@ -37,7 +30,26 @@ SUPPORTED_SPREADSHEET_TYPES = (
 
 
 def is_user_uploaded_url(url: str) -> bool:
-    return _user_media_url_prefix in url
+    """
+    Whether this is a file uploaded to our own storage.
+
+    Parsed rather than matched as a substring, so a url can't pass by carrying the
+    media prefix somewhere else, like its query string.
+    """
+    if settings.GS_BUCKET_NAME:
+        return is_gs_upload_url(url)
+    try:
+        f = furl(url)
+    except ValueError:
+        return False
+    base = furl(settings.APP_BASE_URL)
+    prefix = [s for s in settings.MEDIA_URL.split("/") if s]
+    segments = f.path.segments
+    if (f.scheme, f.netloc) != (base.scheme, base.netloc):
+        return False
+    if segments[: len(prefix)] != prefix or len(segments) == len(prefix):
+        return False
+    return not any(s in ("", ".", "..") or "/" in s for s in segments)
 
 
 def bulk_documents_uploader(

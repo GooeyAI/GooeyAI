@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from enum import Enum
 
 import gooey_gui as gui
-import requests
 from pydantic import BaseModel, Field
 
 from app_users.models import AppUser
@@ -18,6 +17,7 @@ from daras_ai_v2.copy_to_clipboard_button_widget import copy_to_clipboard_button
 from daras_ai_v2.doc_search_settings_widgets import bulk_documents_uploader
 from daras_ai_v2.enum_selector_widget import enum_selector
 from daras_ai_v2.exceptions import raise_for_status
+from daras_ai_v2.user_url_requests import get_user_url
 from daras_ai_v2.fal_ai import generate_on_fal
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.stable_diffusion import LoraWeight, Text2ImgModels
@@ -293,7 +293,7 @@ def zip_images(
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w") as zipf:
         for i, image in enumerate(input_images):
-            r = requests.get(image)
+            r = get_user_url(image)
             raise_for_status(r, is_user_url=True)
             ext = os.path.splitext(image)[1]
             zipf.writestr(f"image_{i}{ext}", r.content)
