@@ -615,6 +615,51 @@ def test_chat_widget_saves_question_only_turn(db_fixtures):
     ]
 
 
+def test_chat_widget_saves_only_latest_shown_call_per_ui(db_fixtures):
+    """History keeps one snapshot per widget, the latest one the user saw."""
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    todos_1 = _tool_call("call_t1", "update_todos", _TODOS_ARGS, "TodoList")
+    todos_2 = _tool_call("call_t2", "update_todos", _TODOS_ARGS, "TodoList")
+    question_call = _tool_call(
+        "call_q", "ask_user_question", _QUESTION_ARGS, "AskUserQuestion"
+    )
+    bad_todos = _tool_call("call_t3", "update_todos", {"todos": "x"}, "TodoList")
+    bad_result = {
+        "role": "tool",
+        "content": '{"error": "x"}',
+        "tool_call_id": "call_t3",
+    }
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "make me a bot",
+            "raw_input_text": "make me a bot",
+            "raw_output_text": [""],
+            "final_prompt": [
+                {"role": "assistant", "content": "", "tool_calls": [todos_1]},
+                _tool_result("call_t1"),
+                {"role": "assistant", "content": "", "tool_calls": [todos_2]},
+                _tool_result("call_t2"),
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [bad_todos, question_call],
+                },
+                bad_result,
+                _tool_result("call_q"),
+            ],
+        },
+        {"input_prompt": "WhatsApp"},
+    )
+
+    assert request_body["messages"][-1]["extra_content"]["ui_tool_calls"] == [
+        {"role": "assistant", "content": "", "tool_calls": [todos_2]},
+        _tool_result("call_t2"),
+        {"role": "assistant", "content": "", "tool_calls": [question_call]},
+        _tool_result("call_q"),
+    ]
+
+
 def test_chat_widget_skips_turn_when_ui_call_failed_to_parse(db_fixtures):
     sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
     bad_args = {"questions": [{"question": "Which?", "header": "Pick", "options": []}]}

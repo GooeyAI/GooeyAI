@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import typing
 from typing import Annotated, Literal, TypeVar
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from daras_ai_v2.language_model import ConversationEntry
 from functions.base_llm_tool import BaseLLMTool
 
-Text200 = Annotated[str, Field(max_length=200)]
+Text200 = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 Args = TypeVar("Args", bound=BaseModel)
 
 
@@ -25,8 +34,9 @@ class AskUserQuestionLLMTool(BaseLLMTool):
                 "Ask the user 1-4 multiple choice questions when you need a decision "
                 "before continuing. Put all your questions in one call. The card is "
                 "shown to the user on its own, so any text alongside it is optional "
-                "and must not repeat the questions. The user's answers arrive as "
-                "their next message."
+                'and must not repeat the questions. The card adds an "Other" '
+                "choice with a free-text box itself, so never include one in the "
+                "options. The user's answers arrive as their next message."
             ),
             **tool_schema(AskUserQuestionArgs),
         )
@@ -74,7 +84,7 @@ def summarize_ui_tool_calls(entries: list[ConversationEntry]) -> str:
     todos = _latest_args(entries, UpdateTodosLLMTool.name, UpdateTodosArgs)
     questions = _latest_args(entries, AskUserQuestionLLMTool.name, AskUserQuestionArgs)
     sections = []
-    if todos:
+    if todos and todos.todos:
         sections.append(
             "\n".join(
                 ["Plan:"]
@@ -109,12 +119,14 @@ def _latest_args(
 
 class QuestionOption(BaseModel):
     label: Text200
-    description: Text200 | None = None
+    description: Annotated[str, Field(max_length=200)] | None = None
 
 
 class Question(BaseModel):
     question: Text200
-    header: str = Field(max_length=12)
+    header: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12)
+    ]
     options: list[QuestionOption] = Field(min_length=2, max_length=4)
     multi_select: bool = False
 
@@ -139,16 +151,18 @@ class UpdateTodosArgs(BaseModel):
         return self
 
 
-def tool_schema(args_model: type[BaseModel]) -> dict:
+def tool_schema(args_model: type[BaseModel]) -> dict[str, typing.Any]:
     """`properties`/`required` kwargs for BaseLLMTool, with $refs inlined
     because several providers reject $defs."""
     schema = args_model.model_json_schema()
     defs = schema.pop("$defs", {})
-    inlined = _inline_refs(schema, defs)
-    return {"properties": inlined["properties"], "required": inlined["required"]}
+    return {
+        "properties": _inline_refs(schema["properties"], defs),
+        "required": schema["required"],
+    }
 
 
-def _inline_refs(node, defs: dict):
+def _inline_refs(node: object, defs: dict[str, typing.Any]) -> object:
     if isinstance(node, list):
         return [_inline_refs(item, defs) for item in node]
     if not isinstance(node, dict):

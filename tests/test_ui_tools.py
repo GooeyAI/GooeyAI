@@ -25,6 +25,11 @@ class UiTool(BaseLLMTool):
         return {"ok": True}
 
 
+class FailingUiTool(UiTool):
+    def call(self, **kwargs):
+        return {"error": "invalid"}
+
+
 class PlainTool(BaseLLMTool):
     def call(self, **kwargs):
         return {"ok": True}
@@ -33,6 +38,7 @@ class PlainTool(BaseLLMTool):
 def make_tools() -> dict[str, BaseLLMTool]:
     return {
         "ui_tool": UiTool("ui_tool", "Ui", "d", {}),
+        "failing_ui_tool": FailingUiTool("failing_ui_tool", "Ui", "d", {}),
         "plain_tool": PlainTool("plain_tool", "Plain", "d", {}),
     }
 
@@ -86,6 +92,12 @@ def test_llm_loop_stops_after_ends_turn_call(monkeypatch):
     assert {m["tool_call_id"] for m in tool_msgs} == {"call_0", "call_1"}
 
 
+def test_llm_loop_continues_after_failed_ends_turn_call(monkeypatch):
+    """A rejected question must go back to the model so it can fix the call."""
+    n_calls, _ = run_loop(monkeypatch, ["failing_ui_tool"])
+    assert n_calls == 2
+
+
 def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
     _, prompt = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
     by_id = {c["id"]: c for c in prompt[1]["tool_calls"]}
@@ -119,6 +131,9 @@ def question(**overrides) -> dict:
             False,
         ),
         ({"questions": [question(header="x" * 13)]}, False),
+        ({"questions": [question(question="  ")]}, False),
+        ({"questions": [question(header="")]}, False),
+        ({"questions": [question(options=[{"label": " "}, {"label": "B"}])]}, False),
         (
             {"questions": [question(options=[{"label": "x" * 201}, {"label": "B"}])]},
             False,
@@ -152,6 +167,8 @@ def todo(status="pending", **overrides) -> dict:
         ({"todos": [todo("done")]}, False),
         ({"todos": [todo("in_progress")] * 2}, False),
         ({"todos": [todo(content="x" * 201)]}, False),
+        ({"todos": [todo(content=" ")]}, False),
+        ({"todos": [todo(active_form="")]}, False),
     ],
 )
 def test_update_todos_validation(kwargs, ok):
@@ -182,6 +199,24 @@ def test_summary_uses_latest_call_that_parsed():
         "Plan:\n- [in_progress] Do it\n\n"
         "Asked the user:\nQ: Which one?\nOptions: A / B\n\nQ: Which one?\nOptions: A / B"
     )
+
+
+def test_summary_skips_empty_plan():
+    entries = [
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {
+                    "function": {
+                        "name": "update_todos",
+                        "arguments": json.dumps({"todos": []}),
+                    }
+                }
+            ],
+        }
+    ]
+
+    assert summarize_ui_tool_calls(entries) == ""
 
 
 def test_ui_tool_schemas_have_no_refs():

@@ -15,6 +15,7 @@ from daras_ai_v2.language_model import (
     get_entry_text,
 )
 from daras_ai_v2.language_model_openai_audio import is_realtime_audio_url
+from functions.base_llm_tool import is_error_output
 from functions.ui_tools import summarize_ui_tool_calls
 
 
@@ -191,28 +192,6 @@ def assistant_extra_content(
     return ret
 
 
-def get_ui_tool_entries(
-    final_prompt: list[ConversationEntry] | str | None,
-) -> list[ConversationEntry]:
-    """The run's widget tool calls (those with a `ui`) and their results, in
-    order, with everything else in the assistant entries dropped."""
-    if not isinstance(final_prompt, list):
-        return []
-    ret: list[ConversationEntry] = []
-    ui_call_ids: set[str] = set()
-    for entry in final_prompt:
-        if entry.get("role") == "tool":
-            if entry.get("tool_call_id") in ui_call_ids:
-                ret.append(entry)
-            continue
-        ui_calls = [call for call in entry.get("tool_calls") or [] if call.get("ui")]
-        if not ui_calls:
-            continue
-        ui_call_ids.update(call["id"] for call in ui_calls)
-        ret.append({"role": "assistant", "content": "", "tool_calls": ui_calls})
-    return ret
-
-
 def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[Any]:
     from daras_ai_v2.base import BasePage, RecipeRunState, StateKeys
     from daras_ai_v2.bots import parse_bot_html
@@ -321,6 +300,49 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
                 )
             )
     return messages
+
+
+def get_ui_tool_entries(
+    final_prompt: list[ConversationEntry] | str | None,
+) -> list[ConversationEntry]:
+    """Per widget (`ui`), the latest call the user saw (else the latest call)
+    and its result, in call order. Earlier snapshots aren't kept in history."""
+    if not isinstance(final_prompt, list):
+        return []
+    results = {
+        entry.get("tool_call_id"): entry
+        for entry in final_prompt
+        if entry.get("role") == "tool"
+    }
+    shown_by_ui: dict[str, dict[str, Any]] = {}
+    for entry in final_prompt:
+        for call in entry.get("tool_calls") or []:
+            ui = call.get("ui")
+            if not ui:
+                continue
+            shown = shown_by_ui.get(ui)
+            if (
+                shown is None
+                or _was_shown(call, results)
+                or not _was_shown(shown, results)
+            ):
+                shown_by_ui[ui] = call
+    shown_ids = {call["id"] for call in shown_by_ui.values()}
+    ret: list[ConversationEntry] = []
+    for entry in final_prompt:
+        for call in entry.get("tool_calls") or []:
+            if call.get("id") not in shown_ids:
+                continue
+            ret.append({"role": "assistant", "content": "", "tool_calls": [call]})
+            if result := results.get(call["id"]):
+                ret.append(result)
+    return ret
+
+
+def _was_shown(call: dict[str, Any], results: dict[str, ConversationEntry]) -> bool:
+    # a call the server rejected was never drawn; one still running may be
+    result = results.get(call["id"])
+    return result is None or not is_error_output(result.get("content"))
 
 
 def history_entries_to_widget_messages(entries: list[Any]) -> Iterator[Any]:

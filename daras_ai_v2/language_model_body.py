@@ -59,6 +59,8 @@ class LLMMessageExtraContent(pydantic.BaseModel):
     documents: list[str] | None = None
     created_at: str | None = None
     run_time_sec: float | None = None
+    # the turn's widget tool calls and results, redrawn by the chat widget
+    ui_tool_calls: list[dict[str, typing.Any]] | None = None
 
 
 class LLMMessage(pydantic.BaseModel):

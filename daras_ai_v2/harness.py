@@ -21,7 +21,7 @@ from daras_ai_v2.search_ref import (
     apply_response_formattings_suffix,
     parse_refs,
 )
-from functions.base_llm_tool import BaseLLMTool, get_tool_from_call
+from functions.base_llm_tool import BaseLLMTool, get_tool_from_call, is_error_output
 from functions.workflow_tools import DynamicLLMToolLoader
 
 if typing.TYPE_CHECKING:
@@ -158,6 +158,7 @@ def llm_loop(
 
     if not tool_calls:
         return
+    turn_ended = False
     for call in tool_calls:
         tool, arguments = get_tool_from_call(call["function"], tools_by_name)
         if not arguments:
@@ -182,8 +183,11 @@ def llm_loop(
                     run_url=tool.get_url(),
                 ),
             )
+        # a rejected call goes back to the model so it can fix it
+        if tool.ends_turn and not is_error_output(output):
+            turn_ended = True
 
-    if any(tools_by_name[c["function"]["name"]].ends_turn for c in tool_calls):
+    if turn_ended:
         return
 
     yield from llm_loop(

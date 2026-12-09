@@ -130,6 +130,17 @@ def get_tool_from_call(
     return tool, arguments
 
 
+def is_error_output(output: object) -> bool:
+    """Whether a tool's JSON output reports an error instead of a result."""
+    if not isinstance(output, str):
+        return False
+    try:
+        parsed = json.loads(output)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(parsed, dict) and "error" in parsed
+
+
 def call_recipe_functions(
     *,
     saved_run: SavedRun,
