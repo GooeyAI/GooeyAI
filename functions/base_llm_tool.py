@@ -32,6 +32,10 @@ class BaseLLMTool:
     icon: str = ""
     url: str = ""
     disable_dynamic_loader: bool = False
+    # name of the chat widget component that draws this tool's calls
+    ui: str = ""
+    # a call to this tool hands the turn back to the user instead of the model
+    ends_turn: bool = False
 
     def __init__(
         self,

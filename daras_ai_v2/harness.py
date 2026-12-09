@@ -106,6 +106,8 @@ def llm_loop(
                 tool = tools_by_name[call["function"]["name"]]
                 call["label"] = tool.label
                 call["icon"] = tool.get_icon()
+                if tool.ui:
+                    call["ui"] = tool.ui
             response.final_prompt[-1]["tool_calls"] = tool_calls
 
         try:
@@ -180,6 +182,9 @@ def llm_loop(
                     run_url=tool.get_url(),
                 ),
             )
+
+    if any(tools_by_name[c["function"]["name"]].ends_turn for c in tool_calls):
+        return
 
     yield from llm_loop(
         request=request,
