@@ -16,7 +16,7 @@ from bots.models import (
     PublishedRun,
     SavedRun,
 )
-from bots.models.workflow import Workflow, WorkflowAccessLevel
+from bots.models.workflow import Workflow
 from daras_ai_v2 import exceptions, settings
 from daras_ai_v2.fastapi_tricks import fastapi_login_required
 from daras_ai_v2.web_widget_embed import (
@@ -31,6 +31,7 @@ from workspaces.widgets import get_current_workspace, set_current_workspace
 
 if typing.TYPE_CHECKING:
     from daras_ai_v2.base import BasePage
+    from files.models import Artifact
 
 DEFAULT_GOOEY_BUILDER_PHOTO_URL = "https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/63bdb560-b891-11f0-b9bc-02420a00014a/generate-ai-abstract-symbol-artificial-intelligence-colorful-stars-icon-vector%201.jpg"
 GOOEY_BUILDER_EVENT_KEY = "builder-sidebar"
@@ -295,7 +296,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     # inline import to avoid a circular dependency with routers.ask_gooey_new
     from routers.ask_gooey_new import get_gooey_builder_run_url
 
-    if body.builder_run_url and can_continue_builder_chat(request.user, body):
+    if body.builder_run_url:
         builder_sr, builder_pr = url_to_authorized_runs(
             request.user, body.builder_run_url
         )
@@ -314,13 +315,27 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         if rerun_workspace:
             workspace = rerun_workspace
             set_current_workspace(request.session, workspace.id)
-    if body.workflow_url:
-        workspace = get_website_editor_workspace(
-            request.user, workspace, body.workflow_url
+    artifact = get_edited_artifact(request.user, body.workflow_url, builder_sr)
+    if artifact:
+        # its chat runs in its workspace, where its files are, so Bash can reach them
+        workspace = artifact.workspace
+        workflow_sr = None
+        workflow_url = ""
+    elif body.workflow_url:
+        # copy the workflow_url into a new run linked to
+        # builder_sr so the chat widget can navigate the user to a workflow page
+        # that knows which builder iteration produced it
+        workflow_sr, workflow_pr = url_to_authorized_runs(
+            request.user, body.workflow_url
         )
-        workflow_sr = clone_builder_workflow(
-            request.user, workspace, body.workflow_url, body.workflow_state
+        workflow_sr = workflow_sr.clone(
+            parent_pr=workflow_pr,
+            uid=request.user.uid,
+            workspace_id=workspace.id,
+            surface=SavedRun.Surface.builder_child,
         )
+        workflow_sr.state.update(body.workflow_state)
+        workflow_sr.save()
         workflow_url = workflow_sr.get_app_url()
     else:
         # no workflow attached - user is chatting with just the builder
@@ -334,8 +349,8 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr, builder_sr.state, input_data
     )
     insert_gooey_builder_variables(request_body, workflow_url)
-    if workflow_sr:
-        insert_website_files_variable(request_body, workflow_sr)
+    if artifact:
+        insert_artifact_variables(request_body, artifact, request.user)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
         insert_collect_feedback_variable(request_body, request.user, builder_sr)
@@ -350,6 +365,11 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     if workflow_sr:
         workflow_sr.parent_builder_saved_run = builder_prompt_sr
         workflow_sr.save(update_fields=["parent_builder_saved_run"])
+    if artifact:
+        artifact.builder_saved_run = builder_prompt_sr
+        artifact.save(update_fields=["builder_saved_run", "updated_at"])
+        return artifact.get_app_url()
+    if workflow_sr:
         return workflow_url
     else:
         # no workflow attached - navigate to the standalone builder page,
@@ -357,57 +377,35 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         return get_gooey_builder_run_url(builder_prompt_sr)
 
 
-def can_continue_builder_chat(user: AppUser, body: GooeyBuilderSendMessage) -> bool:
-    """
-    Whether the message continues the chat on screen. Someone forking a website from
-    outside its workspace may not be allowed to see the chat that built it; they start
-    their own instead of failing. Everything else keeps the usual check.
-    """
-    from daras_ai_v2.workflow_url_input import url_to_runs
+def get_edited_artifact(
+    user: AppUser, page_url: str | None, builder_sr: SavedRun
+) -> Artifact | None:
+    """The artifact a message edits: the one whose page it was sent from (404ing unless
+    the person may edit it), or else the one its chat edits, wherever the chat is open
+    (when they may edit it). None when there's neither."""
+    from routers.artifacts import get_artifact_from_url, get_chat_artifact
 
-    if not body.workflow_url:
-        return True
-    page_cls, sr, pr = url_to_runs(body.workflow_url)
-    if page_cls.workflow != Workflow.WEBSITE:
-        return True
-    builder_cls, builder_sr, builder_pr = url_to_runs(body.builder_run_url)
-    return builder_cls.is_user_authorized_for_run(user, builder_sr, builder_pr)
-
-
-def get_website_editor_workspace(
-    user: AppUser, workspace: Workspace, workflow_url: str
-) -> Workspace:
-    """
-    An editor's message on a website runs in the website's workspace, where its shared
-    working copy lives, so the Bash tool can reach it and the run is billed there.
-    Everyone else works on a fork in their own workspace.
-    """
-    from daras_ai_v2.workflow_url_input import url_to_runs
-
-    page_cls, sr, pr = url_to_runs(workflow_url)
-    if page_cls.workflow != Workflow.WEBSITE or pr.is_root():
-        return workspace
-    if WorkflowAccessLevel.can_user_edit_published_run(
-        workspace=pr.workspace, user=user, pr=pr
-    ):
-        return pr.workspace
-    return workspace
+    artifact = page_url and get_artifact_from_url(page_url)
+    if artifact:
+        if not artifact.can_edit(user):
+            raise fastapi.HTTPException(status_code=404)
+        return artifact
+    if page_url:
+        # sent from a workflow's page: the message is about that workflow
+        return None
+    artifact = get_chat_artifact(builder_sr)
+    if artifact and artifact.can_edit(user):
+        return artifact
+    return None
 
 
-def insert_website_files_variable(request_body: dict, workflow_sr: SavedRun):
-    """Tell Ask Gooey where the website's files are, as its Bash tool sees them."""
-    from functions.gooey_builder_workflow_tools import (
-        WEBSITE_FILES_KEY,
-        get_website_files,
-    )
+def insert_artifact_variables(request_body: dict, artifact: Artifact, user: AppUser):
+    """Tell Ask Gooey which folder holds the artifact's files, as Bash sees them."""
+    from routers.artifacts import get_artifact_variables
 
-    if workflow_sr.workflow != Workflow.WEBSITE:
-        return
-    site_path = get_website_files(workflow_sr)
-    if not site_path:
-        return
-    request_body["variables"][WEBSITE_FILES_KEY] = site_path
-    request_body["variables_schema"][WEBSITE_FILES_KEY] = {"role": "system"}
+    for name, value in get_artifact_variables(artifact, user).items():
+        request_body["variables"][name] = value
+        request_body["variables_schema"][name] = {"role": "system"}
 
 
 def insert_collect_feedback_variable(
@@ -467,31 +465,6 @@ def save_gooey_builder_msgs(builder_sr: SavedRun, state: dict):
         bot_msg_content=(state.get("raw_output_text") or [""])[0],
         bot_msg_display_content=(state.get("output_text") or [""])[0],
     )
-
-
-def clone_builder_workflow(
-    user: AppUser,
-    workspace: Workspace,
-    workflow_url: str,
-    workflow_state: dict | None = None,
-) -> SavedRun:
-    """Copy the workflow_url into a new run of the user's, for the caller to link to
-    a builder run, so the chat widget can navigate the user to a workflow page that
-    knows which builder iteration produced it."""
-    workflow_sr, workflow_pr = url_to_authorized_runs(user, workflow_url)
-    workflow_sr = workflow_sr.clone(
-        parent_pr=workflow_pr,
-        uid=user.uid,
-        workspace_id=workspace.id,
-        surface=SavedRun.Surface.builder_child,
-    )
-    workflow_state = dict(workflow_state or {})
-    if workflow_sr.workflow == Workflow.WEBSITE:
-        # the clone picked the working copy; the page on screen may show another folder
-        workflow_state.pop("site_dir", None)
-    workflow_sr.state.update(workflow_state)
-    workflow_sr.save()
-    return workflow_sr
 
 
 def url_to_authorized_runs(user: AppUser, url: str) -> tuple[SavedRun, PublishedRun]:

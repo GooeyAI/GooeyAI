@@ -13,6 +13,7 @@ from daras_ai_v2.gooey_builder import (
     render_standalone_gooey_builder,
 )
 from daras_ai_v2.meta_content import raw_build_meta_tags
+from routers.artifacts import get_chat_artifact
 from routers.base_auth import get_login_url
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import get_og_url_path, sidebar_page_wrapper
@@ -30,11 +31,7 @@ def ask_gooey_new_page(request: Request):
         raise gui.RedirectException(get_login_url(request))
 
     with sidebar_page_wrapper(request, full_width_content=True):
-        render_ask_gooey_new(
-            request=request,
-            workspace=None,
-            initial_text=request.query_params.get("text", ""),
-        )
+        render_ask_gooey_new(request=request, workspace=None)
 
     return {
         "meta": build_meta_tags(url=get_og_url_path(request)),
@@ -61,6 +58,11 @@ def gooey_builder_run_route(request: Request, title: str, run_id: str):
     # page is tied to one builder run, so start fresh from the hero page
     if gui.session_state.pop("builderOnNewConversation", None):
         raise gui.RedirectException(get_route_path(ask_gooey_new_page))
+
+    # an artifact's chat opens on the artifact's page, beside the page it edits
+    artifact = get_chat_artifact(builder_sr)
+    if artifact and artifact.can_view(request.user):
+        raise gui.RedirectException(artifact.get_app_url())
 
     # fill what the shell leaves below the mobile top bar, so only the chat scrolls
     with (
@@ -110,14 +112,12 @@ def render_ask_gooey_new(
     title: str = "What will you build today?",
     highlight: str = "",
     placeholder: str = "Build an agent for farmers in Kenya",
-    initial_text: str = "",
 ):
     """Centered "What can I help with?" hero prompt for /explore.
 
     On submit it starts a builder-only conversation (no workflow attached) and
     the React component navigates the user to the standalone builder page at
-    ``/new/<title>-<run_id>/``. ``initial_text`` pre-fills the prompt box,
-    e.g. from ``/new/?text=...``.
+    ``/new/<title>-<run_id>/``.
     """
     if not can_launch_gooey_builder(request, workspace):
         return
@@ -126,5 +126,4 @@ def render_ask_gooey_new(
         title=title,
         highlight=highlight,
         placeholder=placeholder,
-        initialText=initial_text,
     )

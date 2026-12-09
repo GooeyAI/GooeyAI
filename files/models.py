@@ -7,12 +7,13 @@ from django.template.defaultfilters import filesizeformat
 from loguru import logger
 
 from bots.custom_fields import CustomURLField
+from daras_ai_v2.crypto import get_random_doc_id
 
 if typing.TYPE_CHECKING:
     from django.db.models import QuerySet
-    from google.cloud.storage import Blob
 
     from app_users.models import AppUser
+    from google.cloud.storage import Blob
 
 
 class FileMetadata(models.Model):
@@ -122,234 +123,122 @@ class UploadedFile(models.Model):
         ]
 
 
-def access_level_choices():
-    # Called while the models below are defined, so it sits above them. Imported lazily
-    # because bots.models imports app_users.models, which imports this module.
+# above Artifact, whose fields call it as their class body runs
+def get_access_level_choices():
+    # imported here: bots.models imports app_users.models, which imports this module
     from bots.models.workflow import WorkflowAccessLevel
 
     return WorkflowAccessLevel.choices
 
 
 class Artifact(models.Model):
-    """A website made by functions: a top-level folder of the workspace files that holds an
-    `index.html`. The folder name is its name and its address, `/<handle>/<folder>/`.
+    """
+    Something Ask Gooey makes and keeps editing, rather than a workflow's output: today a
+    website, an `index.html` and the files beside it in the workspace files.
 
-    Works like an agent. Every Ask Gooey edit makes a draft with its own link (as a run
-    does), and the live page changes only when someone presses Update, which adds a version
-    pointing at that draft (as a published run version points at a run). `<folder>/` holds
-    the live version's files.
+    Its files are a folder named after its id (`folder`), edited in place by the Bash
+    function runs Ask Gooey writes; there are no versions or drafts. Sharing, as for a
+    workflow, is its only publishing: what its workspace's members may do with it
+    (`workspace_access`), and whether anyone with the link may view it (`public_access`).
     """
 
-    workspace = models.ForeignKey(
-        "workspaces.Workspace",
-        on_delete=models.CASCADE,
-        related_name="artifacts",
+    artifact_id = models.CharField(
+        max_length=32, unique=True, default=get_random_doc_id
     )
-    folder = models.TextField()
+    workspace = models.ForeignKey(
+        "workspaces.Workspace", on_delete=models.CASCADE, related_name="artifacts"
+    )
     created_by = models.ForeignKey(
         "app_users.AppUser",
         on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="artifacts",
-        null=True,
-        blank=True,
     )
-    # Private (creator only) / View only / Editable, as for workflows
+    title = models.TextField(default="", blank=True)
+    # Private (VIEW_ONLY): its creator and the workspace's admins; View Only
+    # (FIND_AND_VIEW): members find and view it; Editable (EDIT): members find and edit it
     workspace_access = models.IntegerField(
-        choices=access_level_choices,
-        default=2,  # WorkflowAccessLevel.FIND_AND_VIEW
+        choices=get_access_level_choices,
+        default=1,  # VIEW_ONLY
     )
-    # "View Only" here = anyone with the link, signed in or not
+    # FIND_AND_VIEW: anyone with the link can view it (it's listed nowhere)
     public_access = models.IntegerField(
-        choices=access_level_choices,
-        default=1,  # WorkflowAccessLevel.VIEW_ONLY
+        choices=get_access_level_choices,
+        default=1,  # VIEW_ONLY
     )
-    # the version everyone sees, which matches `<folder>/`
-    live_version = models.ForeignKey(
-        "files.ArtifactVersion",
+    cloned_from = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="copies"
+    )
+    # the Ask Gooey chat that edits it: its latest turn
+    builder_saved_run = models.ForeignKey(
+        "bots.SavedRun",
         on_delete=models.SET_NULL,
-        related_name="+",
         null=True,
         blank=True,
+        related_name="+",
     )
-
+    # the Ask Gooey turn that made it, so the rest of that chat finds it too
+    created_by_run = models.ForeignKey(
+        "bots.SavedRun",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return self.folder
+        return self.title or self.artifact_id
 
-    def can_user_view(self, user: AppUser | None) -> bool:
-        """
-        Public: anyone with the link. Private: the creator. View only / Editable: every
-        member. Gooey staff see everything.
-        """
+    @property
+    def folder(self) -> str:
+        """Its files' bucket folder, inside what the workspace's Bash sandbox mounts."""
+        from daras_ai_v2 import gcs_v2
+
+        return gcs_v2.workspace_files_prefix(self.workspace_id) + self.sandbox_path
+
+    @property
+    def sandbox_path(self) -> str:
+        """`folder` as the Bash sandbox sees it, relative to its working directory."""
+        return f".artifacts/{self.artifact_id}/"
+
+    def get_app_url(self) -> str:
+        from routers.artifacts import get_artifact_url
+
+        return get_artifact_url(self)
+
+    def can_view(self, user: AppUser | None) -> bool:
         from bots.models.workflow import WorkflowAccessLevel
 
         if self.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
             return True
-        if not user or user.is_anonymous:
-            return False
-        if user.is_admin():
-            return True
+        if self.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
+            return self.can_manage(user)
+        return self.is_member(user)
+
+    def can_edit(self, user: AppUser | None) -> bool:
+        """Anyone else who can view it duplicates it to edit their copy."""
+        from bots.models.workflow import WorkflowAccessLevel
+
+        if self.workspace_access == WorkflowAccessLevel.EDIT:
+            return self.is_member(user)
+        return self.can_manage(user)
+
+    def can_manage(self, user: AppUser | None) -> bool:
+        """Share and delete it: its creator and the workspace's admins, as for a workflow."""
         if not self.is_member(user):
             return False
         return (
-            self.workspace_access != WorkflowAccessLevel.VIEW_ONLY
-            or self.created_by_id == user.id
-        )
-
-    def can_user_edit(self, user: AppUser | None) -> bool:
-        """Who may Update the live page: managers, plus members when Editable."""
-        from bots.models.workflow import WorkflowAccessLevel
-
-        if self.can_user_manage(user):
-            return True
-        if not user or user.is_anonymous:
-            return False
-        return self.workspace_access == WorkflowAccessLevel.EDIT and self.is_member(
-            user
-        )
-
-    def can_user_manage(self, user: AppUser | None) -> bool:
-        """
-        Who may rename, delete and change sharing: the creator and staff, plus workspace
-        admins and owners unless it's private.
-        """
-        from bots.models.workflow import WorkflowAccessLevel
-
-        if not user or user.is_anonymous:
-            return False
-        if user.is_admin():
-            return True
-        if not self.is_member(user):
-            return False
-        if self.created_by_id == user.id:
-            return True
-        return (
-            self.workspace_access != WorkflowAccessLevel.VIEW_ONLY
-            and self.workspace.get_admins().filter(id=user.id).exists()
+            user.id == self.created_by_id
+            or self.workspace.get_admins().filter(id=user.id).exists()
         )
 
     def is_member(self, user: AppUser | None) -> bool:
         if not user or user.is_anonymous:
             return False
-        return self.workspace_id in {w.id for w in user.cached_workspaces}
+        return self.workspace.memberships.filter(user=user).exists()
 
     class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["workspace", "folder"],
-                name="artifact_workspace_folder_unique",
-            ),
-        ]
-
-
-class ArtifactDraft(models.Model):
-    """One Ask Gooey message's result, like an agent's saved run: a copy of the folder at
-    `.drafts/<folder>/<draft_id>/` with its own link, `/<handle>/<folder>/?draft=<draft_id>`.
-    Ask Gooey edits it while that message runs; after that it stays as it is."""
-
-    artifact = models.ForeignKey(
-        "files.Artifact",
-        on_delete=models.CASCADE,
-        related_name="drafts",
-    )
-    draft_id = models.TextField(unique=True)
-    created_by = models.ForeignKey(
-        "app_users.AppUser",
-        on_delete=models.SET_NULL,
-        related_name="+",
-        null=True,
-        blank=True,
-    )
-    # the draft the edit started from
-    based_on = models.ForeignKey(
-        "self",
-        on_delete=models.SET_NULL,
-        related_name="+",
-        null=True,
-        blank=True,
-    )
-    # the Ask Gooey message whose edit made it, if any
-    builder_saved_run = models.ForeignKey(
-        "bots.SavedRun",
-        on_delete=models.SET_NULL,
-        related_name="+",
-        null=True,
-        blank=True,
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.artifact} draft {self.draft_id}"
-
-
-class ArtifactVersion(models.Model):
-    """A press of Update, like a published run version: the draft that went live."""
-
-    artifact = models.ForeignKey(
-        "files.Artifact",
-        on_delete=models.CASCADE,
-        related_name="versions",
-    )
-    number = models.PositiveIntegerField()
-    draft = models.ForeignKey(
-        "files.ArtifactDraft",
-        on_delete=models.CASCADE,
-        related_name="versions",
-    )
-    created_by = models.ForeignKey(
-        "app_users.AppUser",
-        on_delete=models.SET_NULL,
-        related_name="+",
-        null=True,
-        blank=True,
-    )
-    # the change notes typed in the Update dialog
-    note = models.TextField(default="", blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.artifact} v{self.number}"
-
-    class Meta:
-        ordering = ["-number"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["artifact", "number"],
-                name="artifactversion_artifact_number_unique",
-            ),
-        ]
-
-
-class ArtifactChat(models.Model):
-    """Each member's Ask Gooey conversation beside an artifact. Every message in it makes a
-    draft, which Ask Gooey edits."""
-
-    artifact = models.ForeignKey(
-        "files.Artifact",
-        on_delete=models.CASCADE,
-        related_name="chats",
-    )
-    user = models.ForeignKey(
-        "app_users.AppUser",
-        on_delete=models.CASCADE,
-        related_name="+",
-    )
-    builder_saved_run = models.ForeignKey(
-        "bots.SavedRun",
-        on_delete=models.SET_NULL,
-        related_name="+",
-        null=True,
-        blank=True,
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["artifact", "user"],
-                name="artifactchat_artifact_user_unique",
-            ),
-        ]
+        indexes = [models.Index(fields=["workspace", "-updated_at"])]

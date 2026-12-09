@@ -20,13 +20,6 @@ from widgets.workflow_search import SearchFilters, get_filtered_published_runs
 from workspaces.models import Workspace
 
 WORKFLOW_URL_KEY = "builder_workflow_url"
-# a website run's folder, as the bash tool sees it
-WEBSITE_FILES_KEY = "website_files"
-# a new website's folder doesn't exist until something is written to it
-NEW_WEBSITE_NOTE = (
-    f"`{WEBSITE_FILES_KEY}` is this website's folder. It may not exist yet: create it "
-    "with `mkdir -p`, then write its index.html there. Don't write anywhere else."
-)
 
 MAX_SEARCH_RESULTS = 10
 
@@ -229,8 +222,6 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
                 f"Once updated you can run the updated workflow by calling the `{RunWorkflowLLMTool.name}` tool."
             )
 
-        if not (page_cls and page_cls.workflow == Workflow.WEBSITE):
-            description += "\n\n" + get_new_website_hint()
         properties.update(
             {
                 "run_url": run_url_prop("update", sr),
@@ -276,30 +267,7 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
         if should_create_new_runs:
             self.handle_redirect(background)
 
-        result = dict(success=True, run_url=self.url)
-        if page_cls.workflow == Workflow.WEBSITE:
-            result[WEBSITE_FILES_KEY] = get_website_files(sr)
-            result["note"] = NEW_WEBSITE_NOTE
-        return result
-
-
-def get_new_website_hint() -> str:
-    """How Ask Gooey starts a website from somewhere else, e.g. /new."""
-    from recipes.Website import WebsitePage
-
-    return (
-        "To make a new website, call this tool with only "
-        f"run_url={WebsitePage.app_url()}: it opens a new website and returns its "
-        f"folder as `{WEBSITE_FILES_KEY}`, which doesn't exist yet. Create it with "
-        "`mkdir -p` and write its index.html there with the bash tool, nowhere else."
-    )
-
-
-def get_website_files(sr: SavedRun) -> str | None:
-    """A website run's folder, as the bash tool sees it."""
-    from daras_ai_v2.website_files import get_sandbox_path
-
-    return get_sandbox_path(sr.state.get("site_dir") or "", sr.workspace_id)
+        return dict(success=True, run_url=self.url)
 
 
 class RunWorkflowLLMTool(GooeyBuilderLLMTool):
@@ -384,12 +352,6 @@ class SaveWorkflowLLMTool(GooeyBuilderLLMTool):
             current_title = f"\n\nCurrent title: {pr.title}"
             current_description = f"\n\nCurrent description: {pr.notes}"
             last_change_notes = f"\n\nLast change notes: {sr.parent_version and sr.parent_version.change_notes}"
-            changes = get_changes_since_publish(sr, pr)
-            if changes:
-                last_change_notes += (
-                    "\n\nWhat changed since the last publish (write the change notes "
-                    f"from this):\n{changes}"
-                )
         else:
             current_title = ""
             current_description = ""
@@ -567,63 +529,3 @@ def run_url_prop(action: str, sr: SavedRun | None) -> dict:
             f"call `{SearchWorkflowsLLMTool.name}` to find one."
         )
     return {"type": "string", "description": description}
-
-
-MAX_CHANGES_CHARS = 4000
-
-
-def get_changes_since_publish(sr: SavedRun | None, pr: PublishedRun) -> str:
-    """
-    What the run on screen changes compared with the published version, for Ask Gooey to
-    read before it saves: a website's changed files and the diff of its index.html, or a
-    workflow's changed fields.
-    """
-    if not (sr and pr.saved_run) or pr.saved_run_id == sr.id:
-        return ""
-    if sr.workflow == Workflow.WEBSITE:
-        from daras_ai_v2.website_files import get_published_dir, get_website_changes
-
-        changes = get_website_changes(
-            get_published_dir(pr), sr.state.get("site_dir") or ""
-        )
-    else:
-        changes = get_state_changes(sr, pr.saved_run)
-    if len(changes) > MAX_CHANGES_CHARS:
-        changes = changes[:MAX_CHANGES_CHARS] + "\n… (cut short)"
-    return changes
-
-
-def get_state_changes(sr: SavedRun, published_sr: SavedRun) -> str:
-    page_cls = Workflow(sr.workflow).page_cls
-    lines = []
-    for field in page_cls.RequestModel.model_fields:
-        if field == "variables_schema":
-            continue
-        before = _without_system_variables(published_sr.state, field)
-        after = _without_system_variables(sr.state, field)
-        if before != after:
-            lines.append(f"- {field}: {_short_json(before)} → {_short_json(after)}")
-    return "\n".join(lines)
-
-
-def _without_system_variables(state: dict, field: str):
-    """The field's value, leaving out the variables Gooey sets itself (role "system"),
-    which change on every run and aren't anyone's edit."""
-    value = state.get(field)
-    if field != "variables":
-        return value
-    if not value:
-        return None
-    schema = state.get("variables_schema") or {}
-    return {
-        key: val
-        for key, val in value.items()
-        if (schema.get(key) or {}).get("role") != "system"
-    } or None
-
-
-def _short_json(value, max_chars: int = 300) -> str:
-    text = json.dumps(jsonable_encoder(value), ensure_ascii=False)
-    if len(text) > max_chars:
-        return text[:max_chars] + "…"
-    return text

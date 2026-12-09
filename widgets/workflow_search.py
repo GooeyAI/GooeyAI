@@ -432,19 +432,17 @@ def workflow_filter_slug(workflow: Workflow) -> str:
 
 def workflow_filter_slugs() -> set[str]:
     """Every value the Type filter has an option for."""
-    from daras_ai_v2.all_pages import all_artifact_pages, all_home_pages
+    from daras_ai_v2.all_pages import all_home_pages
 
-    return {
-        workflow_filter_slug(p.workflow) for p in all_home_pages + all_artifact_pages
-    }
+    return {workflow_filter_slug(p.workflow) for p in all_home_pages}
 
 
 def render_workflow_filter(key: str = "workflow_filter", value: str = ""):
-    from daras_ai_v2.all_pages import all_artifact_pages, all_home_pages
+    from daras_ai_v2.all_pages import all_home_pages
 
     workflow_options = {
         workflow_filter_slug(p.workflow): f"{p.workflow.emoji} {p.workflow.short_title}"
-        for p in all_home_pages + all_artifact_pages
+        for p in all_home_pages
     }
     return _render_selectbox(
         workflow_options,

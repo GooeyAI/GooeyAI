@@ -5,45 +5,51 @@ from typing import ClassVar, Literal
 from gooey_gui.types import StrictComponentModel
 
 
-class ArtifactLink(StrictComponentModel):
-    label: str
-    href: str
-    icon_class: str
-    is_danger: bool = False
+class ArtifactFile(StrictComponentModel):
+    # relative to the artifact's folder, e.g. "index.html"
+    path: str
+    size_label: str
+    # text files small enough to show in the Files view
+    content: str | None = None
+    download_url: str | None = None
+
+
+class ArtifactPageProps(StrictComponentModel):
+    """An artifact's body: its page in a frame (Desktop or Mobile width) or its files,
+    and a full screen view without the Gooey chrome."""
+
+    _component: ClassVar[Literal["ArtifactPage"]] = "ArtifactPage"
+
+    title: str
+    # the page's HTML, embedded so it never expires (none for larger pages), and a signed
+    # link to it, for larger pages and for opening it in its own tab
+    srcdoc: str | None = None
+    src: str | None = None
+    sandbox: str
+    # features the page may use, such as the camera and microphone
+    allow: str
+    files: list[ArtifactFile]
+    empty_message: str
 
 
 class ArtifactCard(StrictComponentModel):
     title: str
     href: str
-    # a scaled-down copy of the page, for the thumbnail
+    # the page, shown scaled down (none for larger pages)
     thumbnail_srcdoc: str | None = None
     meta: str
+    author_name: str
     # shown when someone else made it
     author_initial: str | None = None
-    author_name: str
-    menu: list[ArtifactLink]
-
-
-class ArtifactFilterOption(StrictComponentModel):
-    label: str
-    href: str
-    active: bool = False
 
 
 class ArtifactGridProps(StrictComponentModel):
-    """Everything people in a workspace have made: websites today, images, video and
-    audio later."""
+    """A workspace's artifacts, under Artifacts in the sidebar."""
 
     _component: ClassVar[Literal["ArtifactGrid"]] = "ArtifactGrid"
 
-    title: str
     subtitle: str
-    create_menu: list[ArtifactLink]
-    search_action: str
+    new_href: str
     search_value: str = ""
-    # other filters to keep when searching
-    search_hidden: dict[str, str] = {}
-    made_by: list[ArtifactFilterOption]
-    sort: list[ArtifactFilterOption]
     cards: list[ArtifactCard]
     empty_message: str

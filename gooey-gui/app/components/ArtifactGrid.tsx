@@ -1,9 +1,8 @@
+import { useNavigate } from "@remix-run/react";
 import { useEffect, useRef, useState } from "react";
 import type {
   ArtifactCard,
-  ArtifactFilterOption,
   ArtifactGridProps,
-  ArtifactLink,
 } from "@gooey-types/artifact_props";
 import type { CustomComponentProps } from "~/components";
 
@@ -11,78 +10,62 @@ import type { CustomComponentProps } from "~/components";
 const THUMB_WIDTH = 1280;
 const THUMB_HEIGHT = 800;
 
+/** The Artifacts page: a workspace's artifacts, with search. */
 export function ArtifactGrid({
-  title,
   subtitle,
-  create_menu,
-  search_action,
+  new_href,
   search_value = "",
-  search_hidden = {},
-  made_by,
-  sort,
   cards,
   empty_message,
 }: CustomComponentProps & ArtifactGridProps) {
+  const navigate = useNavigate();
   return (
     <div className="d-flex flex-column gap-4 py-4 px-1">
       <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap">
         <div>
           <h1 className="mb-1" style={{ fontSize: 32, fontWeight: 500 }}>
-            {title}
+            Artifacts
           </h1>
           <div className="text-muted">{subtitle}</div>
         </div>
-        <Dropdown
-          align="end"
-          trigger={(open, toggle) => (
-            <button
-              type="button"
-              className="btn btn-dark d-inline-flex align-items-center gap-2 fw-semibold"
-              style={{ borderRadius: 9 }}
-              onClick={toggle}
-              aria-expanded={open}
-            >
-              <i className="fa-regular fa-plus" />
-              Create new
-              <i className="fa-regular fa-chevron-down small" />
-            </button>
-          )}
-        >
-          <MenuLinks links={create_menu} />
-        </Dropdown>
-      </div>
-
-      <div className="d-flex align-items-center justify-content-end gap-2 flex-wrap">
-        <form
-          action={search_action}
-          method="get"
-          className="position-relative"
-          style={{ minWidth: 240 }}
-        >
-          {Object.entries(search_hidden).map(([name, value]) => (
-            <input key={name} type="hidden" name={name} value={value} />
-          ))}
-          <i
-            className="fa-regular fa-magnifying-glass text-muted position-absolute"
-            style={{ left: 12, top: "50%", transform: "translateY(-50%)" }}
-          />
-          <input
-            type="search"
-            name="q"
-            defaultValue={search_value}
-            placeholder="Search..."
-            className="form-control"
-            style={{ paddingLeft: 36, borderRadius: 9, height: 38 }}
-          />
-        </form>
-        <FilterDropdown icon="fa-regular fa-filter" options={made_by} />
-        <FilterDropdown icon="fa-regular fa-arrow-down-wide-short" options={sort} />
+        <div className="d-flex align-items-center gap-2 flex-wrap">
+          {/* Not a form of its own: the page is already inside the Gooey form. */}
+          <div className="position-relative" style={{ minWidth: 240 }}>
+            <i
+              className="fa-regular fa-magnifying-glass text-muted position-absolute"
+              style={{ left: 12, top: "50%", transform: "translateY(-50%)" }}
+            />
+            <input
+              type="search"
+              defaultValue={search_value}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const q = event.currentTarget.value.trim();
+                navigate(q ? `?${new URLSearchParams({ q })}` : "?");
+              }}
+              placeholder="Search..."
+              className="form-control"
+              style={{ paddingLeft: 36, borderRadius: 9, height: 38 }}
+            />
+          </div>
+          <a
+            href={new_href}
+            className="btn btn-dark d-inline-flex align-items-center gap-2 fw-semibold"
+            style={{ borderRadius: 9 }}
+          >
+            <i className="fa-regular fa-plus" />
+            New
+          </a>
+        </div>
       </div>
 
       {cards.length ? (
         <div
           className="d-grid gap-3"
-          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}
+          style={{
+            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+          }}
         >
           {cards.map((card) => (
             <Card key={card.href} card={card} />
@@ -97,35 +80,13 @@ export function ArtifactGrid({
 
 function Card({ card }: { card: ArtifactCard }) {
   return (
-    <div className="border rounded-3 bg-body overflow-hidden d-flex flex-column">
-      <a href={card.href} className="d-block border-bottom" aria-label={card.title}>
-        <Thumbnail srcdoc={card.thumbnail_srcdoc} title={card.title} />
-      </a>
-      <div className="d-flex flex-column gap-1 px-3 py-2">
-        <div className="d-flex align-items-center justify-content-between gap-2">
-          <a
-            href={card.href}
-            className="fw-semibold text-truncate text-reset text-decoration-none"
-          >
-            {card.title}
-          </a>
-          <Dropdown
-            align="end"
-            trigger={(open, toggle) => (
-              <button
-                type="button"
-                className="btn btn-sm btn-link text-reset p-0 px-1"
-                onClick={toggle}
-                aria-expanded={open}
-                aria-label={`Actions for ${card.title}`}
-              >
-                <i className="fa-regular fa-ellipsis" />
-              </button>
-            )}
-          >
-            <MenuLinks links={card.menu} />
-          </Dropdown>
-        </div>
+    <a
+      href={card.href}
+      className="border rounded-3 bg-body overflow-hidden d-flex flex-column text-reset text-decoration-none"
+    >
+      <Thumbnail srcdoc={card.thumbnail_srcdoc} title={card.title} />
+      <div className="d-flex flex-column gap-1 px-3 py-2 border-top">
+        <span className="fw-semibold text-truncate">{card.title}</span>
         <div className="d-flex align-items-center justify-content-between gap-2 small text-muted">
           <span className="text-truncate">
             <i className="fa-regular fa-globe me-1" aria-hidden="true" />
@@ -142,11 +103,17 @@ function Card({ card }: { card: ArtifactCard }) {
           )}
         </div>
       </div>
-    </div>
+    </a>
   );
 }
 
-function Thumbnail({ srcdoc, title }: { srcdoc?: string | null; title: string }) {
+function Thumbnail({
+  srcdoc,
+  title,
+}: {
+  srcdoc?: string | null;
+  title: string;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.2);
   useEffect(() => {
@@ -183,98 +150,6 @@ function Thumbnail({ srcdoc, title }: { srcdoc?: string | null; title: string })
       ) : (
         <div className="position-absolute top-50 start-50 translate-middle text-muted">
           <i className="fa-regular fa-globe fa-2x" aria-hidden="true" />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FilterDropdown({
-  icon,
-  options,
-}: {
-  icon: string;
-  options: ArtifactFilterOption[];
-}) {
-  const active = options.find((option) => option.active) ?? options[0];
-  return (
-    <Dropdown
-      align="end"
-      trigger={(open, toggle) => (
-        <button
-          type="button"
-          className="btn btn-outline-secondary text-reset d-inline-flex align-items-center gap-2 fw-semibold"
-          style={{ borderRadius: 9, height: 38 }}
-          onClick={toggle}
-          aria-expanded={open}
-        >
-          <i className={icon} />
-          {active?.label}
-          <i className="fa-regular fa-chevron-down small" />
-        </button>
-      )}
-    >
-      {options.map((option) => (
-        <a
-          key={option.href}
-          href={option.href}
-          className="dropdown-item d-flex align-items-center justify-content-between gap-3 rounded-2 py-2"
-        >
-          {option.label}
-          {option.active && <i className="fa-regular fa-check" />}
-        </a>
-      ))}
-    </Dropdown>
-  );
-}
-
-function MenuLinks({ links }: { links: ArtifactLink[] }) {
-  return (
-    <>
-      {links.map((link) => (
-        <a
-          key={link.label}
-          href={link.href}
-          className={`dropdown-item d-flex align-items-center gap-2 rounded-2 py-2 ${
-            link.is_danger ? "text-danger" : ""
-          }`}
-        >
-          <i className={`${link.icon_class} fa-fw`} aria-hidden="true" />
-          {link.label}
-        </a>
-      ))}
-    </>
-  );
-}
-
-function Dropdown({
-  trigger,
-  children,
-  align = "start",
-}: {
-  trigger: (open: boolean, toggle: () => void) => React.ReactNode;
-  children: React.ReactNode;
-  align?: "start" | "end";
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-  return (
-    <div ref={ref} className="position-relative">
-      {trigger(open, () => setOpen((value) => !value))}
-      {open && (
-        <div
-          className="position-absolute bg-body border rounded-3 shadow-sm p-1 mt-1"
-          style={{ zIndex: 20, minWidth: 180, [align === "end" ? "right" : "left"]: 0 }}
-        >
-          {children}
         </div>
       )}
     </div>

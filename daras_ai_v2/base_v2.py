@@ -141,11 +141,6 @@ class WorkflowIdentity(typing.NamedTuple):
 
 
 class BasePage(BasePageV1):
-    # whether the top bar links to the Deploy and API tabs; off for what can't be run
-    offers_deploy_and_api = True
-    # whether the page draws its own tabs and buttons into the top bar
-    has_page_controls = False
-
     def render(self):
         if not self.is_user_authorized(self.request.user):
             self.render_unauthorized()
@@ -771,14 +766,10 @@ class BasePage(BasePageV1):
                 publish_label=publish_label,
                 publish_intent=PublishIntent() if publish_label else None,
                 api_href=(
-                    self.current_app_url(RecipeTabs.run_as_api)
-                    if self.offers_deploy_and_api and not view_only
-                    else None
+                    None if view_only else self.current_app_url(RecipeTabs.run_as_api)
                 ),
                 deploy_href=(
-                    self.current_app_url(RecipeTabs.integrations)
-                    if self.offers_deploy_and_api and not view_only
-                    else None
+                    None if view_only else self.current_app_url(RecipeTabs.integrations)
                 ),
                 share=share,
                 has_unpublished_changes=self._has_request_changed()
@@ -814,7 +805,6 @@ class BasePage(BasePageV1):
                 # workflow's run data
                 usage_href=self._usage_href(),
                 active_document_tab=self._active_document_tab(),
-                page_controls=self.has_page_controls,
             )
         )
 

@@ -750,17 +750,19 @@ button.gooey-topbar-cost-eco:focus-visible {
   }
 }
 
-/* A page's own button in the bar (the Website's) with nothing to act on yet. aria-disabled
+/* A page's own button in the bar (an artifact's) with nothing to act on yet. aria-disabled
    rather than `disabled`, so its tooltip still says what it would do. */
 .gooey-page-action[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }
 
-/* v2 supplies the Builder header because the embedded widget's header is hidden. A row of
-   its own above the chat: laid over it, its buttons covered the first message. */
+/* v2 supplies the Builder header because the embedded widget's header is hidden. */
 .v2-builder-header {
-  position: relative;
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -769,6 +771,7 @@ button.gooey-topbar-cost-eco:focus-visible {
 }
 
 .v2-builder-header:has(+ .gooey-builder-insufficient-credits) {
+  position: relative;
   background: var(--gooey-bg-page);
 }
 
