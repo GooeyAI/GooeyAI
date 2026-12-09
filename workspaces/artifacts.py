@@ -104,8 +104,6 @@ def record_artifact_changes(
             builder_sr=builder_sr,
         )
         publish_draft(artifact, draft, user=user)
-        if live:
-            refresh_unedited_drafts(artifact, old=live.draft, new=draft)
         made.append(draft)
         if created and builder_sr:
             ArtifactChat.objects.update_or_create(
@@ -117,25 +115,6 @@ def record_artifact_changes(
             builder_sr.redirect_url = get_artifact_url(artifact)
             builder_sr.save(update_fields=["redirect_url"])
     return made
-
-
-def refresh_unedited_drafts(
-    artifact: Artifact, *, old: ArtifactDraft, new: ArtifactDraft
-) -> None:
-    """
-    A run that writes the live folder itself makes `new` live. Drafts copied from the
-    previous live version `old` and not edited since - such as the one an Ask Gooey message
-    made on send, before it ran a function that wrote the folder - would undo that on
-    Update, so they take the new live files. Drafts with edits are left as they are.
-    """
-    workspace = artifact.workspace
-    old_files = get_dir_fingerprint(workspace, draft_dir(old))
-    for draft in artifact.drafts.filter(based_on=old).exclude(id=new.id):
-        if get_dir_fingerprint(workspace, draft_dir(draft)) != old_files:
-            continue
-        copy_dir(workspace, draft_dir(new), draft_dir(draft))
-        draft.based_on = new
-        draft.save(update_fields=["based_on"])
 
 
 def sync_workspace_artifacts(workspace: Workspace) -> None:
