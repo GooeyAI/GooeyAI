@@ -165,6 +165,35 @@ def test_owner_delete_removes_artifact_and_files(
     file.delete.assert_called_once()
 
 
+def test_share_saves_the_posted_access(
+    transactional_db, empty_bucket, force_authentication
+):
+    """The form posts the picked level back as a string; it was once dropped for not
+    matching an int option."""
+    user = force_authentication
+    workspace = Workspace.objects.create(created_by=user, name="team")
+    WorkspaceMembership.objects.update_or_create(
+        workspace=workspace, user=user, defaults=dict(role=WorkspaceRole.OWNER)
+    )
+    artifact = Artifact.objects.create(workspace=workspace, created_by=user)
+
+    client.post(
+        _path(artifact),
+        json={
+            "state": {
+                "artifact-share": True,
+                "artifact-workspace-access": str(WorkflowAccessLevel.EDIT.value),
+                "artifact-public-access": True,
+            }
+        },
+        follow_redirects=False,
+    )
+
+    artifact.refresh_from_db()
+    assert artifact.workspace_access == WorkflowAccessLevel.EDIT
+    assert artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW
+
+
 def test_copy_dir_removes_a_partial_copy():
     """Half a copy would pass for a finished one."""
     copied = MagicMock()
