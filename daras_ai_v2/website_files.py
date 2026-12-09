@@ -328,9 +328,6 @@ def delete_dir(directory: str) -> None:
 def list_dir_files(
     directory: str, *, max_results: int | None = None
 ) -> typing.Iterator[storage.Blob]:
-    # an empty prefix would list the whole bucket: a website not edited yet has no folder
-    if not directory:
-        return
     # skips the zero-byte "folder/" placeholders the sandbox's bucket mount creates
     for blob in _bucket().list_blobs(prefix=directory, max_results=max_results):
         if not blob.name.endswith("/"):
