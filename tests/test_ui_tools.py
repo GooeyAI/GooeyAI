@@ -1,6 +1,15 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from gooey_gui.core.state import set_session_state
+
 from ai_models.models import AIModelSpec
 from daras_ai_v2 import harness
 from functions.base_llm_tool import BaseLLMTool
+from functions.gooey_builder_tools import get_current_builder_tools
+from functions.gooey_builder_workflow_tools import WORKFLOW_URL_KEY
+from functions.ui_tools import AskUserQuestionLLMTool, UpdateTodosLLMTool
 from recipes.VideoBots import VideoBotsPage
 
 
@@ -83,3 +92,86 @@ def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
 def test_llm_loop_continues_after_ordinary_tool(monkeypatch):
     n_calls, _ = run_loop(monkeypatch, ["plain_tool"])
     assert n_calls == 2
+
+
+def question(**overrides) -> dict:
+    q = {
+        "question": "Which one?",
+        "header": "Pick",
+        "options": [{"label": "A"}, {"label": "B", "description": "second"}],
+    }
+    return q | overrides
+
+
+@pytest.mark.parametrize(
+    "kwargs, ok",
+    [
+        ({"questions": [question()]}, True),
+        ({"questions": []}, False),
+        ({"questions": [question()] * 5}, False),
+        ({"questions": [question(options=[{"label": "A"}])]}, False),
+        (
+            {"questions": [question(options=[{"label": str(i)} for i in range(5)])]},
+            False,
+        ),
+        ({"questions": [question(header="x" * 13)]}, False),
+        (
+            {"questions": [question(options=[{"label": "x" * 201}, {"label": "B"}])]},
+            False,
+        ),
+        (
+            {"questions": [{k: v for k, v in question().items() if k != "header"}]},
+            False,
+        ),
+    ],
+)
+def test_ask_user_question_validation(kwargs, ok):
+    result = AskUserQuestionLLMTool().call(**kwargs)
+    if ok:
+        assert result == {
+            "status": "shown",
+            "note": "The user's answers will arrive as their next message.",
+        }
+    else:
+        assert "error" in result
+
+
+def todo(status="pending", **overrides) -> dict:
+    return {"content": "Do it", "active_form": "Doing it", "status": status} | overrides
+
+
+@pytest.mark.parametrize(
+    "kwargs, ok",
+    [
+        ({"todos": [todo("completed"), todo("in_progress"), todo()]}, True),
+        ({"todos": [todo()] * 21}, False),
+        ({"todos": [todo("done")]}, False),
+        ({"todos": [todo("in_progress")] * 2}, False),
+        ({"todos": [todo(content="x" * 201)]}, False),
+    ],
+)
+def test_update_todos_validation(kwargs, ok):
+    result = UpdateTodosLLMTool().call(**kwargs)
+    if ok:
+        assert result == {"status": "ok"}
+    else:
+        assert "error" in result
+
+
+def test_ui_tool_schemas_have_no_refs():
+    for tool in (AskUserQuestionLLMTool(), UpdateTodosLLMTool()):
+        assert "$defs" not in json.dumps(tool.spec_parameters)
+        assert "$ref" not in json.dumps(tool.spec_parameters)
+
+
+@pytest.mark.parametrize(
+    "variables, expected",
+    [
+        ({WORKFLOW_URL_KEY: ""}, {"ask_user_question", "update_todos"}),
+        ({}, set()),
+    ],
+)
+def test_builder_tools_include_ui_tools_only_for_builder(variables, expected):
+    set_session_state({"variables": variables})
+    tools = get_current_builder_tools(SimpleNamespace(uid="uid"))
+    assert {"ask_user_question", "update_todos"} & set(tools) == expected
