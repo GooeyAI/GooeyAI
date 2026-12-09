@@ -3,6 +3,47 @@ from __future__ import annotations
 from typing import ClassVar, Literal
 
 from gooey_gui.types import StrictComponentModel
+from gooey_gui.types.recipe_workspace_props import PageShellConfig
+
+
+class ArtifactWorkspaceProps(StrictComponentModel):
+    """A website page's body: its Desktop, Mobile and Files surfaces (RecipeSurface children),
+    one at a time, picked by the top bar's views through the shared workspace layout."""
+
+    _component: ClassVar[Literal["ArtifactWorkspace"]] = "ArtifactWorkspace"
+
+    config: PageShellConfig
+
+
+class ArtifactFrameProps(StrictComponentModel):
+    _component: ClassVar[Literal["ArtifactFrame"]] = "ArtifactFrame"
+
+    title: str
+    # the page's HTML, embedded so it never expires; src is the signed link for larger pages
+    srcdoc: str | None = None
+    src: str | None = None
+    sandbox: str
+    device: Literal["desktop", "mobile"] = "desktop"
+
+
+class ArtifactFileEntry(StrictComponentModel):
+    path: str
+    name: str
+    depth: int = 0
+    is_folder: bool = False
+    size_label: str = ""
+    type_label: str = ""
+    # text files small enough to show in the viewer
+    content: str | None = None
+    download_url: str | None = None
+
+
+class ArtifactFilesProps(StrictComponentModel):
+    _component: ClassVar[Literal["ArtifactFiles"]] = "ArtifactFiles"
+
+    summary: str
+    entries: list[ArtifactFileEntry]
+    selected: str | None = None
 
 
 class ArtifactLink(StrictComponentModel):
@@ -31,9 +72,6 @@ class ArtifactFilterOption(StrictComponentModel):
 
 
 class ArtifactGridProps(StrictComponentModel):
-    """Everything people in a workspace have made: websites today, images, video and
-    audio later."""
-
     _component: ClassVar[Literal["ArtifactGrid"]] = "ArtifactGrid"
 
     title: str

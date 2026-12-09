@@ -335,11 +335,6 @@ class PublishedRun(models.Model):
             workspace_access = self.workspace_access
         if tags is None:
             tags = []
-        if self.workflow == Workflow.WEBSITE:
-            from daras_ai_v2.website_files import freeze_website_version
-
-            # a website's files can change after publishing, so the version gets a copy
-            freeze_website_version(self, saved_run)
         with transaction.atomic():
             version = PublishedRunVersion(
                 published_run=self,

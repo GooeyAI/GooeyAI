@@ -35,7 +35,6 @@ from recipes.SocialLookupEmail import SocialLookupEmailPage
 from recipes.Text2Audio import Text2AudioPage
 from recipes.TextToSpeech import TextToSpeechPage
 from recipes.VideoGenPage import VideoGenPage
-from recipes.Website import WebsitePage
 from recipes.VideoBots import VideoBotsPage
 from recipes.asr_page import AsrPage
 from recipes.embeddings_page import EmbeddingsPage
@@ -89,11 +88,6 @@ all_hidden_pages = [
     VideoBotsStatsPage,
 ]
 
-# what people make, rather than run: pages and versions like any workflow, but no API
-all_artifact_pages = [
-    WebsitePage,
-]
-
 # exposed as API
 all_api_pages = all_home_pages.copy() + [
     ChyronPlantPage,
@@ -122,10 +116,10 @@ def normalize_slug(page_slug):
 
 page_slug_map: dict[str, typing.Type[BasePage]] = {
     normalize_slug(slug): page
-    for page in (all_api_pages + all_hidden_pages + all_artifact_pages)
+    for page in (all_api_pages + all_hidden_pages)
     for slug in page.slug_versions
-} | {str(page.workflow.value): page for page in all_api_pages + all_artifact_pages}
+} | {str(page.workflow.value): page for page in all_api_pages}
 
 workflow_map: dict[Workflow, typing.Type[BasePage]] = {
-    page.workflow: page for page in all_api_pages + all_artifact_pages
+    page.workflow: page for page in all_api_pages
 }
