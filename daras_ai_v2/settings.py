@@ -254,6 +254,8 @@ if not DEBUG and SENTRY_DSN:
 
 ENABLE_FIREBASE_AUTH = config("ENABLE_FIREBASE_AUTH", default=False, cast=bool)
 GS_BUCKET_NAME = config("GS_BUCKET_NAME", default="")
+# Workspace files and artifacts must stay separate from public media.
+GS_WORKSPACE_BUCKET_NAME = config("GS_WORKSPACE_BUCKET_NAME", default="gooey.ai")
 
 service_account_key_path = BASE_DIR / "serviceAccountKey.json"
 # save json file from env var if available

@@ -3,12 +3,14 @@ import datetime
 import os
 import typing
 
+from daras_ai_v2 import settings
+
 if typing.TYPE_CHECKING:
     from firebase_admin import storage
 
 
 GCS_BASE_URL = "https://storage.googleapis.com"
-GCS_BUCKET_NAME = "gooey.ai"
+GCS_BUCKET_NAME = settings.GS_WORKSPACE_BUCKET_NAME
 GCS_BUCKET_URL = os.path.join(GCS_BASE_URL, GCS_BUCKET_NAME)
 
 
