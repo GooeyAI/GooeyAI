@@ -1,8 +1,4 @@
-import uuid
-
-from bots.models import PublishedRun, SavedRun, Workflow
 from daras_ai_v2 import website_files
-from recipes.Website import get_unique_website_title
 
 
 def test_a_website_without_a_folder_lists_no_files(monkeypatch):
@@ -15,60 +11,3 @@ def test_a_website_without_a_folder_lists_no_files(monkeypatch):
     assert website_files.list_site_files("") == []
     assert website_files.get_dir_fingerprint("") == set()
     assert website_files.get_website_changes("", "") == ""
-
-
-def test_a_new_website_is_named_after_its_page_title(monkeypatch):
-    pages = {
-        "site/": "<html><head><TITLE>\n  New Year &amp; Countdown\n</TITLE></head></html>",
-        "untitled/": "<html><body>hi</body></html>",
-    }
-    monkeypatch.setattr(
-        website_files, "read_site_text", lambda site_dir, path: pages[site_dir]
-    )
-
-    assert website_files.get_site_title("site/") == "New Year & Countdown"
-    assert website_files.get_site_title("untitled/") == ""
-    assert website_files.get_site_title("") == ""
-
-
-def test_the_framed_page_passes_esc_up_and_keeps_its_own_base():
-    page = "<!doctype html><html><head><title>Hi</title></head></html>"
-    framed = website_files.get_embeddable_html(page)
-    assert framed.startswith(
-        '<!doctype html><html><head><base href="about:srcdoc">'
-        + website_files.ESCAPE_RELAY_SCRIPT
-        + "<title>"
-    )
-
-    own_base = '<html><head><base href="https://example.com/"></head></html>'
-    framed = website_files.get_embeddable_html(own_base)
-    assert "about:srcdoc" not in framed
-    assert website_files.ESCAPE_RELAY_SCRIPT in framed
-
-
-def test_a_website_name_already_taken_gets_a_number(
-    transactional_db, force_authentication
-):
-    workspace = force_authentication.get_or_create_personal_workspace()[0]
-    for title in ["Clock", "Clock 2", "Clock tower"]:
-        _make_website(force_authentication, workspace, title=title)
-
-    assert get_unique_website_title("Clock", workspace) == "Clock 3"
-    assert get_unique_website_title("Clock tower", workspace) == "Clock tower 2"
-    assert get_unique_website_title("Countdown", workspace) == "Countdown"
-
-
-def _make_website(user, workspace, *, title: str) -> PublishedRun:
-    return PublishedRun.objects.create_with_version(
-        workflow=Workflow.WEBSITE,
-        published_run_id=uuid.uuid4().hex[:12],
-        saved_run=SavedRun.objects.create(
-            workflow=Workflow.WEBSITE,
-            run_id=uuid.uuid4().hex,
-            uid=user.uid,
-            workspace=workspace,
-        ),
-        user=user,
-        workspace=workspace,
-        title=title,
-    )

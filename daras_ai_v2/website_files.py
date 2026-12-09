@@ -18,7 +18,6 @@ publishing a version (`PublishedRun.add_version`) freezes one.
 from __future__ import annotations
 
 import difflib
-import html
 import re
 import typing
 from datetime import timedelta
@@ -44,14 +43,6 @@ FRAME_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-s
 FRAME_ALLOW = (
     "camera *; microphone *; display-capture *; fullscreen *; "
     "clipboard-write *; geolocation *; autoplay *"
-)
-
-
-# Esc in the frame, for the Gooey page around it; not when the page used Esc itself
-ESCAPE_RELAY_SCRIPT = (
-    "<script>addEventListener('keydown',function(e){"
-    "if(e.key==='Escape'&&!e.defaultPrevented)parent.postMessage('gooey-website:escape','*')"
-    "})</script>"
 )
 
 
@@ -133,20 +124,17 @@ def get_embeddable_html(html: str) -> str:
     Adds `<base href="about:srcdoc">` so `#...` links and `history.replaceState` work in the
     frame; without it they resolve against the Gooey address and throw. Relative links to
     other files don't load. A page's own `<base>` is kept.
-
-    Also adds a script passing Esc up to the Gooey page: key presses inside the frame never
-    reach it, and Esc is how full screen exits.
     """
-    head = ESCAPE_RELAY_SCRIPT
-    if not re.search(r"<base\b", html, re.IGNORECASE):
-        head = '<base href="about:srcdoc">' + head
+    if re.search(r"<base\b", html, re.IGNORECASE):
+        return html
+    base = '<base href="about:srcdoc">'
     # after <head>, or after the doctype so the page stays out of quirks mode
     match = re.search(r"<head\b[^>]*>", html, re.IGNORECASE) or re.match(
         r"\s*<!doctype[^>]*>", html, re.IGNORECASE
     )
     if not match:
-        return head + html
-    return html[: match.end()] + head + html[match.end() :]
+        return base + html
+    return html[: match.end()] + base + html[match.end() :]
 
 
 def list_site_files(site_dir: str) -> list[WebsiteFile]:
@@ -222,18 +210,6 @@ def get_website_changes(published_dir: str, site_dir: str) -> str:
 def read_site_text(site_dir: str, path: str) -> str:
     blob = _bucket().get_blob(site_dir + path)
     return blob.download_as_text() if blob else ""
-
-
-def get_site_title(site_dir: str) -> str:
-    """The page's <title>, to name a new website after."""
-    if not site_dir:
-        return ""
-    match = re.search(
-        r"<title[^>]*>(.*?)</title>",
-        read_site_text(site_dir, INDEX_FILE),
-        re.IGNORECASE | re.DOTALL,
-    )
-    return " ".join(html.unescape(match.group(1)).split()) if match else ""
 
 
 def can_edit_website(run: SavedRun, pr: PublishedRun) -> bool:

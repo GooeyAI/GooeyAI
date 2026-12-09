@@ -37,6 +37,8 @@ GOOEY_BUILDER_EVENT_KEY = "builder-sidebar"
 # Whether the panel is open is the user's to say, so this names nothing about the page. Keyed
 # on the workspace it closed itself whenever that changed - which saving a workflow does.
 GOOEY_BUILDER_STORAGE_KEY = "gooey:builder-open"
+# the website on screen's files, as the Bash tool sees them
+WEBSITE_FILES_KEY = "website_files"
 
 
 def render_gooey_builder(
@@ -396,14 +398,13 @@ def get_website_editor_workspace(
 
 def insert_website_files_variable(request_body: dict, workflow_sr: SavedRun):
     """Tell Ask Gooey where the website's files are, as its Bash tool sees them."""
-    from functions.gooey_builder_workflow_tools import (
-        WEBSITE_FILES_KEY,
-        get_website_files,
-    )
+    from daras_ai_v2.website_files import get_sandbox_path
 
     if workflow_sr.workflow != Workflow.WEBSITE:
         return
-    site_path = get_website_files(workflow_sr)
+    site_path = get_sandbox_path(
+        workflow_sr.state.get("site_dir") or "", workflow_sr.workspace_id
+    )
     if not site_path:
         return
     request_body["variables"][WEBSITE_FILES_KEY] = site_path

@@ -99,10 +99,6 @@ const MENU_DELETE_KEY = "--menu-delete";
 const PUBLISH_ITEM_KEY = "--topbar-item-publish";
 const SHARE_ITEM_KEY = "--topbar-item-share";
 
-// Where a page with `page_controls` portals its own tabs and buttons into the bar
-export const TOPBAR_PAGE_TABS_ID = "gooey-topbar-page-tabs";
-export const TOPBAR_PAGE_ACTIONS_ID = "gooey-topbar-page-actions";
-
 // Where a "Run of <name>" row lands: the published run's own About. There is no per-surface
 // url to link to, so the layout rides along as navigation state, which the next page reads
 // while it hydrates.
@@ -235,7 +231,6 @@ export function RecipeTopBar({
   builder_photo_url,
   usage_href,
   active_document_tab,
-  page_controls,
   state,
 }: CustomComponentProps & RecipeTopBarProps) {
   const { copied: shareCopied, copyUrl } = useCopyToClipboard();
@@ -387,7 +382,6 @@ export function RecipeTopBar({
       run_intent?.kind,
       usage_href,
       cost_label,
-      page_controls,
     ].join("|")
   );
   // Absent on a tab that carries no run control, where nothing is running as far as the
@@ -752,7 +746,7 @@ export function RecipeTopBar({
       {/* A single-view recipe does not need a selector unless a route tab joins it. Above lg
           the strip is the bar's own navigation on every surface; below lg it is About's, and
           the pill stands in for it everywhere else. */}
-      {(config.views.length > 1 || !!documentTabs.length || page_controls) && (
+      {(config.views.length > 1 || !!documentTabs.length) && (
         <div
           className={clsx(
             "gooey-topbar-tabs",
@@ -760,14 +754,7 @@ export function RecipeTopBar({
             !hydrated && "gooey-until-hydrated"
           )}
         >
-          {/* the page's own tabs take the place of its views */}
-          {page_controls && (
-            <div
-              id={TOPBAR_PAGE_TABS_ID}
-              className="d-flex align-items-center"
-            />
-          )}
-          {(page_controls ? [] : views).map((view) => (
+          {views.map((view) => (
             <GooeyTooltip
               key={view.key}
               content={view.label}
@@ -949,13 +936,6 @@ export function RecipeTopBar({
             </GooeyTooltip>
           );
         })}
-
-        {page_controls && (
-          <div
-            id={TOPBAR_PAGE_ACTIONS_ID}
-            className="d-none d-lg-flex align-items-center gap-2"
-          />
-        )}
 
         {/* One control holding Update and Share. Hidden below lg, where both live in the
             ... menu instead. */}

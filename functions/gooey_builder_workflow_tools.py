@@ -20,13 +20,6 @@ from widgets.workflow_search import SearchFilters, get_filtered_published_runs
 from workspaces.models import Workspace
 
 WORKFLOW_URL_KEY = "builder_workflow_url"
-# a website run's folder, as the bash tool sees it
-WEBSITE_FILES_KEY = "website_files"
-# a new website's folder doesn't exist until something is written to it
-NEW_WEBSITE_NOTE = (
-    f"`{WEBSITE_FILES_KEY}` is this website's folder. It may not exist yet: create it "
-    "with `mkdir -p`, then write its index.html there. Don't write anywhere else."
-)
 
 MAX_SEARCH_RESULTS = 10
 
@@ -229,8 +222,6 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
                 f"Once updated you can run the updated workflow by calling the `{RunWorkflowLLMTool.name}` tool."
             )
 
-        if not (page_cls and page_cls.workflow == Workflow.WEBSITE):
-            description += "\n\n" + get_new_website_hint()
         properties.update(
             {
                 "run_url": run_url_prop("update", sr),
@@ -276,30 +267,7 @@ class UpdateWorkflowStateLLMTool(GooeyBuilderLLMTool):
         if should_create_new_runs:
             self.handle_redirect(background)
 
-        result = dict(success=True, run_url=self.url)
-        if page_cls.workflow == Workflow.WEBSITE:
-            result[WEBSITE_FILES_KEY] = get_website_files(sr)
-            result["note"] = NEW_WEBSITE_NOTE
-        return result
-
-
-def get_new_website_hint() -> str:
-    """How Ask Gooey starts a website from somewhere else, e.g. /new."""
-    from recipes.Website import WebsitePage
-
-    return (
-        "To make a new website, call this tool with only "
-        f"run_url={WebsitePage.app_url()}: it opens a new website and returns its "
-        f"folder as `{WEBSITE_FILES_KEY}`, which doesn't exist yet. Create it with "
-        "`mkdir -p` and write its index.html there with the bash tool, nowhere else."
-    )
-
-
-def get_website_files(sr: SavedRun) -> str | None:
-    """A website run's folder, as the bash tool sees it."""
-    from daras_ai_v2.website_files import get_sandbox_path
-
-    return get_sandbox_path(sr.state.get("site_dir") or "", sr.workspace_id)
+        return dict(success=True, run_url=self.url)
 
 
 class RunWorkflowLLMTool(GooeyBuilderLLMTool):
