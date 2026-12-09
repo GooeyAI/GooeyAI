@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from daras_ai_v2.language_model import ConversationEntry
 from functions.base_llm_tool import BaseLLMTool
 
 Text200 = Annotated[str, Field(max_length=200)]
+Args = TypeVar("Args", bound=BaseModel)
 
 
 class AskUserQuestionLLMTool(BaseLLMTool):
@@ -64,6 +66,45 @@ class UpdateTodosLLMTool(BaseLLMTool):
         except ValidationError as e:
             return {"error": str(e)}
         return {"status": "ok"}
+
+
+def summarize_ui_tool_calls(entries: list[ConversationEntry]) -> str:
+    """The latest plan and question shown to the user, as text the model reads
+    back in history. Calls whose arguments don't parse were never shown."""
+    todos = _latest_args(entries, UpdateTodosLLMTool.name, UpdateTodosArgs)
+    questions = _latest_args(entries, AskUserQuestionLLMTool.name, AskUserQuestionArgs)
+    sections = []
+    if todos:
+        sections.append(
+            "\n".join(
+                ["Plan:"]
+                + [f"- [{todo.status}] {todo.content}" for todo in todos.todos]
+            )
+        )
+    if questions:
+        sections.append(
+            "Asked the user:\n"
+            + "\n\n".join(
+                f"Q: {q.question}\nOptions: "
+                + " / ".join(option.label for option in q.options)
+                for q in questions.questions
+            )
+        )
+    return "\n\n".join(sections)
+
+
+def _latest_args(
+    entries: list[ConversationEntry], name: str, args_model: type[Args]
+) -> Args | None:
+    for entry in reversed(entries):
+        for call in reversed(entry.get("tool_calls") or []):
+            if call["function"]["name"] != name:
+                continue
+            try:
+                return args_model.model_validate_json(call["function"]["arguments"])
+            except ValidationError:
+                continue
+    return None
 
 
 class QuestionOption(BaseModel):

@@ -9,11 +9,13 @@ from daras_ai_v2.csv_lines import csv_decode_row
 from daras_ai_v2.language_model import (
     CHATML_ROLE_ASSISTANT,
     CHATML_ROLE_USER,
+    ConversationEntry,
     format_chat_entry,
     get_entry_images,
     get_entry_text,
 )
 from daras_ai_v2.language_model_openai_audio import is_realtime_audio_url
+from functions.ui_tools import summarize_ui_tool_calls
 
 
 def load_chat_widget_lib():
@@ -63,7 +65,8 @@ def build_chat_widget_input_request_body(
         prev_input or prev_input_images or prev_input_audio or prev_input_documents
     )
     prev_output = (state.get("raw_output_text") or [""])[0]
-    if prev_chat_input and prev_output:
+    ui_entries = get_ui_tool_entries(state.get("final_prompt"))
+    if prev_chat_input and (prev_output or ui_entries):
         user_entry = format_chat_entry(
             role=CHATML_ROLE_USER,
             content_text=prev_input,
@@ -81,12 +84,16 @@ def build_chat_widget_input_request_body(
         # run answered with - so the run is recorded here, once, and the user
         # half is rendered from it rather than storing its own copy. The URL is
         # used internally; serializable run metadata lives in extra_content.
+        # The model also reads what its widgets showed; the chat shows prev_output.
+        content = "\n\n".join(
+            filter(None, [prev_output, summarize_ui_tool_calls(ui_entries)])
+        )
         assistant_entry = format_chat_entry(
             role=CHATML_ROLE_ASSISTANT,
-            content_text=prev_output,
+            content_text=content,
         ) | {"run_url": sr.get_app_url()}
         assistant_entry["extra_content"] = assistant_extra_content(
-            sr, state, prev_output
+            sr, state, prev_output, content, ui_entries
         )
 
         # append previous input to the history
@@ -158,11 +165,17 @@ def assistant_extra_content(
     sr: SavedRun,
     state: dict,
     raw_output_text: str,
+    content: str,
+    ui_entries: list[ConversationEntry],
 ) -> dict[str, Any]:
     ret = {}
     output_text = (state.get("output_text") or [""])[0]
     if output_text and output_text != raw_output_text:
         ret["display_content"] = output_text
+    elif content != raw_output_text:
+        ret["display_content"] = raw_output_text
+    if ui_entries:
+        ret["ui_tool_calls"] = ui_entries
     output_video = state.get("output_video")
     if output_video:
         ret["video"] = output_video
@@ -175,6 +188,28 @@ def assistant_extra_content(
         # named as the streaming api's final_response event names it, since
         # both report how long the same run took to answer
         ret["run_time_sec"] = sr.run_time.total_seconds()
+    return ret
+
+
+def get_ui_tool_entries(
+    final_prompt: list[ConversationEntry] | str | None,
+) -> list[ConversationEntry]:
+    """The run's widget tool calls (those with a `ui`) and their results, in
+    order, with everything else in the assistant entries dropped."""
+    if not isinstance(final_prompt, list):
+        return []
+    ret = []
+    ui_call_ids = set()
+    for entry in final_prompt:
+        if entry.get("role") == "tool":
+            if entry.get("tool_call_id") in ui_call_ids:
+                ret.append(entry)
+            continue
+        ui_calls = [call for call in entry.get("tool_calls") or [] if call.get("ui")]
+        if not ui_calls:
+            continue
+        ui_call_ids.update(call["id"] for call in ui_calls)
+        ret.append({"role": "assistant", "content": "", "tool_calls": ui_calls})
     return ret
 
 

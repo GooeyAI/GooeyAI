@@ -1,4 +1,5 @@
 import datetime
+import json
 
 
 from app_users.models import AppUser
@@ -11,6 +12,7 @@ from bots.models import (
     get_default_published_run_workspace,
 )
 from bots.models.message_thread import MessageThread
+from daras_ai_v2.language_model import get_entry_text
 from daras_ai_v2.language_model_body import LLMMessageExtraContent, to_llm_body
 from daras_ai_v2.web_widget_embed import (
     build_chat_widget_input_request_body,
@@ -575,6 +577,178 @@ def test_created_at_is_stripped_before_reaching_the_llm():
     assert "created_at" not in body[0]
 
 
+def test_chat_widget_saves_question_only_turn(db_fixtures):
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    question_call = _tool_call(
+        "call_q", "ask_user_question", _QUESTION_ARGS, "AskUserQuestion"
+    )
+    question_result = _tool_result("call_q")
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "make me a bot",
+            "raw_input_text": "make me a bot",
+            "raw_output_text": [""],
+            "final_prompt": [
+                {"role": "user", "content": "make me a bot"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("call_s", "search", {"q": "x"}),
+                        question_call,
+                    ],
+                },
+                _tool_result("call_s"),
+                question_result,
+            ],
+        },
+        {"input_prompt": "WhatsApp"},
+    )
+
+    assistant_msg = request_body["messages"][-1]
+    assert get_entry_text(assistant_msg) == _QUESTION_SUMMARY
+    assert assistant_msg["extra_content"]["display_content"] == ""
+    assert assistant_msg["extra_content"]["ui_tool_calls"] == [
+        {"role": "assistant", "content": "", "tool_calls": [question_call]},
+        question_result,
+    ]
+
+
+def test_chat_widget_appends_ui_summary_after_text(db_fixtures):
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "make me a bot",
+            "raw_input_text": "make me a bot",
+            "raw_output_text": ["Sure."],
+            "final_prompt": [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("call_t", "update_todos", _TODOS_ARGS, "TodoList")
+                    ],
+                },
+                _tool_result("call_t"),
+                {
+                    "role": "assistant",
+                    "content": "Sure.",
+                    "tool_calls": [
+                        _tool_call(
+                            "call_q",
+                            "ask_user_question",
+                            _QUESTION_ARGS,
+                            "AskUserQuestion",
+                        )
+                    ],
+                },
+                _tool_result("call_q"),
+            ],
+        },
+        {"input_prompt": "WhatsApp"},
+    )
+
+    assistant_msg = request_body["messages"][-1]
+    assert assistant_msg["content"] == (
+        "Sure.\n\n"
+        "Plan:\n"
+        "- [completed] Search for today's Bangalore weather\n"
+        "- [in_progress] Write the poster prompt\n\n" + _QUESTION_SUMMARY
+    )
+    assert assistant_msg["extra_content"]["display_content"] == "Sure."
+
+
+def test_chat_widget_keeps_translated_display_content(db_fixtures):
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "make me a bot",
+            "raw_input_text": "make me a bot",
+            "raw_output_text": ["Sure."],
+            "output_text": ["Bien sûr."],
+            "final_prompt": [
+                {
+                    "role": "assistant",
+                    "content": "Sure.",
+                    "tool_calls": [
+                        _tool_call(
+                            "call_q",
+                            "ask_user_question",
+                            _QUESTION_ARGS,
+                            "AskUserQuestion",
+                        )
+                    ],
+                },
+                _tool_result("call_q"),
+            ],
+        },
+        {"input_prompt": "WhatsApp"},
+    )
+
+    assistant_msg = request_body["messages"][-1]
+    assert assistant_msg["content"] == "Sure.\n\n" + _QUESTION_SUMMARY
+    assert assistant_msg["extra_content"]["display_content"] == "Bien sûr."
+
+
+def test_chat_widget_history_unchanged_without_ui_calls(db_fixtures):
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "weather?",
+            "raw_input_text": "weather?",
+            "raw_output_text": ["Sunny."],
+            "final_prompt": [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [_tool_call("call_s", "search", {"q": "weather"})],
+                },
+                _tool_result("call_s"),
+                {"role": "assistant", "content": "Sunny."},
+            ],
+        },
+        {"input_prompt": "thanks"},
+    )
+
+    assistant_msg = request_body["messages"][-1]
+    assert assistant_msg["content"] == "Sunny."
+    assert "ui_tool_calls" not in assistant_msg["extra_content"]
+    assert "display_content" not in assistant_msg["extra_content"]
+
+
+def test_ui_tool_calls_are_stripped_before_reaching_the_llm():
+    body = to_llm_body(
+        [
+            {
+                "role": "assistant",
+                "content": _QUESTION_SUMMARY,
+                "extra_content": {
+                    "ui_tool_calls": [
+                        {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                _tool_call(
+                                    "call_q",
+                                    "ask_user_question",
+                                    _QUESTION_ARGS,
+                                    "AskUserQuestion",
+                                )
+                            ],
+                        }
+                    ]
+                },
+            }
+        ]
+    )
+
+    assert body == [{"role": "assistant", "content": _QUESTION_SUMMARY}]
+
+
 def test_extra_content_schema_includes_run_metadata():
     extra_content = LLMMessageExtraContent.model_validate(
         {
@@ -853,3 +1027,48 @@ def _video_bots_request_body(*, input_prompt: str) -> dict:
     request_body = VideoBotsPage.get_example_request(state)[1].copy()
     request_body["input_prompt"] = input_prompt
     return request_body
+
+
+_QUESTION_ARGS = {
+    "questions": [
+        {
+            "question": "Which channel should the bot run on?",
+            "header": "Channel",
+            "options": [{"label": "WhatsApp"}, {"label": "Web widget"}],
+        }
+    ]
+}
+_QUESTION_SUMMARY = (
+    "Asked the user:\n"
+    "Q: Which channel should the bot run on?\n"
+    "Options: WhatsApp / Web widget"
+)
+_TODOS_ARGS = {
+    "todos": [
+        {
+            "content": "Search for today's Bangalore weather",
+            "active_form": "Searching for today's Bangalore weather",
+            "status": "completed",
+        },
+        {
+            "content": "Write the poster prompt",
+            "active_form": "Writing the poster prompt",
+            "status": "in_progress",
+        },
+    ]
+}
+
+
+def _tool_call(call_id: str, name: str, args: dict, ui: str | None = None) -> dict:
+    call = {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(args)},
+    }
+    if ui:
+        call["ui"] = ui
+    return call
+
+
+def _tool_result(call_id: str) -> dict:
+    return {"role": "tool", "content": '{"status": "ok"}', "tool_call_id": call_id}

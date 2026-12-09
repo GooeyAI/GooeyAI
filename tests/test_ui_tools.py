@@ -9,7 +9,11 @@ from daras_ai_v2 import harness
 from functions.base_llm_tool import BaseLLMTool
 from functions.gooey_builder_tools import get_current_builder_tools
 from functions.gooey_builder_workflow_tools import WORKFLOW_URL_KEY
-from functions.ui_tools import AskUserQuestionLLMTool, UpdateTodosLLMTool
+from functions.ui_tools import (
+    AskUserQuestionLLMTool,
+    UpdateTodosLLMTool,
+    summarize_ui_tool_calls,
+)
 from recipes.VideoBots import VideoBotsPage
 
 
@@ -156,6 +160,28 @@ def test_update_todos_validation(kwargs, ok):
         assert result == {"status": "ok"}
     else:
         assert "error" in result
+
+
+def test_summary_uses_latest_call_that_parsed():
+    def call(name: str, args: dict) -> dict:
+        return {"function": {"name": name, "arguments": json.dumps(args)}}
+
+    entries = [
+        {"role": "assistant", "tool_calls": [call("update_todos", {"todos": []})]},
+        {
+            "role": "assistant",
+            "tool_calls": [
+                call("update_todos", {"todos": [todo("in_progress")]}),
+                call("ask_user_question", {"questions": [question(), question()]}),
+            ],
+        },
+        {"role": "assistant", "tool_calls": [call("update_todos", {"todos": "x"})]},
+    ]
+
+    assert summarize_ui_tool_calls(entries) == (
+        "Plan:\n- [in_progress] Do it\n\n"
+        "Asked the user:\nQ: Which one?\nOptions: A / B\n\nQ: Which one?\nOptions: A / B"
+    )
 
 
 def test_ui_tool_schemas_have_no_refs():
