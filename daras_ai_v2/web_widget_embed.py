@@ -66,7 +66,11 @@ def build_chat_widget_input_request_body(
     )
     prev_output = (state.get("raw_output_text") or [""])[0]
     ui_entries = get_ui_tool_entries(state.get("final_prompt"))
-    if prev_chat_input and (prev_output or ui_entries):
+    # The model also reads what its widgets showed; the chat shows prev_output.
+    content = "\n\n".join(
+        filter(None, [prev_output, summarize_ui_tool_calls(ui_entries)])
+    )
+    if prev_chat_input and content:
         user_entry = format_chat_entry(
             role=CHATML_ROLE_USER,
             content_text=prev_input,
@@ -84,10 +88,6 @@ def build_chat_widget_input_request_body(
         # run answered with - so the run is recorded here, once, and the user
         # half is rendered from it rather than storing its own copy. The URL is
         # used internally; serializable run metadata lives in extra_content.
-        # The model also reads what its widgets showed; the chat shows prev_output.
-        content = "\n\n".join(
-            filter(None, [prev_output, summarize_ui_tool_calls(ui_entries)])
-        )
         assistant_entry = format_chat_entry(
             role=CHATML_ROLE_ASSISTANT,
             content_text=content,
@@ -198,8 +198,8 @@ def get_ui_tool_entries(
     order, with everything else in the assistant entries dropped."""
     if not isinstance(final_prompt, list):
         return []
-    ret = []
-    ui_call_ids = set()
+    ret: list[ConversationEntry] = []
+    ui_call_ids: set[str] = set()
     for entry in final_prompt:
         if entry.get("role") == "tool":
             if entry.get("tool_call_id") in ui_call_ids:

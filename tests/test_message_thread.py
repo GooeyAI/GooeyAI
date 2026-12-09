@@ -615,6 +615,38 @@ def test_chat_widget_saves_question_only_turn(db_fixtures):
     ]
 
 
+def test_chat_widget_skips_turn_when_ui_call_failed_to_parse(db_fixtures):
+    sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
+    bad_args = {"questions": [{"question": "Which?", "header": "Pick", "options": []}]}
+    request_body, _ = build_chat_widget_input_request_body(
+        sr,
+        {
+            "input_prompt": "make me a bot",
+            "raw_input_text": "make me a bot",
+            "raw_output_text": [""],
+            "final_prompt": [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "call_q", "ask_user_question", bad_args, "AskUserQuestion"
+                        )
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "content": '{"error": "invalid"}',
+                    "tool_call_id": "call_q",
+                },
+            ],
+        },
+        {"input_prompt": "hello?"},
+    )
+
+    assert "messages" not in request_body
+
+
 def test_chat_widget_appends_ui_summary_after_text(db_fixtures):
     sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
     request_body, _ = build_chat_widget_input_request_body(
