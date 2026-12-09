@@ -830,6 +830,66 @@ def test_get_chat_widget_messages_skips_output_cleared_by_builder():
     assert [msg["role"] for msg in messages] == ["user"]
 
 
+def test_get_chat_widget_messages_restores_ui_tool_calls():
+    ui_entries = [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "ask_user_question", "arguments": "{}"},
+                    "ui": "AskUserQuestion",
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "asked"},
+    ]
+    messages = get_chat_widget_messages(
+        {
+            "messages": [
+                {"role": "user", "content": "hello"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "extra_content": {
+                        "display_content": "",
+                        "ui_tool_calls": ui_entries,
+                    },
+                },
+            ]
+        }
+    )
+
+    assert messages[1]["final_prompt"] == ui_entries
+    assert messages[1]["output_text"] == [""]
+
+
+def test_get_chat_widget_messages_keeps_settled_question_only_turn():
+    """A turn that only asked a question has no output text, but its card is the answer."""
+    final_prompt = [
+        {"role": "user", "content": "hello"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "ask_user_question", "arguments": "{}"},
+                    "ui": "AskUserQuestion",
+                }
+            ],
+        },
+    ]
+    messages = get_chat_widget_messages(
+        {"input_prompt": "hello", "__run_time": 1.5, "final_prompt": final_prompt},
+    )
+
+    assert [msg["role"] for msg in messages] == ["user", "assistant"]
+
+
 def test_get_chat_widget_messages_keeps_running_run_without_output():
     """A run with no output yet still needs its message - that is what draws the progress state."""
     messages = get_chat_widget_messages(

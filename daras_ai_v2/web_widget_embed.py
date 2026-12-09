@@ -293,7 +293,8 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
         # while input_prompt is a request field and survives. That pairing left the widget
         # rendering an empty assistant bubble under an input it had already answered.
         run_settled = run_status in (RecipeRunState.completed, RecipeRunState.standby)
-        if text or output_video or output_audio or not run_settled:
+        has_ui_tool_calls = bool(get_ui_tool_entries(state.get("final_prompt") or []))
+        if text or output_video or output_audio or has_ui_tool_calls or not run_settled:
             messages.append(
                 dict(
                     role=CHATML_ROLE_ASSISTANT,
@@ -402,6 +403,8 @@ def assistant_entry_to_widget_message(assistant_entry: dict) -> dict:
         msg["created_at"] = finished_at(created_at, run_time_sec)
     if run_time_sec:
         msg["run_time_sec"] = run_time_sec
+    if ui_tool_calls := extra_content.get("ui_tool_calls"):
+        msg["final_prompt"] = ui_tool_calls
     return msg
 
 
