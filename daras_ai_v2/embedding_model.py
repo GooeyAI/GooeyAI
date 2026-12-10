@@ -23,7 +23,7 @@ from daras_ai_v2.redis_cache import (
 
 
 class EmbeddingModel(typing.NamedTuple):
-    model_id: typing.Iterable[str] | str
+    model_id: str
     label: str
 
     supports_multimodal: bool = False
@@ -33,15 +33,15 @@ class EmbeddingModel(typing.NamedTuple):
 
 class EmbeddingModels(Enum):
     openai_3_large = EmbeddingModel(
-        model_id=("openai-text-embedding-3-large-prod-ca-1", "text-embedding-3-large"),
+        model_id="text-embedding-3-large",
         label="Text Embedding 3 Large (OpenAI)",
     )
     openai_3_small = EmbeddingModel(
-        model_id=("openai-text-embedding-3-small-prod-ca-1", "text-embedding-3-small"),
+        model_id="text-embedding-3-small",
         label="Text Embedding 3 Small (OpenAI)",
     )
     openai_ada_2 = EmbeddingModel(
-        model_id=("openai-text-embedding-ada-002-prod-ca-1", "text-embedding-ada-002"),
+        model_id="text-embedding-ada-002",
         label="Text Embedding Ada 2 (OpenAI)",
     )
 

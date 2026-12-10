@@ -60,8 +60,6 @@ EMBEDDING_MODEL_MAX_TOKENS = 8191
 # nice for showing streaming progress
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
-AZURE_OPENAI_MODEL_PREFIX = "openai-"
-
 
 class _ReasoningEffort(typing.NamedTuple):
     name: str
@@ -1297,20 +1295,6 @@ def get_openai_client(
             api_key=settings.REQUESTY_API_KEY,
             max_retries=0,
             base_url=settings.REQUESTY_BASE_URL,
-        )
-    elif model.startswith(AZURE_OPENAI_MODEL_PREFIX) and "-ca-" in model:
-        client = openai.AzureOpenAI(
-            api_key=settings.AZURE_OPENAI_KEY_CA,
-            azure_endpoint=settings.AZURE_OPENAI_ENDPOINT_CA,
-            api_version="2024-12-01-preview",
-            max_retries=0,
-        )
-    elif model.startswith(AZURE_OPENAI_MODEL_PREFIX) and "-eastus2-" in model:
-        client = openai.AzureOpenAI(
-            api_key=settings.AZURE_OPENAI_KEY_EASTUS2,
-            azure_endpoint=settings.AZURE_OPENAI_ENDPOINT_EASTUS2,
-            api_version="2024-12-01-preview",
-            max_retries=0,
         )
     elif model.startswith("sarvam-"):
         client = openai.OpenAI(
