@@ -1,9 +1,11 @@
 .bulk-progress-card {
   --bulk-progress-detail-label-width: 7.5rem;
   --bulk-progress-accent: #070b1a;
-  background: #fff;
-  border: 1px solid #e4e4e7;
-  border-radius: 8px;
+  --bulk-progress-ring-track: #e6e6e6;
+  --bulk-progress-surface: #fff;
+  background: var(--bulk-progress-surface);
+  border: 1px solid #e6e6e6;
+  border-radius: 12px;
   color: #070b1a;
   margin: 0 0 1rem;
   overflow: hidden;
@@ -20,21 +22,33 @@
   justify-content: space-between;
 }
 
-.bulk-progress-card-stopped {
-  --bulk-progress-accent: #9d7b1f;
-  background: #fff7d8;
-  border-color: #f0dc92;
+/* State tones follow the Bulk Runner status panel design:
+   running = neutral, stopped / done-with-failures = yellow, done = green. */
+.bulk-progress-card-stopped,
+.bulk-progress-card-complete-warning {
+  --bulk-progress-accent: #8c6a0a;
+  --bulk-progress-ring-track: rgba(140, 106, 10, 0.18);
+  --bulk-progress-surface: #fef6d9;
+  border-color: #f4e4a3;
 }
 
 .bulk-progress-card-error {
   --bulk-progress-accent: #b42318;
-  background: #fff4f2;
-  border-color: #f5b8b0;
+  --bulk-progress-ring-track: rgba(180, 35, 24, 0.15);
+  --bulk-progress-surface: #fef3f2;
+  border-color: #fecdca;
 }
 
 .bulk-progress-card-complete {
-  background: #edf7e9;
-  border-color: #bdddb8;
+  --bulk-progress-accent: #1f860f;
+  --bulk-progress-surface: #e8f4e5;
+  border-color: #c7e0be;
+}
+
+.bulk-progress-card-complete-warning {
+  --bulk-progress-accent: #8c6a0a;
+  --bulk-progress-surface: #fef6d9;
+  border-color: #f4e4a3;
 }
 
 .bulk-progress-main {
@@ -77,7 +91,7 @@
 }
 
 .bulk-progress-ring-track {
-  stroke: #e6e6e6;
+  stroke: var(--bulk-progress-ring-track);
 }
 
 .bulk-progress-ring-bar {
@@ -90,7 +104,7 @@
 
 .bulk-progress-ring > div {
   align-items: center;
-  background-color: #fff;
+  background-color: var(--bulk-progress-surface);
   border-radius: 50%;
   display: flex;
   flex-direction: column;
@@ -100,14 +114,6 @@
   overflow: hidden;
   text-align: center;
   width: 70px;
-}
-
-.bulk-progress-card-stopped .bulk-progress-ring > div {
-  background-color: #fff7d8;
-}
-
-.bulk-progress-card-error .bulk-progress-ring > div {
-  background-color: #fff4f2;
 }
 
 .bulk-progress-ring strong {
@@ -144,7 +150,7 @@
 }
 
 .bulk-progress-dot {
-  background: #d9a642;
+  background: #e0a82e;
   border-radius: 999px;
   flex-shrink: 0;
   height: var(--bulk-progress-dot-size, 0.65rem);
@@ -364,7 +370,7 @@
 
 .bulk-progress-card-stopped .bulk-progress-last-completed-label,
 .bulk-progress-card-error .bulk-progress-last-completed-label {
-  color: #9d7b1f;
+  color: var(--bulk-progress-accent);
 }
 
 .bulk-progress-stop-pending {
@@ -388,7 +394,8 @@
 
 .bulk-progress-card-complete .bulk-progress-actions {
   background: rgba(255, 255, 255, 0.35);
-  padding: 1.35rem 2.5rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  padding: 0.75rem 1.5rem;
 }
 
 .bulk-progress-action {
@@ -403,44 +410,52 @@
 .bulk-progress-complete-header {
   align-items: center;
   display: flex;
-  gap: 1rem;
-  padding: 1.35rem 2.5rem;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
 }
 
 .bulk-progress-status-icon {
-  background: #3f9438;
-  border-radius: 50%;
-  color: #fff;
-  display: grid;
+  color: var(--bulk-progress-accent);
   flex: 0 0 auto;
-  height: 2rem;
-  place-items: center;
-  width: 2rem;
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
+.bulk-progress-kicker-note {
+  color: #4b587a;
+  font-weight: 500;
+}
+
+.bulk-progress-failed-count {
+  color: #b42318;
+  font-weight: 600;
+}
+
+/* the four stats stay on one row; only a very narrow card goes 2x2 */
 .bulk-progress-summary-grid {
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
   display: grid;
-  gap: 1.25rem;
+  gap: 1rem 1.25rem;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 1.35rem 2.5rem;
+  padding: 1.1rem 1.5rem;
 }
 
 .bulk-progress-stat-label {
   color: #59617d;
   font-family: var(--gooey-font-ui);
   font-weight: 600;
-  font-size: 0.85rem;
-  letter-spacing: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .bulk-progress-stat-value {
   font-family: var(--gooey-font-ui);
   font-weight: 600;
-  font-size: 1.55rem;
+  font-size: 1.45rem;
   line-height: 1.2;
-  margin: 0.45rem 0;
+  margin: 0.25rem 0;
 }
 
 .bulk-progress-stat-caption {
@@ -471,17 +486,22 @@
   }
 }
 
-@media (max-width: 768px) {
+.bulk-progress-container {
+  container: bulk-progress / inline-size;
+}
+
+/* Tablet-sized column, or a narrow desktop sidebar column */
+@container bulk-progress (max-width: 640px) {
+  .bulk-progress-card {
+    --bulk-progress-detail-label-width: 6.5rem;
+  }
+
   .bulk-progress-card-running {
     padding: 1.25rem;
   }
 
   .bulk-progress-running-header {
     align-items: flex-start;
-  }
-
-  .bulk-progress-main {
-    align-items: center;
   }
 
   .bulk-progress-ring {
@@ -494,17 +514,9 @@
     width: 60px;
   }
 
-  .bulk-progress-ring strong {
-    font-size: 1rem;
-  }
-
   .bulk-progress-headline,
   .bulk-progress-stat-value {
-    font-size: 1.45rem;
-  }
-
-  .bulk-progress-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 1.35rem;
   }
 
   .bulk-progress-complete-header,
@@ -515,8 +527,71 @@
   }
 }
 
-@media (max-width: 540px) {
-  .bulk-progress-running-header {
+/* Phone */
+@container bulk-progress (max-width: 440px) {
+  .bulk-progress-summary-grid {
+    column-gap: 0.75rem;
+  }
+
+  .bulk-progress-stat-label {
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+  }
+
+  .bulk-progress-stat-value {
+    font-size: 1.2rem;
+  }
+
+  .bulk-progress-stat-caption {
+    font-size: 0.75rem;
+  }
+
+  .bulk-progress-running-header,
+  .bulk-progress-main {
+    align-items: flex-start;
     flex-direction: column;
+  }
+
+  .bulk-progress-headline,
+  .bulk-progress-meta {
+    margin-inline-start: 0;
+  }
+
+  .bulk-progress-meta {
+    font-size: 0.85rem;
+  }
+
+  .bulk-progress-workflow,
+  .bulk-progress-workflow-main,
+  .bulk-progress-last-completed {
+    flex-wrap: wrap;
+    row-gap: 0.2rem;
+  }
+
+  .bulk-progress-workflow-prefix,
+  .bulk-progress-last-completed-label {
+    flex-basis: 100%;
+  }
+
+  .bulk-progress-workflow-link-group {
+    flex: 1 1 100%;
+  }
+
+  .bulk-progress-actions {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .bulk-progress-card-complete .bulk-progress-actions,
+  .bulk-progress-complete-header,
+  .bulk-progress-summary-grid {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+@container bulk-progress (max-width: 320px) {
+  .bulk-progress-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

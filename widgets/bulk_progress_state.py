@@ -73,6 +73,8 @@ class BulkProgressTracker:
         error_msg: str | None,
     ) -> str:
         self.counts.completed_unit_runs += 1
+        if error_msg:
+            self.counts.failed_unit_runs += 1
         if self.counts.current_workflow_number == self.counts.total_workflows:
             self.counts.completed_row_groups += 1
             self.counts.completed_rows += arr_len

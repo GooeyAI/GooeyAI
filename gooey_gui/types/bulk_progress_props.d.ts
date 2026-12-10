@@ -9,6 +9,7 @@ export interface BulkEvalProgress {
 }
 export interface BulkProgressUnitCounts {
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -17,6 +18,7 @@ export interface BulkProgressUnitCounts {
 }
 export interface BulkProgressCounts {
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -52,6 +54,7 @@ export interface BulkProgress {
   input_audio: string | null;
   workflow_run_time_seconds: number | null;
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -77,6 +80,7 @@ export interface BulkProgressSnapshot {
   input_audio: string | null;
   workflow_run_time_seconds: number | null;
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -91,4 +95,5 @@ export interface BulkProgressSnapshot {
 export interface BulkProgressCardProps {
   snapshot: BulkProgressSnapshot;
   rerun_all_key: string | null;
+  retry_failed_key: string | null;
 }

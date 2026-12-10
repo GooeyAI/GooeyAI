@@ -26,10 +26,16 @@ export type DetailDisplay = {
   };
 };
 
+export type RetryAction = {
+  label: string;
+  icon: string;
+};
+
 export type CompleteCardModel = {
   kind: "complete";
   title: string;
   totalRuns: number;
+  failedRuns: number;
   totalRows: number;
   rowsCaption: string;
   totalTime: string;
@@ -37,6 +43,7 @@ export type CompleteCardModel = {
   credits: string;
   averageCredits: string;
   showRerun: boolean;
+  retry: RetryAction | null;
 };
 
 export type ActiveCardModel = {
@@ -50,6 +57,7 @@ export type ActiveCardModel = {
   ringLabel: string;
   detail: DetailDisplay | null;
   showRerun: boolean;
+  retry: RetryAction | null;
 };
 
 export type CardModel = CompleteCardModel | ActiveCardModel;

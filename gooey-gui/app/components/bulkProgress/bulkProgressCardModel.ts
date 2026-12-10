@@ -11,6 +11,7 @@ import type {
   CardModel,
   CompleteCardModel,
   DetailDisplay,
+  RetryAction,
   WorkflowDisplay,
 } from "./bulkProgress.types";
 
@@ -96,10 +97,12 @@ export function snapshotTicksElapsed(snapshot: BulkProgressSnapshot): boolean {
 }
 
 function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
+  const failedRuns = snapshot.failed_unit_runs;
   return {
     kind: "complete",
     title: "Bulk run complete",
     totalRuns: snapshot.total_unit_runs,
+    failedRuns,
     totalRows: snapshot.total_rows,
     rowsCaption: `× ${snapshot.total_workflows} workflows`,
     totalTime:
@@ -111,6 +114,7 @@ function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
       snapshot.credits_used != null ? String(snapshot.credits_used) : "-",
     averageCredits: formatAverageCredits(snapshot),
     showRerun: true,
+    retry: buildRetryAction(failedRuns, 0),
   };
 }
 
@@ -176,9 +180,13 @@ function buildTerminalUnitRunModel(
     snapshot.total_unit_runs - snapshot.completed_unit_runs,
     0
   );
+  const failedRuns = snapshot.failed_unit_runs;
   const metaParts = [
     `${snapshot.completed_unit_runs} of ${snapshot.total_unit_runs} total runs (${remaining} remaining)`,
   ];
+  if (failedRuns) {
+    metaParts.push(`${failedRuns} failed`);
+  }
   const elapsed = runState === "stopped" ? snapshot.elapsed_seconds : undefined;
   appendCreditsAndElapsed(metaParts, snapshot, elapsed);
   const rowLabel =
@@ -189,6 +197,9 @@ function buildTerminalUnitRunModel(
   return activeFromProfile(profile, {
     ...ring,
     metaParts,
+    // a crashed run only offers Re-run all
+    retry:
+      runState === "stopped" ? buildRetryAction(failedRuns, remaining) : null,
     detail: buildDetail(snapshot, {
       rowLabel,
       showStoppingMessage: false,
@@ -208,6 +219,7 @@ function activeFromProfile(
     ringPercent: number;
     ringLabel: string;
     detail: DetailDisplay | null;
+    retry?: RetryAction | null;
   }
 ): ActiveCardModel {
   return {
@@ -221,7 +233,26 @@ function activeFromProfile(
     ringLabel: fields.ringLabel,
     detail: fields.detail,
     showRerun: profile.showRerun,
+    retry: fields.retry ?? null,
   };
+}
+
+function buildRetryAction(
+  failedRuns: number,
+  remainingRuns: number
+): RetryAction | null {
+  // an unfinished (stopped / crashed) run resumes, which also retries its
+  // failed sub-runs; a finished run only has failures left to retry
+  if (remainingRuns) {
+    return { label: "Resume", icon: "fa-solid fa-play" };
+  }
+  if (failedRuns) {
+    return {
+      label: `Retry ${failedRuns} failed`,
+      icon: "fa-solid fa-arrows-rotate",
+    };
+  }
+  return null;
 }
 
 function appendCreditsAndElapsed(
