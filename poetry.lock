@@ -1470,14 +1470,14 @@ test = ["pytest"]
 
 [[package]]
 name = "ecocost"
-version = "0.2.14"
+version = "0.2.15"
 description = "Per-run carbon, energy and water estimates for AI inference, with computed confidence and sourced inputs"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "ecocost-0.2.14-py3-none-any.whl", hash = "sha256:6bf6747260101a071845382d65ecfcc2e1f10ad5152c81cf66711c7b8b73dc16"},
-    {file = "ecocost-0.2.14.tar.gz", hash = "sha256:4d00e0302e6aae37bc5f6e292584975a71a73ac6439ebc1f464ff4476e0491c2"},
+    {file = "ecocost-0.2.15-py3-none-any.whl", hash = "sha256:dc5c03b8c27ac8fc676cdf1f6b9d6c202ee459880c678204d8b52a953c976e00"},
+    {file = "ecocost-0.2.15.tar.gz", hash = "sha256:eb25d6efea53ea6bc32ef8fb89b03a79fbfbfa1c951df68bae5342a4988954cf"},
 ]
 
 [package.dependencies]
@@ -8777,4 +8777,4 @@ azure-tts = ["azure-cognitiveservices-speech"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.13"
-content-hash = "051f7563c98ab8a3d8739884e6d4d3ef61caff520da0f26785e835d4f8895019"
+content-hash = "62b85fcc48e145eebe18150c941ae597dd6838fafed20f50cd0feda8974b6358"
