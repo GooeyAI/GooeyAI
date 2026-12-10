@@ -2,7 +2,6 @@ import hashlib
 import io
 import typing
 from enum import Enum
-from functools import partial
 
 import numpy as np
 from aifail import (
@@ -236,13 +235,10 @@ def _run_openai_embedding(
         model_id = [model_id]
     res = try_all(
         *[
-            partial(
-                get_openai_client(
-                    model_str, base_url=base_url, api_key=api_key
-                ).embeddings.create,
-                model=model_str,
-                input=texts,
-            )
+            # create the client lazily, so a missing key falls through to the next model
+            lambda model_str=model_str: get_openai_client(
+                model_str, base_url=base_url, api_key=api_key
+            ).embeddings.create(model=model_str, input=texts)
             for model_str in model_id
         ],
     )
