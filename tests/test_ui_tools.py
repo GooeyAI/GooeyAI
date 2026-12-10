@@ -40,10 +40,11 @@ def make_tools() -> dict[str, BaseLLMTool]:
         "ui_tool": UiTool("ui_tool", "Ui", "d", {}),
         "failing_ui_tool": FailingUiTool("failing_ui_tool", "Ui", "d", {}),
         "plain_tool": PlainTool("plain_tool", "Plain", "d", {}),
+        UpdateTodosLLMTool.name: UpdateTodosLLMTool(),
     }
 
 
-def run_loop(monkeypatch, tool_names: list[str]):
+def run_loop(monkeypatch, tool_names: list[str], arguments: dict | None = None):
     """Run llm_loop where the model calls `tool_names` once, then ends.
 
     Returns (number of model calls, final_prompt)."""
@@ -62,7 +63,10 @@ def run_loop(monkeypatch, tool_names: list[str]):
                     {
                         "id": f"call_{i}",
                         "type": "function",
-                        "function": {"name": name, "arguments": "{}"},
+                        "function": {
+                            "name": name,
+                            "arguments": json.dumps((arguments or {}).get(name, {})),
+                        },
                     }
                     for i, name in enumerate(tool_names)
                 ],
@@ -108,6 +112,39 @@ def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
 def test_llm_loop_continues_after_ordinary_tool(monkeypatch):
     n_calls, _ = run_loop(monkeypatch, ["plain_tool"])
     assert n_calls == 2
+
+
+TODOS = {
+    UpdateTodosLLMTool.name: {
+        "todos": [
+            {"content": "Save", "active_form": "Saving", "status": "completed"},
+            {"content": "Report", "active_form": "Reporting", "status": "in_progress"},
+            {"content": "Deploy", "active_form": "Deploying", "status": "pending"},
+        ]
+    }
+}
+
+
+def latest_todo_statuses(prompt: list[dict]) -> list[str]:
+    calls = [
+        c
+        for m in prompt
+        for c in m.get("tool_calls") or []
+        if c["function"]["name"] == UpdateTodosLLMTool.name
+    ]
+    todos = json.loads(calls[-1]["function"]["arguments"])["todos"]
+    return [todo["status"] for todo in todos]
+
+
+def test_final_reply_completes_the_step_in_progress(monkeypatch):
+    """The final reply is the last step's work, and no tool call can follow it."""
+    _, prompt = run_loop(monkeypatch, [UpdateTodosLLMTool.name], TODOS)
+    assert latest_todo_statuses(prompt) == ["completed", "completed", "pending"]
+
+
+def test_question_turn_leaves_the_step_in_progress(monkeypatch):
+    _, prompt = run_loop(monkeypatch, [UpdateTodosLLMTool.name, "ui_tool"], TODOS)
+    assert latest_todo_statuses(prompt) == ["completed", "in_progress", "pending"]
 
 
 def question(**overrides) -> dict:

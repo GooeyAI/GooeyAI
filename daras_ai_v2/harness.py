@@ -22,6 +22,7 @@ from daras_ai_v2.search_ref import (
     parse_refs,
 )
 from functions.base_llm_tool import BaseLLMTool, get_tool_from_call, is_error_output
+from functions.ui_tools import complete_step_in_progress
 from functions.workflow_tools import DynamicLLMToolLoader
 
 if typing.TYPE_CHECKING:
@@ -157,6 +158,7 @@ def llm_loop(
         response.output_text = [text.strip() for text in response.output_text]
 
     if not tool_calls:
+        complete_step_in_progress(response.final_prompt)
         return
     turn_ended = False
     for call in tool_calls:

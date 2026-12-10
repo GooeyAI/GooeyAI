@@ -103,6 +103,28 @@ def summarize_ui_tool_calls(entries: list[ConversationEntry]) -> str:
     return "\n\n".join(sections)
 
 
+def complete_step_in_progress(entries: list[ConversationEntry]) -> None:
+    """Mark this turn's in-progress todo completed. The final reply does that
+    step's work, and no tool call can follow the reply to say so."""
+    for entry in reversed(entries):
+        if entry["role"] == "user":
+            return
+        for call in reversed(entry.get("tool_calls") or []):
+            if call["function"]["name"] != UpdateTodosLLMTool.name:
+                continue
+            try:
+                args = UpdateTodosArgs.model_validate_json(
+                    call["function"]["arguments"]
+                )
+            except ValidationError:
+                continue
+            for todo in args.todos:
+                if todo.status == "in_progress":
+                    todo.status = "completed"
+            call["function"]["arguments"] = args.model_dump_json()
+            return
+
+
 def _latest_args(
     entries: list[ConversationEntry], name: str, args_model: type[Args]
 ) -> Args | None:
