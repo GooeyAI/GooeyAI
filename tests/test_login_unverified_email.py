@@ -37,18 +37,18 @@ def test_unverified_email_login_error():
     assert unverified_email_login_error(dict(uid="uid-new")) is None
 
 
-def test_sso_provider_email_trusted_for_its_domains():
-    # Entra sends no email_verified; trust the provider's own domains
-    for email in ["1234567@network.rca.ac.uk", "prof@rca.ac.uk", "x@RCA.AC.UK"]:
-        claims = _claims(provider="oidc.rca", email=email)
-        assert unverified_email_login_error(claims) is None, email
-    # but not other domains, or lookalikes
-    for email in ["someone@dara.network", "x@evilrca.ac.uk", "x@rca.ac.uk.evil.com"]:
-        assert unverified_email_login_error(
-            _claims(provider="oidc.rca", email=email)
-        ), email
-    # and not the same domain through another provider
-    assert unverified_email_login_error(_claims(email="prof@rca.ac.uk"))
+def test_sso_provider_email_trusted():
+    # Entra and SAML providers send no email_verified; trust SSO sign-ins
+    for provider in ["oidc.rca", "saml.remitly"]:
+        claims = _claims(provider=provider, email="1234567@network.rca.ac.uk")
+        assert unverified_email_login_error(claims) is None, provider
+    # but not the same email through a non-SSO provider
+    for provider in ["password", "github.com"]:
+        claims = _claims(provider=provider, email="1234567@network.rca.ac.uk")
+        assert unverified_email_login_error(claims), provider
+    # or claims without a sign-in provider
+    claims = dict(uid="uid-new", email="1234567@network.rca.ac.uk")
+    assert unverified_email_login_error(claims)
 
 
 @pytest.mark.skipif(
