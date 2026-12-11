@@ -56,6 +56,14 @@ def history_card(
     data = sr_to_card(sr, author=author)
     if sr.updated_at:
         data.updated_at = get_relative_time(sr.updated_at)
+    if sr.surface == SavedRun.Surface.builder_prompt:
+        # a /new/ chat opens on its own page, titled like its sidebar entry
+        from routers.ask_gooey_new import get_gooey_builder_run_url  # circular import
+
+        data.href = get_gooey_builder_run_url(sr)
+        thread_title = sr.message_thread and sr.message_thread.title.strip()
+        if thread_title:
+            data.title = f"{sr.get_surface_display()}: {thread_title}"
     return data
 
 

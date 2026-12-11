@@ -29,6 +29,7 @@ from widgets.surface_filters import (
     visible_surfaces,
 )
 from widgets.workflow_cards import author_from_user, history_card
+from widgets.workflow_queries import STANDALONE_BUILDER_CHAT
 from workspaces.models import Workspace
 from workspaces.widgets import get_current_workspace
 
@@ -163,6 +164,9 @@ def _load_history(
         "created_by",
         "message_thread__bot_conversation",
     )
+    if surface == SavedRun.Surface.builder_child and workflow is None:
+        # the sidebar lists standalone /new/ chats with the Ask Gooey runs
+        qs |= SavedRun.objects.filter(STANDALONE_BUILDER_CHAT, workspace=workspace)
     if workflow is not None:
         qs = qs.filter(workflow=workflow)
     if mine_only:
