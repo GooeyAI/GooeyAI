@@ -16,48 +16,6 @@ from server import app
 RCA = "1234567@network.rca.ac.uk"
 
 
-def _claims(
-    uid="uid-new",
-    email_verified=False,
-    provider="password",
-    email="someone@dara.network",
-    **kwargs,
-):
-    return dict(
-        uid=uid,
-        email=email,
-        email_verified=email_verified,
-        firebase=dict(sign_in_provider=provider),
-        auth_time=time(),
-        **kwargs,
-    )
-
-
-def _firebase_user(
-    uid="uid-new",
-    email_verified=False,
-    disabled=False,
-    email="someone@dara.network",
-    providers=None,
-):
-    if providers is None:
-        providers = [("password", email)]
-    return mock.Mock(
-        uid=uid,
-        email=email,
-        email_verified=email_verified,
-        disabled=disabled,
-        display_name="Someone",
-        phone_number=None,
-        photo_url=None,
-        user_metadata=mock.Mock(creation_timestamp=time() * 1000),
-        provider_data=[
-            mock.Mock(provider_id=provider_id, email=provider_email)
-            for provider_id, provider_email in providers
-        ],
-    )
-
-
 def test_refused_account_login_error():
     # an unverified email is refused, whatever the provider
     assert refused_account_login_error(_firebase_user())
@@ -219,11 +177,12 @@ def test_rca_login_into_unverified_account_of_another_address_is_refused():
 )
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
-    "firebase_user",
-    [_firebase_user(), _firebase_user(email_verified=True, disabled=True)],
+    "firebase_user_kwargs",
+    [dict(), dict(email_verified=True, disabled=True)],
     ids=["unverified", "disabled"],
 )
-def test_session_cookie_of_refused_account_creates_no_user(firebase_user):
+def test_session_cookie_of_refused_account_creates_no_user(firebase_user_kwargs):
+    firebase_user = _firebase_user(**firebase_user_kwargs)
     session = {FIREBASE_SESSION_COOKIE: "x"}
     with (
         mock.patch(
@@ -288,3 +247,45 @@ def test_session_cookie_of_untrusted_account_is_not_matched_by_email():
     ):
         assert authenticate_session(session) is None
     assert FIREBASE_SESSION_COOKIE not in session
+
+
+def _claims(
+    uid="uid-new",
+    email_verified=False,
+    provider="password",
+    email="someone@dara.network",
+    **kwargs,
+):
+    return dict(
+        uid=uid,
+        email=email,
+        email_verified=email_verified,
+        firebase=dict(sign_in_provider=provider),
+        auth_time=time(),
+        **kwargs,
+    )
+
+
+def _firebase_user(
+    uid="uid-new",
+    email_verified=False,
+    disabled=False,
+    email="someone@dara.network",
+    providers=None,
+):
+    if providers is None:
+        providers = [("password", email)]
+    return mock.Mock(
+        uid=uid,
+        email=email,
+        email_verified=email_verified,
+        disabled=disabled,
+        display_name="Someone",
+        phone_number=None,
+        photo_url=None,
+        user_metadata=mock.Mock(creation_timestamp=time() * 1000),
+        provider_data=[
+            mock.Mock(provider_id=provider_id, email=provider_email)
+            for provider_id, provider_email in providers
+        ],
+    )
