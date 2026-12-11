@@ -14,14 +14,15 @@ from furl import furl
 from phonenumber_field.modelfields import PhoneNumberField
 
 from bots.custom_fields import CustomURLField, StrippedTextField
-from daras_ai.image_input import upload_file_from_bytes, guess_ext_from_response
+from daras_ai.image_input import guess_ext_from_response, upload_file_from_bytes
 from daras_ai_v2 import settings
 from handles.models import Handle
 from payments.plans import PricingPlan
 
 if typing.TYPE_CHECKING:
-    from workspaces.models import Workspace
     from phonenumber_field.phonenumber import PhoneNumber
+
+    from workspaces.models import Workspace
 
 
 class AppUserQuerySet(models.QuerySet):
@@ -38,6 +39,8 @@ class AppUserQuerySet(models.QuerySet):
             try:
                 if settings.ENABLE_FIREBASE_AUTH:
                     firebase_user = auth.get_user(uid)
+                    # refuse before matching by email
+                    raise_if_firebase_user_refused(firebase_user)
                     # gmail dot/alias variants are the same inbox → same user
                     existing = self.find_same_inbox(firebase_user.email)
                     if existing:
@@ -251,11 +254,7 @@ class AppUser(models.Model):
     def copy_from_firebase_user(self, user: auth.UserRecord) -> "AppUser":
         from payments.credits import is_free_credits_daily_limit_reached
 
-        # Firebase lets anyone sign up with an email + password they don't own,
-        # leaving it unverified. Saving would auto-join them into workspaces
-        # that claim that email's domain, so never let such an account in.
-        if user.disabled or (user.email and not user.email_verified):
-            raise FirebaseUserRefused(user.uid)
+        raise_if_firebase_user_refused(user)
 
         # copy data from firebase user
         self.uid = user.uid
@@ -524,6 +523,56 @@ def obscure_phone_number(phone_number: "PhoneNumber") -> str:
             national_number[-3:],
         ]
     )
+
+
+def raise_if_firebase_user_refused(user: auth.UserRecord):
+    if not is_firebase_user_allowed(user):
+        raise FirebaseUserRefused(user.uid)
+
+
+def is_firebase_user_allowed(user: auth.UserRecord) -> bool:
+    """
+    The account isn't disabled, and either has no email (phone or anonymous
+    sign-in, nothing to verify), has a verified email, or a linked SSO provider
+    asserted that same email within a domain its directory owns
+    (see is_sso_trusted_email).
+    """
+    if user.disabled:
+        return False
+    if not user.email or user.email_verified:
+        return True
+    email = user.email.lower()
+    for info in user.provider_data:
+        # the provider must have asserted the account's own email, not another one
+        if (info.email or "").lower() != email:
+            continue
+        if is_sso_trusted_email(info.email, info.provider_id):
+            return True
+    return False
+
+
+# email domains (and their subdomains) each SSO provider's directory owns
+SSO_PROVIDER_EMAIL_DOMAINS = {
+    "oidc.rca": ("rca.ac.uk",),
+    "saml.remitly": ("remitly.com",),
+}
+
+
+def is_sso_trusted_email(email: str | None, provider_id: str | None) -> bool:
+    """
+    SSO providers like Microsoft Entra don't send `email_verified`, so Firebase
+    leaves their emails unverified. Trust such an email only for the domains
+    that provider's directory owns, so the provider (its admins, or guests in
+    its directory) can't be used to claim an address outside them.
+    """
+    if not email:
+        return False
+    domain = email.rpartition("@")[2].lower()
+    for trusted in SSO_PROVIDER_EMAIL_DOMAINS.get(provider_id, ()):
+        # the domain itself, or one of its subdomains (not a lookalike suffix)
+        if domain == trusted or domain.endswith("." + trusted):
+            return True
+    return False
 
 
 GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}

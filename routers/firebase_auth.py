@@ -4,6 +4,7 @@ import datetime
 import traceback
 from time import time
 
+import fastapi
 import sentry_sdk
 from django.utils import timezone
 from fastapi.responses import RedirectResponse
@@ -12,23 +13,28 @@ from firebase_admin.exceptions import FirebaseError
 from furl import furl
 from starlette.responses import PlainTextResponse
 
-from app_users.models import AppUser, FirebaseUserRefused, canonicalize_email
+import gooey_gui as gui
+from app_users.models import (
+    AppUser,
+    FirebaseUserRefused,
+    canonicalize_email,
+    is_firebase_user_allowed,
+)
 from daras_ai_v2 import settings
 from daras_ai_v2.base import BasePageRequest
 from daras_ai_v2.fastapi_tricks import (
     get_route_path,
     resolve_url,
 )
-from routers.custom_api_router import CustomAPIRouter
-import fastapi
-from routers.base_auth import DEFAULT_LOGIN_REDIRECT, safe_next_url, get_login_url
 from daras_ai_v2.settings import templates
 from payments.credits import is_free_credits_daily_limit_reached
-import gooey_gui as gui
+from routers.base_auth import DEFAULT_LOGIN_REDIRECT, get_login_url, safe_next_url
+from routers.custom_api_router import CustomAPIRouter
 
 FIREBASE_SESSION_COOKIE = "firebase_session"
 ANONYMOUS_USER_COOKIE = "anonymous_user"
 LOGIN_ERROR_SESSION_KEY = "login_error"
+
 
 app = CustomAPIRouter()
 
@@ -105,43 +111,18 @@ def authentication(
     try:
         decoded_claims = auth.verify_id_token(id_token)
         # Only process if the user signed in within the last 5 minutes.
-        if time() - decoded_claims["auth_time"] < 5 * 60:
-            uid = decoded_claims["uid"]
-            if error := unverified_email_login_error(
-                decoded_claims
-            ) or alias_email_login_error(uid, decoded_claims.get("email")):
-                # don't sign them in. The gooey-gui proxy (remix) only passes a
-                # redirect through from a form POST, anything else is swallowed
-                # and the GET is re-rendered — so flash the error via the
-                # session and redirect back to the login page, keeping ?next.
-                request.session[LOGIN_ERROR_SESSION_KEY] = error
-                return RedirectResponse(
-                    str(furl(get_route_path(login), query_params=request.query_params)),
-                    status_code=303,
-                )
-            expires_in = datetime.timedelta(days=14)
-            session_cookie = auth.create_session_cookie(id_token, expires_in=expires_in)
-            request.session[FIREBASE_SESSION_COOKIE] = session_cookie
-            # upgrade an anonymous account to a permanent account
-            try:
-                existing_user = AppUser.objects.get(uid=uid)
-                if existing_user.is_anonymous:
-                    existing_user.copy_from_firebase_user(auth.get_user(uid))
-            except AppUser.DoesNotExist:
-                pass
-            else:
-                existing_user.last_login_at = timezone.now()
-                existing_user.save(update_fields=["last_login_at"])
-            return RedirectResponse(
-                safe_next_url(
-                    request.query_params,
-                    default=DEFAULT_LOGIN_REDIRECT,
-                ),
-                status_code=303,
-            )
-        # User did not sign in recently. To guard against ID token theft, require
-        # re-authentication.
-        return PlainTextResponse(status_code=401, content="Recent sign in required")
+        if time() - decoded_claims["auth_time"] > 5 * 60:
+            # User did not sign in recently. To guard against ID token theft,
+            # require re-authentication.
+            return PlainTextResponse(status_code=401, content="Recent sign in required")
+        uid = decoded_claims["uid"]
+        firebase_user = auth.get_user(uid)
+        redirect_url = login_error_redirect(request, firebase_user)
+        if not redirect_url:
+            redirect_url = start_login_session(request, id_token, firebase_user)
+        # must be a redirect: the gooey-gui proxy (remix) swallows any other
+        # response to a form POST
+        return RedirectResponse(redirect_url, status_code=303)
     except auth.InvalidIdTokenError:
         return PlainTextResponse(status_code=401, content="Invalid ID token")
     except FirebaseError:
@@ -150,20 +131,72 @@ def authentication(
         )
 
 
-def unverified_email_login_error(claims: dict) -> str | None:
+def login_error_redirect(request: fastapi.Request, user: auth.UserRecord) -> str | None:
     """
+    Don't sign in a user whose email we can't verify, or that aliases another
+    account's inbox. The gooey-gui proxy (remix) only passes a redirect through
+    from a form POST, anything else is swallowed and the GET is re-rendered — so
+    flash the error via the session and return the login page url to redirect
+    back to, keeping ?next.
+    """
+    error = refused_account_login_error(user) or alias_email_login_error(
+        user.uid, user.email
+    )
+    if not error:
+        return None
+    request.session[LOGIN_ERROR_SESSION_KEY] = error
+    return str(furl(get_route_path(login), query_params=request.query_params))
+
+
+def start_login_session(
+    request: fastapi.Request, id_token: bytes, user: auth.UserRecord
+) -> str:
+    """
+    Sign the user in with a session cookie, upgrade their anonymous account if
+    they had one, and return the url to send them on to (?next).
+    """
+    expires_in = datetime.timedelta(days=14)
+    session_cookie = auth.create_session_cookie(id_token, expires_in=expires_in)
+    request.session[FIREBASE_SESSION_COOKIE] = session_cookie
+    # upgrade an anonymous account to a permanent account
+    try:
+        existing_user = AppUser.objects.get(uid=user.uid)
+        if existing_user.is_anonymous:
+            existing_user.copy_from_firebase_user(user)
+    except AppUser.DoesNotExist:
+        pass
+    else:
+        existing_user.last_login_at = timezone.now()
+        existing_user.save(update_fields=["last_login_at"])
+    return safe_next_url(request.query_params, default=DEFAULT_LOGIN_REDIRECT)
+
+
+def refused_account_login_error(user: auth.UserRecord) -> str | None:
+    """
+    Refuse disabled accounts, and any sign-in with an email we can't trust.
     Firebase lets anyone sign up with an email + password they don't own
     (straight through its public REST API), and leaves email_verified false.
     Our login page only offers email-link sign-in and Google, which verify the
-    email, so refuse any sign-in with an unverified email — including existing
-    accounts, which may have been created that way before this check.
+    email, so refuse an unverified email — including existing accounts, which
+    may have been created that way before this check.
+
+    Same rule as account creation (is_firebase_user_allowed): SSO providers
+    like Microsoft Entra don't send `email_verified`, so their emails are
+    trusted only within the domains that provider's directory owns.
     """
-    if not claims.get("email") or claims.get("email_verified"):
+    if is_firebase_user_allowed(user):
         return None
-    return (
-        f"We couldn't verify {claims['email']}. Please sign in with the email "
-        f"link we send you, or with Google."
-    )
+    if user.disabled:
+        # need a separate msg for disabled account
+        return (
+            "This Gooey.AI account has been disabled. Contact us at "
+            "support@gooey.ai if you think this is a mistake."
+        )
+    else:
+        return (
+            f"We couldn't verify {user.email}. Please sign in with the method you "
+            "first used, or try Sign in with email."
+        )
 
 
 def alias_email_login_error(uid: str, email: str | None) -> str | None:
