@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import gooey_gui as gui
-from bots.models import SavedRun
+from bots.models import Platform, SavedRun
 from daras_ai_v2.workflow_url_input import url_to_runs
 from functions.base_llm_tool import (
     BaseLLMTool,
@@ -22,9 +22,12 @@ from functions.ui_tools import AskUserQuestionLLMTool, UpdateTodosLLMTool
 def insert_gooey_builder_variables(state: dict, workflow_url: str):
     variables = state.setdefault("variables", {})
     variables[WORKFLOW_URL_KEY] = workflow_url
+    # Ask Gooey chats in the web widget, so it streams in small chunks like web bots
+    variables["platform"] = Platform.WEB.name
 
     variables_schema = state.setdefault("variables_schema", {})
     variables_schema[WORKFLOW_URL_KEY] = {"role": "system"}
+    variables_schema["platform"] = {"role": "system"}
 
 
 def get_current_builder_tools(builder_sr: SavedRun) -> dict[str, BaseLLMTool]:
