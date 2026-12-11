@@ -58,7 +58,9 @@ ADMIN_ONLY_SURFACES: set[SavedRun.Surface] = {
 # surfaces where any workspace member can list teammates' runs; elsewhere only Gooey admins can
 WORKSPACE_SHARED_SURFACES: set[SavedRun.Surface] = {
     SavedRun.Surface.deployment,
+    SavedRun.Surface.tool_call,
     SavedRun.Surface.api,
+    SavedRun.Surface.analysis,
     SavedRun.Surface.export,
 }
 
