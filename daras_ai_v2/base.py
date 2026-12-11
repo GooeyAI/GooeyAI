@@ -27,7 +27,7 @@ from starlette.datastructures import URL
 
 import gooey_gui as gui
 from ai_models.llm_openapi import patch_ai_model_schema_enums
-from app_users.models import AppUser, AppUserTransaction
+from app_users.models import AppUser, AppUserTransaction, FirebaseUserRefused
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
 from bots.models import (
     PublishedRun,
@@ -2478,7 +2478,11 @@ class BasePage:
                     )
             gui.write(f"#### {tb.title_with_prefix()}")
 
-            author, _ = AppUser.objects.get_or_create_from_uid(saved_run.uid)
+            try:
+                author, _ = AppUser.objects.get_or_create_from_uid(saved_run.uid)
+            except FirebaseUserRefused:
+                # the author's Firebase account may not sign in; show no author
+                author = None
             updated_at = saved_run.updated_at
             left, right = left_and_right(className="container-margin-reset")
             with left:
