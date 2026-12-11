@@ -534,14 +534,14 @@
 }
 
 .v2-about .v2-about-stat-value {
-  font-size: 1.25rem;
+  font-size: 1rem;
   font-weight: 500;
   line-height: 1.1;
   color: var(--gooey-ink);
 }
 
 .v2-about .v2-about-stat-label {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   line-height: 1.2;
   color: var(--gooey-ink-muted);
 }
