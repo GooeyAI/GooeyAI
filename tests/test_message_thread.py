@@ -1180,12 +1180,10 @@ _TODOS_ARGS = {
     "todos": [
         {
             "content": "Search for today's Bangalore weather",
-            "active_form": "Searching for today's Bangalore weather",
             "status": "completed",
         },
         {
             "content": "Write the poster prompt",
-            "active_form": "Writing the poster prompt",
             "status": "in_progress",
         },
     ]

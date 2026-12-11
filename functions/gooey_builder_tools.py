@@ -16,7 +16,11 @@ from functions.gooey_builder_workflow_tools import (
     SearchWorkflowsLLMTool,
     UpdateWorkflowStateLLMTool,
 )
-from functions.ui_tools import AskUserQuestionLLMTool, UpdateTodosLLMTool
+from functions.ui_tools import (
+    AskUserQuestionLLMTool,
+    SuggestNextStepLLMTool,
+    UpdateTodosLLMTool,
+)
 
 
 def insert_gooey_builder_variables(state: dict, workflow_url: str):
@@ -49,6 +53,7 @@ def get_current_builder_tools(builder_sr: SavedRun) -> dict[str, BaseLLMTool]:
         SaveAsNewWorkflowLLMTool(page_cls, sr, pr, builder_sr),
         AskUserQuestionLLMTool(),
         UpdateTodosLLMTool(),
+        SuggestNextStepLLMTool(),
     ]
     if workflow_url:
         tools += [

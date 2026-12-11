@@ -8,9 +8,11 @@ from daras_ai_v2 import harness
 from functions.base_llm_tool import BaseLLMTool
 from functions.ui_tools import (
     AskUserQuestionLLMTool,
+    SuggestNextStepLLMTool,
     UpdateTodosLLMTool,
     asked_questions_note,
     summarize_ui_tool_calls,
+    with_ui_tools_reminder,
 )
 from recipes.VideoBots import VideoBotsPage
 
@@ -115,9 +117,9 @@ def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
 TODOS = {
     UpdateTodosLLMTool.name: {
         "todos": [
-            {"content": "Save", "active_form": "Saving", "status": "completed"},
-            {"content": "Report", "active_form": "Reporting", "status": "in_progress"},
-            {"content": "Deploy", "active_form": "Deploying", "status": "pending"},
+            {"content": "Save", "status": "completed"},
+            {"content": "Report", "status": "in_progress"},
+            {"content": "Deploy", "status": "pending"},
         ]
     }
 }
@@ -175,7 +177,7 @@ def test_ask_user_question_validation(kwargs, ok):
 
 
 def todo(status="pending", **overrides) -> dict:
-    return {"content": "Do it", "active_form": "Doing it", "status": status} | overrides
+    return {"content": "Do it", "status": status} | overrides
 
 
 @pytest.mark.parametrize(
@@ -191,6 +193,31 @@ def test_update_todos_validation(kwargs, ok):
     assert ("error" not in UpdateTodosLLMTool().call(**kwargs)) == ok
 
 
+NEXT_STEP = {"summary": "Saved it.", "question": "Deploy it?", "actions": ["Deploy"]}
+
+
+@pytest.mark.parametrize(
+    "kwargs, ok",
+    [
+        (NEXT_STEP | {"actions": ["Deploy", "Edit", "Not now"]}, True),
+        (NEXT_STEP | {"actions": []}, False),
+        (NEXT_STEP | {"actions": ["A", "B", "C", "D"]}, False),
+    ],
+)
+def test_suggest_next_step_validation(kwargs, ok):
+    assert ("error" not in SuggestNextStepLLMTool().call(**kwargs)) == ok
+
+
+def test_ui_tools_reminder_only_when_offered_and_never_saved():
+    messages = [{"role": "user", "content": "hi"}]
+
+    reminded = with_ui_tools_reminder(messages, make_tools())
+
+    assert reminded[:-1] == messages and reminded[-1]["role"] == "system"
+    assert messages == [{"role": "user", "content": "hi"}]
+    assert with_ui_tools_reminder(messages, {}) == messages
+
+
 def call(name: str, args: dict) -> dict:
     return {"function": {"name": name, "arguments": json.dumps(args)}}
 
@@ -203,13 +230,18 @@ def test_summary_and_note_use_latest_call_that_parsed():
             "tool_calls": [
                 call("update_todos", {"todos": [todo("in_progress")]}),
                 call("ask_user_question", {"questions": [question()]}),
+                call("suggest_next_step", NEXT_STEP),
             ],
         },
         {"role": "assistant", "tool_calls": [call("update_todos", {"todos": "x"})]},
         {"role": "assistant", "tool_calls": [call("ask_user_question", {})]},
+        {"role": "assistant", "tool_calls": [call("suggest_next_step", {})]},
     ]
 
-    assert summarize_ui_tool_calls(entries) == "Plan:\n- [in_progress] Do it"
+    assert summarize_ui_tool_calls(entries) == (
+        "Plan:\n- [in_progress] Do it\n\n"
+        "Summary: Saved it.\nAsked: Deploy it?\nOptions: Deploy"
+    )
     assert asked_questions_note(entries) == "Asked questions:\n1. Which one?"
 
 
@@ -221,7 +253,11 @@ def test_summary_skips_empty_plan():
 
 
 def test_ui_tool_schemas_have_no_refs():
-    for tool in (AskUserQuestionLLMTool(), UpdateTodosLLMTool()):
+    for tool in (
+        AskUserQuestionLLMTool(),
+        UpdateTodosLLMTool(),
+        SuggestNextStepLLMTool(),
+    ):
         assert "$defs" not in json.dumps(tool.spec_parameters)
         assert "$ref" not in json.dumps(tool.spec_parameters)
 
@@ -237,3 +273,63 @@ def test_ui_tool_schemas_have_no_refs():
 def test_only_ask_gooey_replies_drop_thinking(current_sr, expected):
     entry = {"content": "<think>x</think>Done."}
     assert harness._reply_text(entry, current_sr) == expected
+
+
+def card_call(arguments: dict) -> dict:
+    return {
+        "id": "card",
+        "type": "function",
+        "function": {
+            "name": SuggestNextStepLLMTool.name,
+            "arguments": json.dumps(arguments),
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "offered, fallback_calls, shows_card",
+    [
+        (True, [card_call(NEXT_STEP)], True),
+        (True, [], False),  # after a thanks the model may skip the card
+        (True, [card_call({})], False),  # a card that doesn't validate stays out
+        (False, None, False),  # no card on offer, so no extra call
+    ],
+)
+def test_reply_without_the_card_asks_for_it_once(
+    monkeypatch, offered, fallback_calls, shows_card
+):
+    requests = []
+
+    def fake_run_language_model(**kwargs):
+        requests.append(kwargs)
+        if len(requests) == 1:
+            yield [{"content": "Saved it.", "finish_reason": "stop"}]
+            return
+        yield [
+            {
+                "content": "dropped",
+                "finish_reason": "stop",
+                "tool_calls": fallback_calls,
+            }
+        ]
+
+    monkeypatch.setattr(harness, "run_language_model", fake_run_language_model)
+    tools = {SuggestNextStepLLMTool.name: SuggestNextStepLLMTool()} if offered else {}
+    response = VideoBotsPage.ResponseModel(
+        final_prompt=[{"role": "system", "content": ""}]
+    )
+    list(
+        harness.llm_loop(
+            request=VideoBotsPage.RequestModel(),
+            response=response,
+            model=AIModelSpec(name="fake", label="Fake"),
+            tools_by_name=tools,
+        )
+    )
+
+    assert len(requests) == (2 if offered else 1)
+    if offered:
+        assert [t.name for t in requests[1]["tools"]] == [SuggestNextStepLLMTool.name]
+    cards = [c for m in response.final_prompt for c in m.get("tool_calls") or []]
+    assert bool(cards) == shows_card
+    assert response.output_text == ["Saved it."]

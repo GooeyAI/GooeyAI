@@ -23,7 +23,12 @@ from daras_ai_v2.search_ref import (
     parse_refs,
 )
 from functions.base_llm_tool import BaseLLMTool, get_tool_from_call, is_error_output
-from functions.ui_tools import complete_step_in_progress
+from functions.ui_tools import (
+    SuggestNextStepLLMTool,
+    complete_step_in_progress,
+    with_next_step_request,
+    with_ui_tools_reminder,
+)
 from functions.workflow_tools import DynamicLLMToolLoader
 
 if typing.TYPE_CHECKING:
@@ -68,7 +73,8 @@ def llm_loop(
 
     chunks: typing.Generator[list[dict], None, None] = run_language_model(
         model=model.name,
-        messages=response.final_prompt,
+        # the reminder goes to the model only, never into the saved transcript
+        messages=with_ui_tools_reminder(response.final_prompt, tools_by_name),
         max_tokens=request.max_tokens,
         num_outputs=request.num_outputs,
         temperature=request.sampling_temperature,
@@ -159,6 +165,7 @@ def llm_loop(
 
     if not tool_calls:
         complete_step_in_progress(response.final_prompt)
+        yield from add_missing_next_step(request, response, model, tools_by_name)
         return
     turn_ended = False
     for call in tool_calls:
@@ -201,6 +208,49 @@ def llm_loop(
         current_sr=current_sr,
         active_tool_names=active_tool_names,
     )
+
+
+def add_missing_next_step(
+    request: VideoBotsPage.RequestModel,
+    response: VideoBotsPage.ResponseModel,
+    model: AIModelSpec,
+    tools_by_name: dict[str, BaseLLMTool],
+) -> typing.Iterator[str]:
+    """Ask once more for the next-step card when a reply ended without it. The
+    model is offered only the card here, and any text it writes is dropped."""
+    tool = tools_by_name.get(SuggestNextStepLLMTool.name)
+    if not tool:
+        return
+    yield f"🛠 {tool.label}..."
+    choices = []
+    for chunk in run_language_model(
+        model=model.name,
+        messages=with_next_step_request(response.final_prompt),
+        max_tokens=request.max_tokens,
+        temperature=request.sampling_temperature,
+        reasoning_effort=request.reasoning_effort,
+        tools=[tool],
+        stream=True,
+    ):
+        choices = chunk or choices
+    calls = (choices and choices[0].get("tool_calls")) or []
+    if not calls or calls[0]["function"]["name"] != tool.name:
+        return
+    call = calls[0]
+    output = tool.call_json(call["function"]["arguments"])
+    # a card that doesn't validate was never shown, so it stays out of the chat
+    if is_error_output(output):
+        return
+    call |= {"label": tool.label, "icon": tool.get_icon(), "ui": tool.ui}
+    response.final_prompt += [
+        {"role": CHATML_ROLE_ASSISTANT, "content": "", "tool_calls": [call]},
+        {
+            "role": "tool",
+            "content": output,
+            "tool_call_id": call["id"],
+            "run_url": tool.get_url(),
+        },
+    ]
 
 
 def _reply_text(entry: dict, current_sr: SavedRun | None) -> str:
