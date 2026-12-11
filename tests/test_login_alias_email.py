@@ -47,6 +47,15 @@ def test_login_with_alias_of_taken_inbox_shows_error_and_sets_no_session():
     )
     with (
         mock.patch("routers.firebase_auth.auth.verify_id_token", return_value=claims),
+        mock.patch(
+            "routers.firebase_auth.auth.get_user",
+            return_value=mock.Mock(
+                uid="uid-alias",
+                email="jane.doe@gmail.com",
+                email_verified=True,
+                disabled=False,
+            ),
+        ),
         mock.patch("routers.firebase_auth.auth.create_session_cookie") as create_cookie,
     ):
         r = client.post(
