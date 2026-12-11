@@ -159,7 +159,7 @@ export function RecipeAbout({
                   <h3 className="v2-about-section-title">{stats.title}</h3>
                   <div className="v2-about-stats">
                     {stats.cards.map((card, i) => (
-                      <div key={i} className="v2-about-stat">
+                      <div key={i} className="v2-about-card">
                         <span className="v2-about-stat-value">
                           {card.value}
                         </span>
@@ -391,7 +391,7 @@ function MetaCard({
     case "link":
       return (
         <a
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-meta-card"
           href={card.target.href}
           style={accent}
         >
@@ -404,7 +404,7 @@ function MetaCard({
       return (
         <button
           type="submit"
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-meta-card"
           name={submitIntentKey}
           value={card.target.value}
           style={accent}
@@ -417,7 +417,7 @@ function MetaCard({
       return (
         <button
           type="button"
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-meta-card"
           onClick={() => {
             selectLayout(
               layoutForEditorPane(

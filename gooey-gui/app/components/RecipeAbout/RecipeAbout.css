@@ -279,21 +279,23 @@
   gap: var(--gooey-space-4);
 }
 
-/* A square tile: mark and chevron on the top row, label under. Fixed width so a set of one
-   lines up with a set of three; no fill, since it sits on the panel's tint with its own edge.
-   Padding and gap match a stat card's, so a three-line label still fits the square. */
-.v2-about .v2-about-meta-card {
+/* The square tile a meta card and a stat card both are. Fixed width so a set of one lines up
+   with a set of three; a fill of its own, so it stands on the panel's tint. */
+.v2-about .v2-about-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: var(--gooey-space-1);
   flex: 0 0 var(--v2-about-card-size);
   min-height: var(--v2-about-card-size);
   padding: var(--gooey-space-3);
   border: 1px solid var(--gooey-line-default);
   border-radius: var(--gooey-radius-md);
-  /* A fill of its own: the card stands on the panel's tint rather than lying in it. */
   background: var(--gooey-bg-page);
+}
+
+/* A tile that opens something: mark and chevron on the top row, label under. */
+.v2-about .v2-about-meta-card {
+  align-items: flex-start;
   color: var(--gooey-ink);
   text-align: left;
   text-decoration: none;
@@ -517,20 +519,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--gooey-space-4);
-}
-
-.v2-about .v2-about-stat {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: var(--gooey-space-1);
-  flex: 0 0 var(--v2-about-card-size);
-  min-height: var(--v2-about-card-size);
-  padding: var(--gooey-space-3);
-  border: 1px solid var(--gooey-line-default);
-  border-radius: var(--gooey-radius-md);
-  /* The meta card's fill, so both kinds of card stand on the panel's tint alike. */
-  background: var(--gooey-bg-page);
 }
 
 .v2-about .v2-about-stat-value {
