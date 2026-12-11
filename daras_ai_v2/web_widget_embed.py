@@ -274,7 +274,7 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
         # while input_prompt is a request field and survives. That pairing left the widget
         # rendering an empty assistant bubble under an input it had already answered.
         run_settled = run_status in (RecipeRunState.completed, RecipeRunState.standby)
-        has_ui_tool_calls = bool(get_ui_tool_entries(state.get("final_prompt") or []))
+        has_ui_tool_calls = bool(get_ui_tool_entries(state.get("final_prompt")))
         if text or output_video or output_audio or has_ui_tool_calls or not run_settled:
             messages.append(
                 dict(

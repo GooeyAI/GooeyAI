@@ -8,6 +8,7 @@ from itertools import zip_longest
 import sentry_sdk
 
 from ai_models.models import AIModelSpec
+from bots.models import SavedRun
 from daras_ai_v2 import exceptions
 from daras_ai_v2.asr import run_translate, should_translate_lang
 from daras_ai_v2.language_model import (
@@ -26,7 +27,6 @@ from functions.ui_tools import complete_step_in_progress
 from functions.workflow_tools import DynamicLLMToolLoader
 
 if typing.TYPE_CHECKING:
-    from bots.models import SavedRun
     from recipes.VideoBots import VideoBotsPage
 
 
@@ -204,12 +204,11 @@ def llm_loop(
 
 
 def _reply_text(entry: dict, current_sr: SavedRun | None) -> str:
-    """Ask Gooey (a run with a builder SavedRun) keeps no thinking: not in its
-    chat, its history or its transcript."""
+    """Ask Gooey keeps no thinking: not in its chat, its history or its transcript."""
     from daras_ai_v2.bots import strip_thinking
 
     text = entry.get("content") or ""
-    if current_sr is None:
+    if current_sr is None or current_sr.surface != SavedRun.Surface.builder_prompt:
         return text
     return strip_thinking(text)
 

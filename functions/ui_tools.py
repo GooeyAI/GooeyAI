@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import typing
 from typing import Annotated, Literal, TypeVar
 
 from pydantic import (
@@ -12,6 +11,7 @@ from pydantic import (
 )
 
 from daras_ai_v2.language_model import ConversationEntry
+from daras_ai_v2.openapi_tricks import get_full_pydantic_schema
 from functions.base_llm_tool import BaseLLMTool
 
 Text200 = Annotated[
@@ -31,15 +31,19 @@ class AskUserQuestionLLMTool(BaseLLMTool):
             name=self.name,
             label="Ask User Question",
             description=(
-                "Ask the user 1-4 multiple choice questions when you need a decision "
-                "before continuing. Put all your questions in one call. Before the "
+                "Ask the user 1-4 multiple choice questions when an answer would "
+                "change what you build and you cannot infer it from the request or "
+                "the workflow. Do not ask when a sensible default exists or the user "
+                "said to go ahead; choose the default and say so. Ask once, before "
+                "you start, with all your questions in one call. Before the "
                 "call, write one short sentence saying what you are about to ask "
                 "and why; it stays in the chat after the card is answered and "
                 'must not repeat the questions. The card adds an "Other" '
                 "choice with a free-text box itself, so never include one in the "
                 "options. The user's answers arrive as their next message."
             ),
-            **tool_schema(AskUserQuestionArgs),
+            properties=get_full_pydantic_schema(AskUserQuestionArgs),
+            required=["questions"],
         )
 
     def call(self, **kwargs) -> dict:
@@ -56,7 +60,6 @@ class AskUserQuestionLLMTool(BaseLLMTool):
 class UpdateTodosLLMTool(BaseLLMTool):
     name = "update_todos"
     ui = "TodoList"
-    ends_turn = False
     disable_dynamic_loader = True
 
     def __init__(self):
@@ -64,11 +67,14 @@ class UpdateTodosLLMTool(BaseLLMTool):
             name=self.name,
             label="Update Todos",
             description=(
-                "Show the user your plan as a checklist. Send the whole list each "
-                "time you plan or finish a step. Mark one item in_progress while "
-                "you are working on it."
+                "Show the user your plan as a checklist when the work takes three "
+                "or more steps, such as find a template, configure, save, deploy. "
+                "Skip it for questions, explanations and one-step changes. Send the "
+                "whole list before the first step and again as each step finishes. "
+                "Mark one item in_progress while you are working on it."
             ),
-            **tool_schema(UpdateTodosArgs),
+            properties=get_full_pydantic_schema(UpdateTodosArgs),
+            required=["todos"],
         )
 
     def call(self, **kwargs) -> dict:
@@ -145,6 +151,11 @@ class QuestionOption(BaseModel):
 
 class Question(BaseModel):
     question: Text200
+    description: Text200 | None = Field(
+        None,
+        description="Context shown in smaller text below the question; "
+        "leave it out when the question is clear on its own.",
+    )
     header: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12)
     ]
@@ -163,6 +174,10 @@ class Todo(BaseModel):
 
 
 class UpdateTodosArgs(BaseModel):
+    title: Text200 | None = Field(
+        None,
+        description="One sentence on what you are about to do, shown above the list.",
+    )
     todos: list[Todo] = Field(max_length=20)
 
     @model_validator(mode="after")
@@ -170,24 +185,3 @@ class UpdateTodosArgs(BaseModel):
         if sum(todo.status == "in_progress" for todo in self.todos) > 1:
             raise ValueError("At most one todo can be in_progress")
         return self
-
-
-def tool_schema(args_model: type[BaseModel]) -> dict[str, typing.Any]:
-    """`properties`/`required` kwargs for BaseLLMTool, with $refs inlined
-    because several providers reject $defs."""
-    schema = args_model.model_json_schema()
-    defs = schema.pop("$defs", {})
-    return {
-        "properties": _inline_refs(schema["properties"], defs),
-        "required": schema["required"],
-    }
-
-
-def _inline_refs(node: object, defs: dict[str, typing.Any]) -> object:
-    if isinstance(node, list):
-        return [_inline_refs(item, defs) for item in node]
-    if not isinstance(node, dict):
-        return node
-    if "$ref" in node:
-        return _inline_refs(defs[node["$ref"].rsplit("/", 1)[-1]], defs)
-    return {k: _inline_refs(v, defs) for k, v in node.items()}

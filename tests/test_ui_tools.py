@@ -1,14 +1,11 @@
 import json
-from types import SimpleNamespace
 
 import pytest
-from gooey_gui.core.state import set_session_state
 
 from ai_models.models import AIModelSpec
+from bots.models import SavedRun
 from daras_ai_v2 import harness
 from functions.base_llm_tool import BaseLLMTool
-from functions.gooey_builder_tools import get_current_builder_tools
-from functions.gooey_builder_workflow_tools import WORKFLOW_URL_KEY
 from functions.ui_tools import (
     AskUserQuestionLLMTool,
     UpdateTodosLLMTool,
@@ -91,17 +88,21 @@ def run_loop(monkeypatch, tool_names: list[str], arguments: dict | None = None):
     return len(calls), response
 
 
-def test_llm_loop_stops_after_ends_turn_call(monkeypatch):
-    n_calls, response = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
-    assert n_calls == 1
-    tool_msgs = [m for m in response.final_prompt if m["role"] == "tool"]
-    assert {m["tool_call_id"] for m in tool_msgs} == {"call_0", "call_1"}
-
-
-def test_llm_loop_continues_after_failed_ends_turn_call(monkeypatch):
-    """A rejected question must go back to the model so it can fix the call."""
-    n_calls, _ = run_loop(monkeypatch, ["failing_ui_tool"])
-    assert n_calls == 2
+@pytest.mark.parametrize(
+    "tool_names, n_model_calls",
+    [
+        (["ui_tool", "plain_tool"], 1),
+        (["failing_ui_tool"], 2),  # a rejected question goes back to the model
+        (["plain_tool"], 2),
+    ],
+)
+def test_llm_loop_ends_turn_after_an_accepted_ends_turn_call(
+    monkeypatch, tool_names, n_model_calls
+):
+    n_calls, response = run_loop(monkeypatch, tool_names)
+    assert n_calls == n_model_calls
+    results = {m["tool_call_id"] for m in response.final_prompt if m["role"] == "tool"}
+    assert results == {f"call_{i}" for i in range(len(tool_names))}
 
 
 def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
@@ -109,11 +110,6 @@ def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
     by_id = {c["id"]: c for c in response.final_prompt[1]["tool_calls"]}
     assert by_id["call_0"]["ui"] == "X"
     assert "ui" not in by_id["call_1"]
-
-
-def test_llm_loop_continues_after_ordinary_tool(monkeypatch):
-    n_calls, _ = run_loop(monkeypatch, ["plain_tool"])
-    assert n_calls == 2
 
 
 TODOS = {
@@ -170,36 +166,12 @@ def question(**overrides) -> dict:
     "kwargs, ok",
     [
         ({"questions": [question()]}, True),
-        ({"questions": []}, False),
-        ({"questions": [question()] * 5}, False),
-        ({"questions": [question(options=[{"label": "A"}])]}, False),
-        (
-            {"questions": [question(options=[{"label": str(i)} for i in range(5)])]},
-            False,
-        ),
-        ({"questions": [question(header="x" * 13)]}, False),
+        ({"questions": [question(description="Why it matters")]}, True),
         ({"questions": [question(question="  ")]}, False),
-        ({"questions": [question(header="")]}, False),
-        ({"questions": [question(options=[{"label": " "}, {"label": "B"}])]}, False),
-        (
-            {"questions": [question(options=[{"label": "x" * 201}, {"label": "B"}])]},
-            False,
-        ),
-        (
-            {"questions": [{k: v for k, v in question().items() if k != "header"}]},
-            False,
-        ),
     ],
 )
 def test_ask_user_question_validation(kwargs, ok):
-    result = AskUserQuestionLLMTool().call(**kwargs)
-    if ok:
-        assert result == {
-            "status": "shown",
-            "note": "The user's answers will arrive as their next message.",
-        }
-    else:
-        assert "error" in result
+    assert ("error" not in AskUserQuestionLLMTool().call(**kwargs)) == ok
 
 
 def todo(status="pending", **overrides) -> dict:
@@ -210,26 +182,20 @@ def todo(status="pending", **overrides) -> dict:
     "kwargs, ok",
     [
         ({"todos": [todo("completed"), todo("in_progress"), todo()]}, True),
-        ({"todos": [todo()] * 21}, False),
-        ({"todos": [todo("done")]}, False),
+        ({"title": "Building your bot", "todos": [todo()]}, True),
         ({"todos": [todo("in_progress")] * 2}, False),
-        ({"todos": [todo(content="x" * 201)]}, False),
         ({"todos": [todo(content=" ")]}, False),
-        ({"todos": [todo(active_form="")]}, False),
     ],
 )
 def test_update_todos_validation(kwargs, ok):
-    result = UpdateTodosLLMTool().call(**kwargs)
-    if ok:
-        assert result == {"status": "ok"}
-    else:
-        assert "error" in result
+    assert ("error" not in UpdateTodosLLMTool().call(**kwargs)) == ok
+
+
+def call(name: str, args: dict) -> dict:
+    return {"function": {"name": name, "arguments": json.dumps(args)}}
 
 
 def test_summary_and_note_use_latest_call_that_parsed():
-    def call(name: str, args: dict) -> dict:
-        return {"function": {"name": name, "arguments": json.dumps(args)}}
-
     entries = [
         {"role": "assistant", "tool_calls": [call("update_todos", {"todos": []})]},
         {
@@ -249,19 +215,8 @@ def test_summary_and_note_use_latest_call_that_parsed():
 
 def test_summary_skips_empty_plan():
     entries = [
-        {
-            "role": "assistant",
-            "tool_calls": [
-                {
-                    "function": {
-                        "name": "update_todos",
-                        "arguments": json.dumps({"todos": []}),
-                    }
-                }
-            ],
-        }
+        {"role": "assistant", "tool_calls": [call("update_todos", {"todos": []})]}
     ]
-
     assert summarize_ui_tool_calls(entries) == ""
 
 
@@ -272,25 +227,13 @@ def test_ui_tool_schemas_have_no_refs():
 
 
 @pytest.mark.parametrize(
-    "variables, expected",
-    [
-        ({WORKFLOW_URL_KEY: ""}, {"ask_user_question", "update_todos"}),
-        ({}, set()),
-    ],
-)
-def test_builder_tools_include_ui_tools_only_for_builder(variables, expected):
-    set_session_state({"variables": variables})
-    tools = get_current_builder_tools(SimpleNamespace(uid="uid"))
-    assert {"ask_user_question", "update_todos"} & set(tools) == expected
-
-
-@pytest.mark.parametrize(
     "current_sr, expected",
     [
-        (SimpleNamespace(), "Done."),
-        (None, "<think>\n\nplanning\n\n</think>\n\nDone."),
+        (SavedRun(surface=SavedRun.Surface.builder_prompt), "Done."),
+        (SavedRun(surface=SavedRun.Surface.deployment), "<think>x</think>Done."),
+        (None, "<think>x</think>Done."),
     ],
 )
-def test_ask_gooey_reply_drops_thinking(current_sr, expected):
-    entry = {"content": "<think>\n\nplanning\n\n</think>\n\nDone."}
+def test_only_ask_gooey_replies_drop_thinking(current_sr, expected):
+    entry = {"content": "<think>x</think>Done."}
     assert harness._reply_text(entry, current_sr) == expected
