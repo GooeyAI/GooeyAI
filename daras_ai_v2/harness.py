@@ -94,12 +94,12 @@ def llm_loop(
             response.metrics = metrics
 
         output_text = [
-            "\n\n".join(filter(None, (prev_text, entry.get("content"))))
+            "\n\n".join(filter(None, (prev_text, _reply_text(entry, current_sr))))
             for prev_text, entry in zip_longest(
                 (prev_output_text or []), choices, fillvalue=""
             )
         ]
-        response.final_prompt[-1]["content"] = choices[0]["content"] or ""
+        response.final_prompt[-1]["content"] = _reply_text(choices[0], current_sr)
 
         tool_calls = choices[0].get("tool_calls")
         if tool_calls:
@@ -201,6 +201,17 @@ def llm_loop(
         current_sr=current_sr,
         active_tool_names=active_tool_names,
     )
+
+
+def _reply_text(entry: dict, current_sr: SavedRun | None) -> str:
+    """Ask Gooey (a run with a builder SavedRun) keeps no thinking: not in its
+    chat, its history or its transcript."""
+    from daras_ai_v2.bots import strip_thinking
+
+    text = entry.get("content") or ""
+    if current_sr is None:
+        return text
+    return strip_thinking(text)
 
 
 def output_translation_step(

@@ -32,9 +32,10 @@ class AskUserQuestionLLMTool(BaseLLMTool):
             label="Ask User Question",
             description=(
                 "Ask the user 1-4 multiple choice questions when you need a decision "
-                "before continuing. Put all your questions in one call. The card is "
-                "shown to the user on its own, so any text alongside it is optional "
-                'and must not repeat the questions. The card adds an "Other" '
+                "before continuing. Put all your questions in one call. Before the "
+                "call, write one short sentence saying what you are about to ask "
+                "and why; it stays in the chat after the card is answered and "
+                'must not repeat the questions. The card adds an "Other" '
                 "choice with a free-text box itself, so never include one in the "
                 "options. The user's answers arrive as their next message."
             ),
@@ -79,28 +80,26 @@ class UpdateTodosLLMTool(BaseLLMTool):
 
 
 def summarize_ui_tool_calls(entries: list[ConversationEntry]) -> str:
-    """The latest plan and question shown to the user, as text the model reads
-    back in history. Calls whose arguments don't parse were never shown."""
+    """The latest plan shown to the user, as text the model reads back in
+    history. A plan whose arguments don't parse was never shown."""
     todos = _latest_args(entries, UpdateTodosLLMTool.name, UpdateTodosArgs)
-    questions = _latest_args(entries, AskUserQuestionLLMTool.name, AskUserQuestionArgs)
-    sections = []
-    if todos and todos.todos:
-        sections.append(
-            "\n".join(
-                ["Plan:"]
-                + [f"- [{todo.status}] {todo.content}" for todo in todos.todos]
-            )
-        )
-    if questions:
-        sections.append(
-            "Asked the user:\n"
-            + "\n\n".join(
-                f"Q: {q.question}\nOptions: "
-                + " / ".join(option.label for option in q.options)
-                for q in questions.questions
-            )
-        )
-    return "\n\n".join(sections)
+    if not (todos and todos.todos):
+        return ""
+    return "\n".join(
+        ["Plan:"] + [f"- [{todo.status}] {todo.content}" for todo in todos.todos]
+    )
+
+
+def asked_questions_note(entries: list[ConversationEntry]) -> str:
+    """The questions a turn ended on, for a reply with no text of its own to
+    say what was asked once the card is gone."""
+    asked = _latest_args(entries, AskUserQuestionLLMTool.name, AskUserQuestionArgs)
+    if not asked:
+        return ""
+    return "\n".join(
+        ["Asked questions:"]
+        + [f"{i}. {q.question}" for i, q in enumerate(asked.questions, 1)]
+    )
 
 
 def complete_step_in_progress(entries: list[ConversationEntry]) -> None:

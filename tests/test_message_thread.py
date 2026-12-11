@@ -607,7 +607,7 @@ def test_chat_widget_saves_question_only_turn(db_fixtures):
     )
 
     assistant_msg = request_body["messages"][-1]
-    assert get_entry_text(assistant_msg) == _QUESTION_SUMMARY
+    assert get_entry_text(assistant_msg) == _QUESTION_NOTE
     assert assistant_msg["extra_content"]["display_content"] == ""
     assert assistant_msg["extra_content"]["ui_tool_calls"] == [
         {"role": "assistant", "content": "", "tool_calls": [question_call]},
@@ -732,7 +732,7 @@ def test_chat_widget_appends_ui_summary_after_text(db_fixtures):
         "Sure.\n\n"
         "Plan:\n"
         "- [completed] Search for today's Bangalore weather\n"
-        "- [in_progress] Write the poster prompt\n\n" + _QUESTION_SUMMARY
+        "- [in_progress] Write the poster prompt"
     )
     assert assistant_msg["extra_content"]["display_content"] == "Sure."
 
@@ -766,7 +766,7 @@ def test_chat_widget_keeps_translated_display_content(db_fixtures):
     )
 
     assistant_msg = request_body["messages"][-1]
-    assert assistant_msg["content"] == "Sure.\n\n" + _QUESTION_SUMMARY
+    assert assistant_msg["content"] == "Sure."
     assert assistant_msg["extra_content"]["display_content"] == "Bien sûr."
 
 
@@ -802,7 +802,7 @@ def test_ui_tool_calls_are_stripped_before_reaching_the_llm():
         [
             {
                 "role": "assistant",
-                "content": _QUESTION_SUMMARY,
+                "content": _QUESTION_NOTE,
                 "extra_content": {
                     "ui_tool_calls": [
                         {
@@ -823,7 +823,7 @@ def test_ui_tool_calls_are_stripped_before_reaching_the_llm():
         ]
     )
 
-    assert body == [{"role": "assistant", "content": _QUESTION_SUMMARY}]
+    assert body == [{"role": "assistant", "content": _QUESTION_NOTE}]
 
 
 def test_extra_content_schema_includes_run_metadata():
@@ -1175,11 +1175,7 @@ _QUESTION_ARGS = {
         }
     ]
 }
-_QUESTION_SUMMARY = (
-    "Asked the user:\n"
-    "Q: Which channel should the bot run on?\n"
-    "Options: WhatsApp / Web widget"
-)
+_QUESTION_NOTE = "Asked questions:\n1. Which channel should the bot run on?"
 _TODOS_ARGS = {
     "todos": [
         {

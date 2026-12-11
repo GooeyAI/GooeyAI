@@ -12,6 +12,7 @@ from functions.gooey_builder_workflow_tools import WORKFLOW_URL_KEY
 from functions.ui_tools import (
     AskUserQuestionLLMTool,
     UpdateTodosLLMTool,
+    asked_questions_note,
     summarize_ui_tool_calls,
 )
 from recipes.VideoBots import VideoBotsPage
@@ -41,13 +42,14 @@ def make_tools() -> dict[str, BaseLLMTool]:
         "failing_ui_tool": FailingUiTool("failing_ui_tool", "Ui", "d", {}),
         "plain_tool": PlainTool("plain_tool", "Plain", "d", {}),
         UpdateTodosLLMTool.name: UpdateTodosLLMTool(),
+        AskUserQuestionLLMTool.name: AskUserQuestionLLMTool(),
     }
 
 
 def run_loop(monkeypatch, tool_names: list[str], arguments: dict | None = None):
     """Run llm_loop where the model calls `tool_names` once, then ends.
 
-    Returns (number of model calls, final_prompt)."""
+    Returns (number of model calls, response)."""
     calls = []
 
     def fake_run_language_model(**kwargs):
@@ -86,13 +88,13 @@ def run_loop(monkeypatch, tool_names: list[str], arguments: dict | None = None):
             tools_by_name=make_tools(),
         )
     )
-    return len(calls), response.final_prompt
+    return len(calls), response
 
 
 def test_llm_loop_stops_after_ends_turn_call(monkeypatch):
-    n_calls, prompt = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
+    n_calls, response = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
     assert n_calls == 1
-    tool_msgs = [m for m in prompt if m["role"] == "tool"]
+    tool_msgs = [m for m in response.final_prompt if m["role"] == "tool"]
     assert {m["tool_call_id"] for m in tool_msgs} == {"call_0", "call_1"}
 
 
@@ -103,8 +105,8 @@ def test_llm_loop_continues_after_failed_ends_turn_call(monkeypatch):
 
 
 def test_llm_loop_tags_ui_only_on_ui_tools(monkeypatch):
-    _, prompt = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
-    by_id = {c["id"]: c for c in prompt[1]["tool_calls"]}
+    _, response = run_loop(monkeypatch, ["ui_tool", "plain_tool"])
+    by_id = {c["id"]: c for c in response.final_prompt[1]["tool_calls"]}
     assert by_id["call_0"]["ui"] == "X"
     assert "ui" not in by_id["call_1"]
 
@@ -138,13 +140,21 @@ def latest_todo_statuses(prompt: list[dict]) -> list[str]:
 
 def test_final_reply_completes_the_step_in_progress(monkeypatch):
     """The final reply is the last step's work, and no tool call can follow it."""
-    _, prompt = run_loop(monkeypatch, [UpdateTodosLLMTool.name], TODOS)
-    assert latest_todo_statuses(prompt) == ["completed", "completed", "pending"]
+    _, response = run_loop(monkeypatch, [UpdateTodosLLMTool.name], TODOS)
+    assert latest_todo_statuses(response.final_prompt) == [
+        "completed",
+        "completed",
+        "pending",
+    ]
 
 
 def test_question_turn_leaves_the_step_in_progress(monkeypatch):
-    _, prompt = run_loop(monkeypatch, [UpdateTodosLLMTool.name, "ui_tool"], TODOS)
-    assert latest_todo_statuses(prompt) == ["completed", "in_progress", "pending"]
+    _, response = run_loop(monkeypatch, [UpdateTodosLLMTool.name, "ui_tool"], TODOS)
+    assert latest_todo_statuses(response.final_prompt) == [
+        "completed",
+        "in_progress",
+        "pending",
+    ]
 
 
 def question(**overrides) -> dict:
@@ -216,7 +226,7 @@ def test_update_todos_validation(kwargs, ok):
         assert "error" in result
 
 
-def test_summary_uses_latest_call_that_parsed():
+def test_summary_and_note_use_latest_call_that_parsed():
     def call(name: str, args: dict) -> dict:
         return {"function": {"name": name, "arguments": json.dumps(args)}}
 
@@ -226,16 +236,15 @@ def test_summary_uses_latest_call_that_parsed():
             "role": "assistant",
             "tool_calls": [
                 call("update_todos", {"todos": [todo("in_progress")]}),
-                call("ask_user_question", {"questions": [question(), question()]}),
+                call("ask_user_question", {"questions": [question()]}),
             ],
         },
         {"role": "assistant", "tool_calls": [call("update_todos", {"todos": "x"})]},
+        {"role": "assistant", "tool_calls": [call("ask_user_question", {})]},
     ]
 
-    assert summarize_ui_tool_calls(entries) == (
-        "Plan:\n- [in_progress] Do it\n\n"
-        "Asked the user:\nQ: Which one?\nOptions: A / B\n\nQ: Which one?\nOptions: A / B"
-    )
+    assert summarize_ui_tool_calls(entries) == "Plan:\n- [in_progress] Do it"
+    assert asked_questions_note(entries) == "Asked questions:\n1. Which one?"
 
 
 def test_summary_skips_empty_plan():
@@ -273,3 +282,15 @@ def test_builder_tools_include_ui_tools_only_for_builder(variables, expected):
     set_session_state({"variables": variables})
     tools = get_current_builder_tools(SimpleNamespace(uid="uid"))
     assert {"ask_user_question", "update_todos"} & set(tools) == expected
+
+
+@pytest.mark.parametrize(
+    "current_sr, expected",
+    [
+        (SimpleNamespace(), "Done."),
+        (None, "<think>\n\nplanning\n\n</think>\n\nDone."),
+    ],
+)
+def test_ask_gooey_reply_drops_thinking(current_sr, expected):
+    entry = {"content": "<think>\n\nplanning\n\n</think>\n\nDone."}
+    assert harness._reply_text(entry, current_sr) == expected

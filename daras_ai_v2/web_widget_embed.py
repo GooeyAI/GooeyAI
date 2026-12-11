@@ -16,7 +16,7 @@ from daras_ai_v2.language_model import (
 )
 from daras_ai_v2.language_model_openai_audio import is_realtime_audio_url
 from functions.base_llm_tool import is_error_output
-from functions.ui_tools import summarize_ui_tool_calls
+from functions.ui_tools import asked_questions_note, summarize_ui_tool_calls
 
 
 def load_chat_widget_lib():
@@ -68,8 +68,10 @@ def build_chat_widget_input_request_body(
     prev_output = (state.get("raw_output_text") or [""])[0]
     ui_entries = get_ui_tool_entries(state.get("final_prompt"))
     # The model also reads what its widgets showed; the chat shows prev_output.
+    # A reply with no text of its own keeps the questions it asked.
+    asked = "" if prev_output else asked_questions_note(ui_entries)
     content = "\n\n".join(
-        filter(None, [prev_output, summarize_ui_tool_calls(ui_entries)])
+        filter(None, [prev_output, asked, summarize_ui_tool_calls(ui_entries)])
     )
     if prev_chat_input and content:
         user_entry = format_chat_entry(
