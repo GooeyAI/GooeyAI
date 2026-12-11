@@ -47,6 +47,7 @@ from daras_ai_v2.doc_search_settings_widgets import (
 )
 from daras_ai_v2.embedding_model import EmbeddingModels, create_embeddings_cached
 from daras_ai_v2.exceptions import UserError, call_cmd, raise_for_status
+from daras_ai_v2.user_url_requests import get_user_url, request_user_url
 from daras_ai_v2.functional import (
     apply_parallel,
     flatmap_parallel_ascompleted,
@@ -497,9 +498,9 @@ def doc_url_to_file_metadata(f_url: str) -> FileMetadata:
                 timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC
             )
         try:
-            r = requests.head(f_url, **kwargs)
+            r = request_user_url("HEAD", f_url, allow_redirects=False, **kwargs)
             if r.status_code == 405:
-                r = requests.get(f_url, **kwargs, stream=True)
+                r = get_user_url(f_url, **kwargs, stream=True)
                 r.close()
             raise_for_status(r)
         except requests.RequestException as e:
@@ -981,7 +982,7 @@ def download_content_bytes(
             kwargs = {}
         else:
             kwargs = requests_scraping_kwargs()
-        r = requests.get(f_url, **kwargs)
+        r = get_user_url(f_url, **kwargs)
         raise_for_status(r, is_user_url=is_user_url)
     except requests.RequestException as e:
         logger.warning(f"ignore error while downloading {f_url}: {e}")

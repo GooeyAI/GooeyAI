@@ -1,12 +1,12 @@
 import typing
 
 import gooey_gui as gui
-import requests
 from pydantic import BaseModel
 
 from bots.models import Workflow
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.exceptions import UserError, raise_for_status
+from daras_ai_v2.user_url_requests import get_user_url
 from daras_ai_v2.img_model_settings_widgets import img_model_settings
 from daras_ai_v2.loom_video_widget import youtube_video
 from daras_ai_v2.preview_img import media_preview_img
@@ -227,7 +227,7 @@ class Img2ImgPage(BasePage):
         else:
             init_images_bytes = []
             for img_url in init_images:
-                r = requests.get(img_url)
+                r = get_user_url(img_url)
                 raise_for_status(r, is_user_url=True)
                 init_images_bytes.append(r.content)
             state["output_images"] = yield from img2img(
