@@ -74,7 +74,7 @@ export function RecipeAbout({
             <img
               className={clsx(
                 "v2-about-identity-photo",
-                heading_photo_circle && "v2-about-identity-photo-circle"
+                heading_photo_circle && "v2-about-circle"
               )}
               src={heading_photo_url}
               alt=""
@@ -138,11 +138,11 @@ export function RecipeAbout({
               {!!sdgs.length && (
                 <div className="v2-about-group">
                   <h3 className="v2-about-section-title">SDG</h3>
-                  <div className="v2-about-sdgs">
+                  <div className="v2-about-cards">
                     {sdgs.map((sdg) => (
                       <a
                         key={sdg.number}
-                        className="v2-about-sdg"
+                        className="v2-about-card v2-about-card--sdg"
                         href={sdg.href}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -157,9 +157,9 @@ export function RecipeAbout({
               {!!stats && (
                 <div className="v2-about-group">
                   <h3 className="v2-about-section-title">{stats.title}</h3>
-                  <div className="v2-about-stats">
+                  <div className="v2-about-cards">
                     {stats.cards.map((card, i) => (
-                      <div key={i} className="v2-about-stat">
+                      <div key={i} className="v2-about-card">
                         <span className="v2-about-stat-value">
                           {card.value}
                         </span>
@@ -337,7 +337,7 @@ function GroupBlock({
       {/* The column count follows the cards rather than `auto-fill`, which materialises
           every track that fits and made a two-card group as wide as a six-card one. */}
       <div
-        className="v2-about-meta"
+        className="v2-about-cards v2-about-cards--grid"
         style={
           {
             "--v2-about-cols": Math.min(group.cards.length, MAX_COLS),
@@ -391,7 +391,7 @@ function MetaCard({
     case "link":
       return (
         <a
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-card--meta"
           href={card.target.href}
           style={accent}
         >
@@ -404,7 +404,7 @@ function MetaCard({
       return (
         <button
           type="submit"
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-card--meta"
           name={submitIntentKey}
           value={card.target.value}
           style={accent}
@@ -417,7 +417,7 @@ function MetaCard({
       return (
         <button
           type="button"
-          className="v2-about-meta-card"
+          className="v2-about-card v2-about-card--meta"
           onClick={() => {
             selectLayout(
               layoutForEditorPane(
@@ -472,10 +472,7 @@ function MediaSlot({ media }: { media: AboutMedia }) {
     case "photo":
       return (
         <img
-          className={clsx(
-            "v2-about-photo",
-            media.circle && "v2-about-photo-circle"
-          )}
+          className={clsx("v2-about-photo", media.circle && "v2-about-circle")}
           src={media.url}
           alt=""
         />
