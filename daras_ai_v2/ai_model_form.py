@@ -90,18 +90,17 @@ def build_combined_input_schema(
     ordered_fields = list(schema.get("x-fal-order-properties") or list(common_fields))
     ordered_fields.sort(key=lambda x: x not in required_fields)
     # fields are copied out of the openapi doc, so inline their component refs
-    defs = {
-        f"#/components/schemas/{key}": value
-        for key, value in document.get("components", {}).get("schemas", {}).items()
-    }
+    defs = collect_schema_defs(document) | collect_schema_defs(schema)
 
     properties = {}
     required = []
     for name in ordered_fields:
         if name not in common_fields or name in skip_fields:
             continue
-        properties[name] = inline_pydantic_schema_refs(
-            copy.deepcopy(schema["properties"][name]), copy.deepcopy(defs)
+        properties[name] = drop_unresolved_refs(
+            inline_pydantic_schema_refs(
+                copy.deepcopy(schema["properties"][name]), copy.deepcopy(defs)
+            )
         )
         if name in required_fields:
             required.append(name)
@@ -110,6 +109,50 @@ def build_combined_input_schema(
     if required:
         ret["required"] = required
     return ret
+
+
+def collect_schema_defs(document: dict) -> dict[str, typing.Any]:
+    """
+    Map every local $ref target in an openapi doc or a bare json schema to its definition.
+    A model's schema can be the full fal openapi doc, or just its request schema,
+    which may keep its definitions under $defs or definitions instead of components.
+    """
+    defs = {}
+    for prefix, container in (
+        ("#/components/schemas/", document.get("components", {}).get("schemas")),
+        ("#/$defs/", document.get("$defs")),
+        ("#/definitions/", document.get("definitions")),
+    ):
+        for key, value in (container or {}).items():
+            defs[prefix + key] = value
+    return defs
+
+
+def drop_unresolved_refs(schema: typing.Any) -> typing.Any:
+    """
+    Remove any $ref that could not be inlined.
+    The tool schema is sent without its definitions, so a dangling $ref makes
+    strict providers (e.g. Gemini) reject the whole request.
+    An anyOf / oneOf branch that was nothing but a dangling $ref is dropped,
+    instead of being left as an empty schema that accepts anything.
+    """
+    match schema:
+        case dict():
+            ret = {}
+            for key, value in schema.items():
+                if key == "$ref":
+                    continue
+                value = drop_unresolved_refs(value)
+                if key in ("anyOf", "oneOf") and isinstance(value, list):
+                    value = [branch for branch in value if branch != {}]
+                    if not value:
+                        continue
+                ret[key] = value
+            return ret
+        case list():
+            return [drop_unresolved_refs(item) for item in schema]
+        case _:
+            return schema
 
 
 def render_field(*, field: dict, name: str, label: str, value: typing.Any, key: str):
