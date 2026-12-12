@@ -4,13 +4,12 @@ import copy
 import json
 import typing
 from textwrap import dedent
-from urllib.parse import quote
+from urllib.parse import unquote
 
 import gooey_gui as gui
 
 from ai_models.models import AIModelSpec
 from daras_ai_v2 import icons
-from daras_ai_v2.openapi_tricks import inline_pydantic_schema_refs
 from daras_ai_v2.safety_checker import safety_checker
 from daras_ai_v2.variables_widget import render_prompt_vars
 
@@ -91,7 +90,7 @@ def build_combined_input_schema(
     ordered_fields = list(schema.get("x-fal-order-properties") or list(common_fields))
     ordered_fields.sort(key=lambda x: x not in required_fields)
     # fields are copied out of the openapi doc, so inline their component refs
-    defs = resolvable_schema_defs(
+    defs = drop_recursive_defs(
         collect_schema_defs(document) | collect_schema_defs(schema)
     )
 
@@ -100,11 +99,7 @@ def build_combined_input_schema(
     for name in ordered_fields:
         if name not in common_fields or name in skip_fields:
             continue
-        # refs nobody can resolve are removed first, so the inliner never meets one
-        properties[name] = inline_pydantic_schema_refs(
-            drop_unresolved_refs(copy.deepcopy(schema["properties"][name]), defs),
-            copy.deepcopy(defs),
-        )
+        properties[name] = expand_schema(schema["properties"][name], defs)
         if name in required_fields:
             required.append(name)
 
@@ -126,145 +121,186 @@ def collect_schema_defs(document: dict) -> dict[str, typing.Any]:
         ("#/$defs/", document.get("$defs")),
         ("#/definitions/", document.get("definitions")),
     ):
-        for name, value in (container or {}).items():
-            # a json pointer escapes "~" and "/", and a uri fragment may percent-encode
-            escaped = name.replace("~", "~0").replace("/", "~1")
-            for spelling in (name, escaped, quote(escaped, safe="~")):
-                defs[prefix + spelling] = value
+        if not isinstance(container, dict):
+            continue
+        for name, value in container.items():
+            defs[prefix + name] = value
     return defs
 
 
-# values of these keywords are instance data, so a "$ref" key in there is data, not a ref
-INSTANCE_DATA_KEYWORDS = frozenset({"default", "enum", "const", "example", "examples"})
-# values of these keywords map arbitrary names to schemas, so the names are not keywords
-SCHEMA_MAP_KEYWORDS = frozenset(
-    {"properties", "patternProperties", "$defs", "definitions"}
-)
-ANNOTATION_KEYWORDS = frozenset(
-    {"title", "description", "deprecated", "readOnly", "writeOnly", "$comment"}
-    | INSTANCE_DATA_KEYWORDS
-)
-
-
-def resolvable_schema_defs(defs: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def drop_recursive_defs(defs: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """
-    Keep only the definitions that the inliner can expand without help.
-    inline_pydantic_schema_refs has no cycle guard, follows an alias definition
-    (a def that is only a $ref) for one hop, and gives up on a node as soon as
-    one of its refs is unknown, so hand it defs where none of that can happen:
-    cyclic defs are left out, aliases are flattened, and refs to defs that are
-    not left are removed.
+    Leave out every definition that leads back to itself, so a ref to it is removed.
+    It has no finite expansion, and expanding it part of the way grows factorially
+    when several definitions refer to each other.
     """
-    refs = {key: collect_refs(value) for key, value in defs.items()}
-    known = {key: value for key, value in defs.items() if not reaches_itself(key, refs)}
-    flat = {key: flatten_alias(key, known) for key in known}
-    return {key: drop_unresolved_refs(value, known) for key, value in flat.items()}
+    edges = {
+        key: {ref_target(ref) for ref in schema_refs(value)}
+        for key, value in defs.items()
+    }
+    return {
+        key: value for key, value in defs.items() if not leads_to_itself(key, edges)
+    }
 
 
-def reaches_itself(start: str, refs: dict[str, set[str]]) -> bool:
-    stack = list(refs[start])
+def leads_to_itself(start: str, edges: dict[str, set[str | None]]) -> bool:
     seen = set()
+    stack = list(edges[start])
     while stack:
         key = stack.pop()
         if key == start:
             return True
-        if key in seen or key not in refs:
-            continue
-        seen.add(key)
-        stack.extend(refs[key])
+        if key in edges and key not in seen:
+            seen.add(key)
+            stack.extend(edges[key])
     return False
 
 
-def collect_refs(schema: typing.Any) -> set[str]:
-    match schema:
-        case dict():
-            refs = set()
-            for key, value in schema.items():
-                if key == "$ref" and isinstance(value, str):
-                    refs.add(value)
-                elif key in INSTANCE_DATA_KEYWORDS:
-                    continue
-                elif key in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
-                    for sub in value.values():
-                        refs |= collect_refs(sub)
-                else:
-                    refs |= collect_refs(value)
-            return refs
-        case list():
-            return set().union(*map(collect_refs, schema))
-        case _:
-            return set()
+def schema_refs(schema: typing.Any) -> list[typing.Any]:
+    """Every $ref in a schema position, the same positions expand_schema walks."""
+    if isinstance(schema, list):
+        return [ref for item in schema for ref in schema_refs(item)]
+    if not isinstance(schema, dict):
+        return []
+    refs = [schema["$ref"]] if "$ref" in schema else []
+    for key, value in schema.items():
+        if key in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
+            refs += schema_refs(list(value.values()))
+        elif key in SUBSCHEMA_KEYWORDS:
+            refs += schema_refs(value)
+    return refs
 
 
-def flatten_alias(key: str, known: dict[str, typing.Any]) -> typing.Any:
-    """Replace a def that is only a $ref to another def by that def's content."""
-    value = known[key]
-    target = value.get("$ref") if isinstance(value, dict) else None
-    if not isinstance(target, str) or target not in known:
-        return value
-    # same precedence as the inliner: keywords next to the $ref win
-    return flatten_alias(target, known) | {
-        name: sub for name, sub in value.items() if name != "$ref"
+# keywords whose value is a map of names to schemas, so the names are not keywords
+SCHEMA_MAP_KEYWORDS = frozenset(
+    {
+        "properties",
+        "patternProperties",
+        "dependentSchemas",
+        "dependencies",
+        "$defs",
+        "definitions",
     }
+)
+# keywords whose value is a schema or a list of schemas
+SUBSCHEMA_KEYWORDS = frozenset(
+    {
+        "anyOf",
+        "oneOf",
+        "allOf",
+        "prefixItems",
+        "items",
+        "additionalItems",
+        "additionalProperties",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+        "contains",
+        "contentSchema",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+    }
+)
+# keywords that constrain nothing, so a branch made of only these and a $ref is just the $ref
+ANNOTATION_KEYWORDS = frozenset(
+    {
+        "title",
+        "description",
+        "default",
+        "example",
+        "examples",
+        "deprecated",
+        "readOnly",
+        "writeOnly",
+        "$comment",
+    }
+)
 
 
-def drop_unresolved_refs(
-    schema: typing.Any, known: typing.Container[str]
-) -> typing.Any:
+def expand_schema(schema: typing.Any, defs: dict[str, typing.Any]) -> typing.Any:
     """
-    Remove every $ref that does not point at a def in `known`.
-    The tool schema is sent without its definitions, so a dangling $ref makes
-    strict providers (e.g. Gemini) reject the whole request.
-    A branch of anyOf / oneOf / allOf that was nothing but a dangling $ref is
+    Copy a schema with every $ref replaced by its definition.
+    The tool schema is sent without its definitions, so a $ref left in it makes
+    strict providers (e.g. Gemini) reject the whole request. A $ref that has no
+    definition in `defs` is removed. `defs` must not contain recursive definitions.
+    Only positions that hold schemas are walked: a "$ref" key anywhere else,
+    such as inside a default or enum value, is data and is copied as it is.
+    A branch of anyOf / oneOf / allOf that was nothing but a removed $ref is
     dropped, instead of being left as an empty schema that accepts anything.
     If that leaves an optional field with only its null branch, the union is
     dropped too, instead of telling the model the field must be null.
+    A not / if / contains that was nothing but a removed $ref is dropped as well,
+    because left empty it would reverse its meaning.
     """
-    match schema:
-        case dict():
-            ret = {}
-            for key, value in schema.items():
-                if key == "$ref":
-                    if isinstance(value, str) and value in known:
-                        ret[key] = value
+    if isinstance(schema, list):
+        return [expand_schema(item, defs) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+
+    ret = {}
+    for key, value in schema.items():
+        if key == "$ref":
+            continue
+        if key in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
+            ret[key] = {name: expand_schema(sub, defs) for name, sub in value.items()}
+            continue
+        if key not in SUBSCHEMA_KEYWORDS:
+            ret[key] = copy.deepcopy(value)
+            continue
+        if key in ("not", "if", "then", "else", "contains"):
+            condition = schema.get("if" if key in ("then", "else") else key)
+            if is_dangling_branch(condition, defs):
+                continue
+        if key in ("anyOf", "oneOf", "allOf") and isinstance(value, list):
+            kept = [branch for branch in value if not is_dangling_branch(branch, defs)]
+            expanded = expand_schema(kept, defs)
+            if len(kept) < len(value):
+                only_null = key != "allOf" and all(
+                    isinstance(branch, dict)
+                    and branch.get("type") in ("null", ["null"])
+                    for branch in expanded
+                )
+                if not kept or only_null:
                     continue
-                if key in INSTANCE_DATA_KEYWORDS:
-                    ret[key] = value
-                    continue
-                if key in SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
-                    ret[key] = {
-                        name: drop_unresolved_refs(sub, known)
-                        for name, sub in value.items()
-                    }
-                    continue
-                if key in ("anyOf", "oneOf", "allOf") and isinstance(value, list):
-                    kept = [
-                        branch
-                        for branch in value
-                        if not is_dangling_branch(branch, known)
-                    ]
-                    only_null = key != "allOf" and all(
-                        branch == {"type": "null"} for branch in kept
-                    )
-                    if len(kept) < len(value) and (not kept or only_null):
-                        continue
-                    value = kept
-                ret[key] = drop_unresolved_refs(value, known)
-            return ret
-        case list():
-            return [drop_unresolved_refs(item, known) for item in schema]
-        case _:
-            return schema
+            ret[key] = expanded
+            continue
+        ret[key] = expand_schema(value, defs)
+
+    ref = ref_target(schema.get("$ref"))
+    if ref not in defs:
+        return ret
+    target = expand_schema(defs[ref], defs)
+    if target is False:
+        # a schema that accepts nothing has no other spelling as an object
+        return {"not": {}} | ret
+    if not isinstance(target, dict):
+        return ret
+    # keywords written next to the $ref win over the definition's, and stay first
+    return ret | {name: sub for name, sub in target.items() if name not in ret}
 
 
-def is_dangling_branch(branch: typing.Any, known: typing.Container[str]) -> bool:
-    """A branch that points at a ref nobody can resolve and says nothing else but annotations."""
-    if not isinstance(branch, dict) or "$ref" not in branch:
-        return False
-    ref = branch["$ref"]
-    return not (isinstance(ref, str) and ref in known) and set(branch) <= (
-        ANNOTATION_KEYWORDS | {"$ref"}
-    )
+def is_dangling_branch(branch: typing.Any, defs: dict[str, typing.Any]) -> bool:
+    """A branch whose $ref leads nowhere and which says nothing else but annotations."""
+    while (
+        isinstance(branch, dict)
+        and "$ref" in branch
+        and branch.keys() <= ANNOTATION_KEYWORDS | {"$ref"}
+    ):
+        ref = ref_target(branch["$ref"])
+        if ref not in defs:
+            return True
+        # follow an alias to see whether it ends anywhere
+        branch = defs[ref]
+    return False
+
+
+def ref_target(ref: typing.Any) -> str | None:
+    """Undo the uri and json pointer escapes in a $ref, to match a definition's name."""
+    if not isinstance(ref, str):
+        return None
+    return unquote(ref).replace("~1", "/").replace("~0", "~")
 
 
 def render_field(*, field: dict, name: str, label: str, value: typing.Any, key: str):

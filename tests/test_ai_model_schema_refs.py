@@ -46,7 +46,7 @@ def test_definitions_container_and_oneof_are_resolved():
     assert _image_size(schema)["oneOf"][0]["title"] == "ImageSize"
 
 
-def test_recursive_defs_are_cut_instead_of_overflowing_the_stack():
+def test_recursive_defs_are_removed_instead_of_overflowing_the_stack():
     node = {"type": "object", "properties": {"child": {"$ref": "#/$defs/Node"}}}
     request = _bare_request({"tree": {"$ref": "#/$defs/Node"}}, defs={"Node": node})
     schema = _tool_schema(request)
@@ -147,6 +147,96 @@ def test_an_optional_ref_field_is_not_left_null_only():
     field = {"anyOf": anyof, "default": None}
     schema = _tool_schema(_bare_request({"v": field}))
     assert schema["properties"]["v"] == {"default": None}
+
+
+def test_a_ref_inside_a_default_value_is_not_expanded():
+    default = {"$ref": "#/$defs/Value"}
+    defs = {"Value": {"type": "object", "default": default}}
+    schema = _tool_schema(_bare_request({"v": {"$ref": "#/$defs/Value"}}, defs=defs))
+    assert schema["properties"]["v"] == {"type": "object", "default": default}
+
+
+def test_an_encoded_ref_does_not_match_a_literal_percent_name():
+    defs = {"a b": {"type": "string"}, "a%20b": {"type": "integer"}}
+    request = _bare_request(
+        {"x": {"$ref": "#/$defs/a%20b"}, "y": {"$ref": "#/$defs/a%2520b"}}, defs=defs
+    )
+    properties = _tool_schema(request)["properties"]
+    assert properties == {"x": {"type": "string"}, "y": {"type": "integer"}}
+
+
+def test_a_dangling_ref_next_to_an_enum_keeps_the_enum():
+    anyof = [{"$ref": "#/nope", "enum": ["x"]}, {"type": "integer"}]
+    schema = _tool_schema(_bare_request({"v": {"anyOf": anyof}}))
+    assert schema["properties"]["v"]["anyOf"] == [{"enum": ["x"]}, {"type": "integer"}]
+
+
+def test_boolean_and_empty_definitions_are_expanded():
+    defs = {"Never": False, "Alias": {"$ref": "#/$defs/Never"}, "Any": {}}
+    request = _bare_request(
+        {"n": {"$ref": "#/$defs/Alias"}, "a": {"$ref": "#/$defs/Any"}}, defs=defs
+    )
+    assert _tool_schema(request)["properties"] == {"n": {"not": {}}, "a": {}}
+
+
+def test_an_annotated_null_branch_is_not_left_alone_either():
+    anyof = [{"$ref": "#/nope"}, {"type": "null", "description": "optional"}]
+    schema = _tool_schema(_bare_request({"v": {"anyOf": anyof}}))
+    assert schema["properties"]["v"] == {}
+
+
+def test_a_branch_that_aliases_nothing_is_dropped():
+    defs = {"A": {"$ref": "#/nope"}}
+    anyof = [{"$ref": "#/$defs/A"}, {"type": "string"}]
+    schema = _tool_schema(_bare_request({"v": {"anyOf": anyof}}, defs=defs))
+    assert schema["properties"]["v"]["anyOf"] == [{"type": "string"}]
+
+
+def test_the_model_schema_is_not_modified():
+    request = _request_schema()
+    request["$defs"] = {"ImageSize": IMAGE_SIZE}
+    before = json.dumps(request)
+    _tool_schema(request)["properties"]["image_size"]["anyOf"].clear()
+    assert json.dumps(request) == before
+
+
+def test_defs_that_all_refer_to_each_other_do_not_blow_up():
+    defs = {
+        f"N{i}": {"properties": {f"to{j}": {"$ref": f"#/$defs/N{j}"} for j in range(9)}}
+        for i in range(9)
+    }
+    schema = _tool_schema(_bare_request({"v": {"$ref": "#/$defs/N0"}}, defs=defs))
+    assert schema["properties"]["v"] == {}
+
+
+def test_keywords_next_to_a_ref_stay_first():
+    field = {"$ref": "#/$defs/S", "description": "d"}
+    defs = {"S": {"type": "string", "title": "S"}}
+    schema = _tool_schema(_bare_request({"v": field}, defs=defs))
+    assert list(schema["properties"]["v"]) == ["description", "type", "title"]
+
+
+def test_a_ref_to_a_null_definition_does_not_leave_a_field_null_only():
+    anyof = [{"$ref": "#/nope"}, {"$ref": "#/$defs/Null"}]
+    request = _bare_request({"v": {"anyOf": anyof}}, defs={"Null": {"type": "null"}})
+    assert _tool_schema(request)["properties"]["v"] == {}
+
+
+def test_a_condition_that_cannot_be_resolved_is_dropped_not_emptied():
+    field = {
+        "type": "string",
+        "not": {"$ref": "#/nope"},
+        "if": {"$ref": "#/nope"},
+        "then": {"maxLength": 1},
+    }
+    schema = _tool_schema(_bare_request({"v": field}))
+    assert schema["properties"]["v"] == {"type": "string"}
+
+
+def test_defs_that_are_not_an_object_are_ignored():
+    request = _bare_request({"v": {"type": "string"}})
+    request["$defs"] = [1]
+    assert _tool_schema(request)["properties"]["v"] == {"type": "string"}
 
 
 _SIZE_REF = "#/components/schemas/ImageSize"
