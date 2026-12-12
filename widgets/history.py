@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from html import escape as escape_html
+
 from furl import furl
 from starlette.requests import Request
 
@@ -24,6 +26,7 @@ from routers.root import get_og_url_path, sidebar_page_wrapper
 from widgets.surface_filters import (
     DEFAULT_SURFACE,
     SURFACE_ICONS,
+    can_list_workspace_runs,
     parse_surface,
     surface_label,
     visible_surfaces,
@@ -72,7 +75,7 @@ def render(
         raise gui.RedirectException(_surface_href(DEFAULT_SURFACE, workflow))
 
     workspace = get_current_workspace(user, request.session)
-    mine_only = request.query_params.get(OWNER_PARAM, OWNER_ME) != OWNER_ALL
+    mine_only = _is_mine_only(user, workspace, surface, request)
     cards, load_more_href = _load_history(
         user=user,
         workspace=workspace,
@@ -88,12 +91,24 @@ def render(
                 user, workspace, surface, workflow, mine_only
             ),
             workflow_options=_build_workflow_options(surface, workflow, mine_only),
-            surface_tabs=_build_surface_tabs(surface, surfaces, workflow, mine_only),
+            surface_tabs=_build_surface_tabs(surface, surfaces, workflow),
             cards=cards,
             load_more_href=load_more_href,
             empty_message=f"No {surface_label(surface).lower()} yet.",
         )
     )
+
+
+def _is_mine_only(
+    user: AppUser,
+    workspace: Workspace,
+    surface: SavedRun.Surface,
+    request: Request,
+) -> bool:
+    # ?for=all is ignored wherever the toggle isn't offered
+    if not _can_list_teammates_runs(user, workspace, surface):
+        return True
+    return request.query_params.get(OWNER_PARAM, OWNER_ME) != OWNER_ALL
 
 
 def _build_owner_options(
@@ -103,15 +118,15 @@ def _build_owner_options(
     workflow: Workflow | None,
     mine_only: bool,
 ) -> list[SurfaceTabData]:
-    # a personal workspace holds nobody else's runs, so there is nothing to choose between
-    if workspace.is_personal:
+    if not _can_list_teammates_runs(user, workspace, surface):
         return []
+    photo_url = escape_html(user.get_photo())
     return [
         SurfaceTabData(
             id=OWNER_ME,
             title="Just me",
             icon=(
-                f'<img src="{user.get_photo()}" alt=""'
+                f'<img src="{photo_url}" alt=""'
                 f' style="width: 20px; height: 20px; border-radius: 50%;">'
             ),
             href=_surface_href(surface, workflow, mine_only=True),
@@ -127,6 +142,13 @@ def _build_owner_options(
             active=not mine_only,
         ),
     ]
+
+
+def _can_list_teammates_runs(
+    user: AppUser, workspace: Workspace, surface: SavedRun.Surface
+) -> bool:
+    # a personal workspace holds nobody else's runs, so there is nothing to choose between
+    return not workspace.is_personal and can_list_workspace_runs(user, surface)
 
 
 def parse_workflow(slug: str) -> Workflow | None:
@@ -156,7 +178,8 @@ def _load_history(
     mine_only: bool,
     request: Request,
 ) -> tuple[list[WorkflowCardData], str | None]:
-    # uses the ["workspace", "surface", "-updated_at"] index on SavedRun
+    # uses the ["workspace", "surface", "-updated_at"] index on SavedRun, or with
+    # mine_only the ["uid", "workspace", "surface", "-updated_at"] one
     qs = SavedRun.objects.filter(workspace=workspace, surface=surface).select_related(
         "parent_version__published_run",
         "workflow_metadata",
@@ -230,14 +253,13 @@ def _build_surface_tabs(
     active: SavedRun.Surface,
     surfaces: list[SavedRun.Surface],
     workflow: Workflow | None,
-    mine_only: bool,
 ) -> list[SurfaceTabData]:
     return [
         SurfaceTabData(
             id=surface.name,
             title=surface_label(surface),
             icon=SURFACE_ICONS.get(surface),
-            href=_surface_href(surface, workflow, mine_only=mine_only),
+            href=_surface_href(surface, workflow),
             active=surface == active,
         )
         for surface in surfaces
