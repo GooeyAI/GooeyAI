@@ -55,8 +55,7 @@ ADMIN_ONLY_SURFACES: set[SavedRun.Surface] = {
     SavedRun.Surface.internal,
 }
 
-# surfaces where any workspace member can list teammates' runs; elsewhere only Gooey admins can.
-# Tools stays private: a tool call made from someone's Ask Gooey run can carry sensitive data.
+# surfaces where any workspace member can list teammates' runs; elsewhere only Gooey admins can
 WORKSPACE_SHARED_SURFACES: set[SavedRun.Surface] = {
     SavedRun.Surface.deployment,
     SavedRun.Surface.api,
