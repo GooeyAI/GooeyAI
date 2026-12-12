@@ -18,12 +18,12 @@ Surface = SavedRun.Surface
         # members: Just me by default, and ?for=all only counts on the shared tabs
         (False, False, Surface.deployment, b"", True),
         (False, False, Surface.deployment, b"for=all", False),
-        (False, False, Surface.tool_call, b"for=all", False),
         (False, False, Surface.api, b"for=all", False),
         (False, False, Surface.analysis, b"for=all", False),
         (False, False, Surface.export, b"for=all", False),
         (False, False, Surface.run, b"for=all", True),
         (False, False, Surface.builder_child, b"for=all", True),
+        (False, False, Surface.tool_call, b"for=all", True),
         (False, False, Surface.bulk, b"for=all", True),
         # Gooey admins: every tab, still Just me by default
         (True, False, Surface.run, b"", True),
