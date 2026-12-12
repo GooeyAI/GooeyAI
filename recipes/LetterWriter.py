@@ -205,6 +205,7 @@ class LetterWriterPage(BasePage):
 
     def run(self, state: dict) -> typing.Iterator[str | None]:
         raise UserError("The Letter Writer workflow is deprecated and can't be run.")
+        yield  # keeps run() a generator, which BasePage requires
 
     def render_output(self):
         gui.write("### Generated Letters")
