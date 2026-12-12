@@ -152,6 +152,9 @@ class RecipeTopBarProps(StrictComponentModel):
     # Which of those three the bar marks as current, since a route cannot be matched against
     # a client-side layout the way a pane's tab can.
     active_document_tab: Literal["usage", "deploy", "api"] | None = None
+    # The page draws its own controls into the bar: its tabs where the view tabs go, and
+    # its buttons left of Publish (an artifact's Desktop / Mobile / Files and Full screen).
+    page_controls: bool = False
 
     # None where the bar carries no run control at all: Usage lists the saved runs already
     # made, so it offers neither Run nor the cost of one.

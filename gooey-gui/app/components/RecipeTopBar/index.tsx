@@ -32,6 +32,7 @@ import {
   workspaceViews,
 } from "../RecipeWorkspace/paneState";
 import { MobileActionSheet, type SheetEntry } from "./MobileActionSheet";
+import { usePageControls } from "./pageControls";
 import { isIntegrationLabelled } from "./integrationChips";
 import type { SheetSlot } from "./sheetSlots";
 import { sheetAudience, sheetSlots } from "./sheetSlots";
@@ -231,6 +232,7 @@ export function RecipeTopBar({
   builder_photo_url,
   usage_href,
   active_document_tab,
+  page_controls,
   state,
 }: CustomComponentProps & RecipeTopBarProps) {
   const { copied: shareCopied, copyUrl } = useCopyToClipboard();
@@ -258,6 +260,13 @@ export function RecipeTopBar({
   // Every layout the bar can name, which is what the strip draws below lg. `tabVisibility`
   // is what keeps the supplied Preview off the desktop strip.
   const views = workspaceViews(config.views);
+  // Only a page that asked for them: another page's, left behind, must not show here.
+  const allPageControls = usePageControls();
+  const pageControls = page_controls ? allPageControls : [];
+  const pageTabs = pageControls.filter((control) => control.kind === "tab");
+  const pageActions = pageControls.filter(
+    (control) => control.kind === "action"
+  );
   // Routes rather than panes, so they navigate instead of selecting a layout and the server
   // says which is current. Only Usage is a tab; the other two are destinations the switcher
   // offers, and the pill names whichever of the three you are on.
@@ -382,6 +391,8 @@ export function RecipeTopBar({
       run_intent?.kind,
       usage_href,
       cost_label,
+      // the page hands its controls over after the first pass
+      pageControls.map((control) => control.label).join(","),
     ].join("|")
   );
   // Absent on a tab that carries no run control, where nothing is running as far as the
@@ -468,6 +479,10 @@ export function RecipeTopBar({
       target: { kind: "link", href: tab.href },
     });
   }
+  const shareOnlyEntry =
+    publishEntries.length === 1 && publishEntries[0].key === SHARE_ITEM_KEY
+      ? publishEntries[0]
+      : undefined;
 
   const titleEntries = title_menu_items.map(menuEntryFromTopBarItem);
 
@@ -606,9 +621,28 @@ export function RecipeTopBar({
     delete: sheetEntry(titleEntries, MENU_DELETE_KEY),
   };
 
-  const switcherEntries: SheetEntry[] = sheetSlots(audience).flatMap(
-    (slot) => slotEntries[slot]
-  );
+  // The page's own tabs and buttons lead the sheet: below lg they have nowhere else to go.
+  // The tab you are on is left out, as the views' rows leave theirs.
+  const pageEntries: SheetEntry[] = pageControls
+    .filter((control) => !control.active && !control.disabled)
+    .map((control) => ({
+      key: `--sheet-page-${control.key}`,
+      label: control.label,
+      iconClass: control.iconClass,
+      // a page's link opens in a new tab, which the sheet's own links never do; anything
+      // else shows the page, so it closes Ask Gooey, as the views' rows do
+      onPick: control.href
+        ? () => window.open(control.href, "_blank", "noopener,noreferrer")
+        : () => {
+            setBuilder(false);
+            control.onPick?.();
+          },
+    }));
+
+  const switcherEntries: SheetEntry[] = [
+    ...pageEntries,
+    ...sheetSlots(audience).flatMap((slot) => slotEntries[slot]),
+  ];
 
   // Shared by the two forms the heading takes.
   const titleContent = (
@@ -621,6 +655,9 @@ export function RecipeTopBar({
     setTitleMenuOpen(false);
     setPublishMenuOpen(false);
   };
+  // A pick that leads to another page of the same route (an artifact's Copy) keeps this
+  // bar mounted, so its menus would stay open there.
+  useEffect(closeMenus, [title_href]);
 
   return (
     <div
@@ -746,7 +783,7 @@ export function RecipeTopBar({
       {/* A single-view recipe does not need a selector unless a route tab joins it. Above lg
           the strip is the bar's own navigation on every surface; below lg it is About's, and
           the pill stands in for it everywhere else. */}
-      {(config.views.length > 1 || !!documentTabs.length) && (
+      {(config.views.length > 1 || !!documentTabs.length || page_controls) && (
         <div
           className={clsx(
             "gooey-topbar-tabs",
@@ -754,7 +791,30 @@ export function RecipeTopBar({
             !hydrated && "gooey-until-hydrated"
           )}
         >
-          {views.map((view) => (
+          {/* the page's own tabs take the place of its views */}
+          {pageTabs.map((tab) => (
+            <GooeyTooltip
+              key={tab.key}
+              content={tab.label}
+              placement="bottom"
+              fitContent
+            >
+              <button
+                type="button"
+                className={clsx(
+                  "gooey-topbar-tab",
+                  tab.active && "gooey-topbar-tab-active"
+                )}
+                onClick={tab.onPick}
+                aria-pressed={!!tab.active}
+                aria-label={tab.label}
+              >
+                <i className={clsx(tab.iconClass, "gooey-topbar-tab-icon")} />
+                <span className="gooey-topbar-tab-label">{tab.label}</span>
+              </button>
+            </GooeyTooltip>
+          ))}
+          {(page_controls ? [] : views).map((view) => (
             <GooeyTooltip
               key={view.key}
               content={view.label}
@@ -937,9 +997,68 @@ export function RecipeTopBar({
           );
         })}
 
+        {/* the page's own buttons; aria-disabled rather than `disabled`, which would
+            swallow the hover the tooltip needs */}
+        {pageActions.map((action) => (
+          <GooeyTooltip
+            key={action.key}
+            content={action.label}
+            placement="bottom"
+            fitContent
+          >
+            {action.href && !action.disabled ? (
+              <a
+                href={action.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gooey-topbar-integration d-none d-lg-inline-flex"
+                aria-label={action.label}
+              >
+                <i className={action.iconClass} />
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="gooey-topbar-integration gooey-page-action d-none d-lg-inline-flex"
+                onClick={action.disabled ? undefined : action.onPick}
+                aria-disabled={!!action.disabled}
+                aria-label={action.label}
+              >
+                <i className={action.iconClass} />
+              </button>
+            )}
+          </GooeyTooltip>
+        ))}
+
+        {/* Share alone (an artifact's: nothing to publish) is a plain button. */}
+        {shareOnlyEntry && (
+          <button
+            type={
+              shareOnlyEntry.target?.kind === "submit" ? "submit" : "button"
+            }
+            name={
+              shareOnlyEntry.target?.kind === "submit"
+                ? submit_intent_key
+                : undefined
+            }
+            value={
+              shareOnlyEntry.target?.kind === "submit"
+                ? encodeSubmitIntent(shareOnlyEntry.target.intent)
+                : undefined
+            }
+            className="gooey-topbar-publish d-none d-lg-inline-flex"
+            onClick={() => shareOnlyEntry.onPick?.()}
+          >
+            <Icon html={shareOnlyEntry.iconHtml ?? undefined} />
+            <span className="gooey-topbar-btn-label">
+              {shareOnlyEntry.label}
+            </span>
+          </button>
+        )}
+
         {/* One control holding Update and Share. Hidden below lg, where both live in the
             ... menu instead. */}
-        {!!publishEntries.length && (
+        {!!publishEntries.length && !shareOnlyEntry && (
           <div
             className="gooey-topbar-overflow-wrap d-none d-lg-block"
             ref={publishMenuRef}

@@ -822,6 +822,8 @@ def sidebar_page_wrapper(
     full_width_content: bool = False,  # without container-xxl max-width
     # size the shell to the viewport so only the page's own content scrolls; implies full width
     fill_viewport: bool = False,
+    # the page opens its own Ask Gooey panel, beside its body, as a v2 recipe does
+    hosts_builder: bool = False,
 ):
     from widgets import navigation_sidebar
 
@@ -859,13 +861,16 @@ def sidebar_page_wrapper(
         **viewport,
     ):
         navigation_sidebar.render(
-            request, default_collapsed=default_collapsed, page=page
+            request,
+            default_collapsed=default_collapsed,
+            page=page,
+            hosts_builder=hosts_builder,
         )
 
         # above `sidebar_layout`, whose `gap-2` between panel and page paints whatever is
         # behind it
         with gui.div(className="d-flex flex-column flex-grow-1 min-w-0", **fill):
-            if is_v2:
+            if is_v2 or hosts_builder:
                 # v2 opens its own `sidebar_layout` from inside the page, so the top bar
                 # can span the full width. A second one here would share
                 # GOOEY_BUILDER_EVENT_KEY and render an empty panel beside the real one.

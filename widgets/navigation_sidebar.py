@@ -44,6 +44,7 @@ def render(
     request: Request,
     default_collapsed: bool = False,
     page: BasePage | None = None,
+    hosts_builder: bool = False,
 ) -> None:
     from routers.base_auth import get_login_url, logout
     from routers.root import explore_page, home_page
@@ -125,7 +126,9 @@ def render(
                 login_href=get_login_url(request) if is_anonymous else "/login/",
                 enable_firebase_auth=settings.ENABLE_FIREBASE_AUTH,
             ),
-            gooey_builder=_load_gooey_builder_data(request, workspace, page),
+            gooey_builder=_load_gooey_builder_data(
+                request, workspace, page, hosts_builder
+            ),
         )
     )
 
@@ -149,6 +152,8 @@ def _load_nav_items(
     history_items_url: str,
     history_cache_key: str | None,
 ) -> list[NavItemData]:
+    from routers.artifacts import artifacts_route
+
     explore_item = NavItemData(
         key="explore",
         label="Explore",
@@ -171,6 +176,12 @@ def _load_nav_items(
             href=home_path,
         ),
         explore_item,
+        NavItemData(
+            key="artifacts",
+            label="Artifacts",
+            icon='<i class="fa-regular fa-layer-group"></i>',
+            href=get_route_path(artifacts_route),
+        ),
         NavItemData(
             key="saved",
             label="Saved",
@@ -386,11 +397,18 @@ def _sr_to_nav_workflow(sr: SavedRun) -> NavWorkflowItem:
         builder_intent = "open"
         href = sr.get_app_url()
     elif sr.surface == SavedRun.Surface.builder_prompt:
-        # standalone builder conversation -> the /new/ page for this run
+        # standalone builder conversation -> the /new/ page for this run, or the page of
+        # the artifact it edits, with the chat open beside it
+        from routers.artifacts import get_chat_artifact
         from routers.ask_gooey_new import get_gooey_builder_run_url
 
         title = (sr.builder_prompt_title or "").strip()
-        href = get_gooey_builder_run_url(sr)
+        artifact = get_chat_artifact(sr)
+        if artifact:
+            builder_intent = "open"
+            href = artifact.get_app_url()
+        else:
+            href = get_gooey_builder_run_url(sr)
     else:
         title = _history_title(sr, pr)
         href = sr.get_app_url()
@@ -434,6 +452,8 @@ def _load_gooey_builder_data(
     request: Request,
     workspace: Workspace | None,
     page: BasePage | None,
+    # a page that isn't a recipe's but holds the panel, as an artifact's does for editors
+    hosts_builder: bool = False,
 ) -> GooeyBuilderData | None:
     from routers.root import RecipeTabs
 
@@ -441,9 +461,9 @@ def _load_gooey_builder_data(
 
     # v2 keeps the Builder available on every tab and pane of the recipe page; v1 only
     # offers it on Run/Preview.
-    if page is None:
+    if page is None and not hosts_builder:
         return None
-    is_v2 = _is_layout_v2_page(page)
+    is_v2 = hosts_builder or _is_layout_v2_page(page)
     if not is_v2 and page.tab not in (
         RecipeTabs.run,
         RecipeTabs.preview,
@@ -467,7 +487,7 @@ def _load_gooey_builder_data(
     # it says where to open it instead. The storage key stays as it is: the rail and the
     # top bar share this panel, and handing them different keys would have them disagree
     # about whose state they are reading.
-    if is_v2 and not page._hosts_builder():
+    if page is not None and is_v2 and not page._hosts_builder():
         open_href = page.current_app_url(RecipeTabs.run)
     else:
         open_href = None
