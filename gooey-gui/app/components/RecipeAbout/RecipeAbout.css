@@ -204,7 +204,7 @@
   flex-direction: column;
   gap: var(--gooey-space-4);
   background: var(--gooey-surface-100);
-  border-radius: var(--gooey-radius-md);
+  border-radius: var(--gooey-radius-sm);
   padding: var(--gooey-space-3);
 }
 
@@ -292,7 +292,7 @@
   min-height: var(--v2-about-card-size);
   padding: var(--gooey-space-3);
   border: 1px solid var(--gooey-line-default);
-  border-radius: var(--gooey-radius-md);
+  border-radius: var(--gooey-radius-sm);
   background: var(--gooey-bg-page);
 }
 
