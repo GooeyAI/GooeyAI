@@ -7,8 +7,10 @@ import fastapi
 import pydantic
 from django.db.models import F
 from furl import furl
+from loguru import logger
 
 import gooey_gui as gui
+from ai_models.models import AIModelSpec
 from app_users.models import AppUser
 from bots.models import (
     MAX_BUILDER_PROMPTS,
@@ -25,6 +27,7 @@ from daras_ai_v2.web_widget_embed import (
     get_chat_widget_messages,
     load_chat_widget_lib,
 )
+from gooey_gui.types.ask_gooey_new_props import AIModelOption
 from routers.custom_api_router import CustomAPIRouter
 from widgets.errors import get_insufficient_credits_rerun_workspace
 from workspaces.models import Workspace
@@ -342,6 +345,9 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     request_body, message_thread = build_chat_widget_input_request_body(
         builder_sr, builder_sr.state, input_data
     )
+    # only the client's own input_data is a pick; the fallback above is the old turn's state
+    requested_model = (body.input_data or {}).get("selected_model")
+    apply_selected_model(request_body, requested_model, builder_sr)
     insert_gooey_builder_variables(request_body, workflow_url)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
@@ -385,6 +391,66 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         # no workflow attached - navigate to the standalone builder page,
         # which redirects to the child workflow once the builder creates one
         return get_gooey_builder_run_url(builder_prompt_sr)
+
+
+def apply_selected_model(request_body: dict, requested: object, builder_sr: SavedRun):
+    """The picked model, else the conversation's own while Ask Gooey still offers it."""
+    model = requested or builder_sr.state.get("selected_model")
+    if not model:
+        return
+    options = get_ai_model_options(get_gooey_builder_integration())
+    if isinstance(model, str) and model in {option.id for option in options}:
+        request_body["selected_model"] = model
+    elif requested:
+        raise fastapi.HTTPException(
+            status_code=400, detail="This model isn't available here. Pick another one."
+        )
+
+
+class AIModelConfig(pydantic.BaseModel):
+    """One entry of a deployment's web_config_extras["ai_models"]."""
+
+    id: str  # AIModelSpec.name
+    description: str = ""
+
+
+AI_MODEL_CONFIGS = pydantic.TypeAdapter(list[AIModelConfig])
+
+
+def get_ai_model_options(bi: BotIntegration | None) -> list[AIModelOption]:
+    """The models Ask Gooey offers, in the order its config lists them."""
+    if not bi:
+        return []
+    try:
+        configs = AI_MODEL_CONFIGS.validate_python(
+            bi.web_config_extras.get("ai_models", [])
+        )
+    except pydantic.ValidationError as e:
+        # an admin typo hides the picker rather than breaking every message
+        logger.error(f"{bi}: invalid ai_models in web_config_extras: {e}")
+        return []
+    specs = AIModelSpec.objects.filter(
+        name__in=[c.id for c in configs],
+        category=AIModelSpec.Categories.llm,
+        is_deprecated=False,
+    ).select_related("creator")
+    # popped, so an id listed twice shows once
+    spec_by_name = {spec.name: spec for spec in specs}
+    options = []
+    for config in configs:
+        spec = spec_by_name.pop(config.id, None)
+        if not spec:
+            logger.warning(f"{bi}: ai_models lists {config.id!r}, not a live model")
+            continue
+        options.append(
+            AIModelOption(
+                id=spec.name,
+                title=spec.label,
+                description=config.description,
+                photo_url=(spec.creator and spec.creator.photo_url) or None,
+            )
+        )
+    return options
 
 
 def insert_collect_feedback_variable(
