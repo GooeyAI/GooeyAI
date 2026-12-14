@@ -176,6 +176,129 @@
   gap: 8px;
 }
 
+.ask-gooey-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  min-width: 0;
+}
+
+/* Figma "model" trigger: 28 tall, radius/tiny (4px, no token yet) */
+.ask-gooey-model-trigger {
+  height: 28px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 0 var(--gooey-space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-md);
+  line-height: var(--gooey-leading-normal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ask-gooey-model-trigger:hover,
+.ask-gooey-model-trigger[aria-expanded="true"] {
+  background: var(--gooey-surface-100);
+}
+
+.ask-gooey-model-trigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* a global rule caps .tippy-box at 300px, which the 320px menu would overflow */
+.tippy-box[data-theme~="ask-gooey-model-menu"] {
+  max-width: none !important;
+  background: transparent;
+}
+
+.tippy-box[data-theme~="ask-gooey-model-menu"] > .tippy-content {
+  padding: 0;
+}
+
+/* Overlay/Menu Shell */
+.ask-gooey-model-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-1);
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: var(--gooey-space-1);
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-sm);
+  background: var(--gooey-bg-page);
+  box-shadow: var(--gooey-shadow-overlay);
+  font-family: var(--gooey-font-ui);
+}
+
+.ask-gooey-model-option {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-3);
+  width: 100%;
+  padding: var(--gooey-space-2) 10px;
+  border: 0;
+  border-radius: var(--gooey-radius-xs);
+  background: transparent;
+  color: var(--gooey-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ask-gooey-model-option:hover,
+.ask-gooey-model-option:focus-visible {
+  background: var(--gooey-surface-100);
+  outline: none;
+}
+
+.ask-gooey-model-option:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--gooey-accent-ring);
+}
+
+.ask-gooey-model-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.ask-gooey-model-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--gooey-text-md);
+}
+
+.ask-gooey-model-title,
+.ask-gooey-model-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-gooey-model-title {
+  font-weight: var(--gooey-weight-medium);
+  line-height: var(--gooey-leading-tight);
+}
+
+.ask-gooey-model-description {
+  color: var(--gooey-text-tertiary);
+  line-height: var(--gooey-leading-normal);
+}
+
+.ask-gooey-model-check {
+  flex: none;
+  width: 16px;
+  font-size: 14px;
+}
+
 .ask-gooey-attach-btn,
 .ask-gooey-mic-btn,
 .ask-gooey-send-btn {
