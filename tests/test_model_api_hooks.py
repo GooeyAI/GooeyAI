@@ -14,6 +14,15 @@ def test_pre_call_hook_serves_paying_workspace(transactional_db):
     assert run_pre_call_hook(key, data) is data
 
 
+@pytest.mark.parametrize(
+    "model", ["claude-haiku-4-5", "claude-opus-5-5", "gemini-3.5-flash"]
+)
+def test_pre_call_hook_serves_claude_and_gemini_by_native_id(transactional_db, model):
+    key = make_key(balance=100, is_paying=True)
+    data = {"model": model}
+    assert run_pre_call_hook(key, data) is data
+
+
 def test_pre_call_hook_refuses_free_workspace_with_free_credits(transactional_db):
     key = make_key(balance=1000, is_paying=False)
     with pytest.raises(ProxyException) as e:

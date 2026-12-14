@@ -39,6 +39,31 @@ model_list:
       model: "openai/*"
       api_key: os.environ/OPENAI_API_KEY
 
+  # Claude, by native ID (claude-opus-5-5) and as anthropic/<id>. Only the
+  # provider routes (anthropic/*, vertex_ai/*) put models in /v1/models.
+  - model_name: "claude-*"
+    litellm_params:
+      model: "anthropic/claude-*"
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: "anthropic/*"
+    litellm_params:
+      model: "anthropic/*"
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # Gemini on Vertex, by native ID (gemini-3.5-flash) and as vertex_ai/<id>,
+  # with the service account daras_ai_v2.settings points
+  # GOOGLE_APPLICATION_CREDENTIALS at
+  - model_name: "gemini-*"
+    litellm_params:
+      model: "vertex_ai/gemini-*"
+      vertex_project: os.environ/GCP_PROJECT
+      vertex_location: global
+  - model_name: "vertex_ai/*"
+    litellm_params:
+      model: "vertex_ai/*"
+      vertex_project: os.environ/GCP_PROJECT
+      vertex_location: global
+
 litellm_settings:
   drop_params: true
   num_retries: 0
