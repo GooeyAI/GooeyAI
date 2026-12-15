@@ -39,6 +39,8 @@ module.exports = {
       for (const path of wixUrls) {
         route(path, "wix.tsx", { id: "wix-" + path });
       }
+      // a self-contained talk page that runs offline, without the Python backend
+      route("/talks/beyond-accuracy", "talks/beyond-accuracy/route.tsx");
       route("/__/health", "health.ts");
       route("/__/*", "proxy.tsx");
       route("/__/realtime/*", "realtime.tsx");

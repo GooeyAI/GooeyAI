@@ -1,0 +1,960 @@
+/*
+ * "Beyond Accuracy" talk. Linked by this route only (a URL import, not a side effect), so
+ * nothing here reaches the app's shared CSS bundle.
+ *
+ * Every colour, size, space, radius and duration is a design-system token from
+ * app/styles/app.css. The stage is laid out at 960x540 and zoomed to the screen (2x on a
+ * 1080p projector), so `--gooey-text-base` reads as 32px and the reused model picker keeps
+ * its real proportions.
+ */
+
+/* Font Awesome Free from node_modules, so the page needs no network. root.tsx skips its CDN
+   stylesheet for routes with `handle.offline`. */
+@import "@fortawesome/fontawesome-free/css/fontawesome.css";
+@import "@fortawesome/fontawesome-free/css/solid.css";
+@import "@fortawesome/fontawesome-free/css/regular.css";
+
+/* Free has few regular glyphs; like app/styles/fontawesome-free.css, a missing one is drawn
+   from solid instead of as a blank box. */
+@font-face {
+  font-family: "Talk Font Awesome Solid Fallback";
+  font-display: block;
+  font-weight: 100 900;
+  src: url("@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2")
+    format("woff2");
+}
+.talk-viewport :is(.far, .fa-regular) {
+  font-family: "Font Awesome 6 Free", "Talk Font Awesome Solid Fallback";
+}
+
+/* --- Viewport and stage ---------------------------------------------------------- */
+
+html:has(.talk-viewport),
+html:has(.talk-viewport) body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--gooey-bg-page);
+}
+
+.talk-viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gooey-bg-page);
+  color: var(--gooey-ink);
+}
+
+/* Bootstrap is not loaded here; these are the few of its resets the reused parts expect. */
+.talk-viewport *,
+.talk-viewport *::before,
+.talk-viewport *::after {
+  box-sizing: border-box;
+}
+.talk-viewport button {
+  font: inherit;
+  cursor: pointer;
+}
+.talk-viewport :is(h1, h2, h3, p, dl, dd, figure, ul, ol) {
+  margin: 0;
+}
+.talk-viewport .visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.talk-viewport :is(a, button, input, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--gooey-accent);
+  outline-offset: 2px;
+}
+
+.talk-stage {
+  position: relative;
+  flex: 0 0 auto;
+  width: 960px;
+  height: 540px;
+  overflow: hidden;
+  font-size: var(--gooey-text-base);
+  line-height: var(--gooey-leading-normal);
+}
+
+/* --- Sections and builds ----------------------------------------------------------- */
+
+.talk-section {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-5);
+  padding: var(--gooey-space-6) calc(var(--gooey-space-6) * 2);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(var(--gooey-space-4));
+  transition:
+    opacity var(--gooey-motion-base),
+    transform var(--gooey-motion-base),
+    visibility 0s linear 280ms;
+}
+.talk-section-before {
+  transform: translateX(calc(-1 * var(--gooey-space-4)));
+}
+.talk-section-active {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--gooey-motion-base),
+    transform var(--gooey-motion-base);
+}
+.talk-section-center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.talk-build {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(var(--gooey-space-2));
+  transition:
+    opacity var(--gooey-motion-base),
+    transform var(--gooey-motion-base),
+    visibility 0s linear 280ms;
+}
+.talk-build-shown {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--gooey-motion-base),
+    transform var(--gooey-motion-base);
+}
+
+/* --- Type ---------------------------------------------------------------------------- */
+
+/* The display face, as the design uses it for its few large headings. Three classes, to
+   outrank the design-system scope's rule that puts h1-h6 in the UI face. */
+.talk-viewport .talk-stage .talk-heading {
+  font-family: var(--gooey-font-heading);
+  font-size: var(--gooey-text-2xl);
+  font-weight: var(--gooey-weight-bold);
+  line-height: var(--gooey-leading-tight);
+  color: var(--gooey-ink);
+}
+.talk-lead {
+  font-size: var(--gooey-text-lg);
+  line-height: var(--gooey-leading-tight);
+  color: var(--gooey-ink);
+}
+.talk-caption {
+  font-size: var(--gooey-text-lg);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+  color: var(--gooey-ink);
+}
+.talk-muted {
+  color: var(--gooey-ink-muted);
+}
+.talk-eyebrow {
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-xs);
+  font-weight: var(--gooey-weight-medium);
+  letter-spacing: var(--gooey-tracking-caps);
+  text-transform: uppercase;
+}
+.talk-source {
+  margin-top: auto;
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-sm);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The "Illustrative" and "TODO data" marks: the model picker's chip, in the warn tones. */
+.talk-viewport .talk-mark {
+  background: var(--gooey-status-warn-bg);
+  color: var(--gooey-status-warn);
+  box-shadow: inset 0 0 0 1px var(--gooey-status-warn-line);
+}
+.talk-todo-mark {
+  position: absolute;
+  right: var(--gooey-space-2);
+  bottom: var(--gooey-space-3);
+  z-index: 5;
+}
+
+.talk-push {
+  margin-left: auto;
+}
+.talk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-3);
+}
+.talk-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gooey-space-6);
+  min-height: 0;
+}
+
+/* --- 1. Title ------------------------------------------------------------------------- */
+
+.talk-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gooey-space-5);
+}
+.talk-title .talk-heading {
+  max-width: 720px;
+}
+.talk-title-byline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-1);
+}
+.talk-title-brand {
+  color: var(--gooey-brand);
+  font-weight: var(--gooey-weight-semibold);
+}
+
+/* --- Model list (sections 2, 3, 13): the picker's list pane --------------------------- */
+
+.talk-picker {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-bg-page);
+  overflow: hidden;
+}
+.talk-picker .gooey-model-picker-header h2 {
+  font-size: var(--gooey-text-base);
+  font-weight: var(--gooey-weight-semibold);
+}
+.talk-picker-list {
+  position: relative;
+}
+.talk-model-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border-bottom: 1px solid var(--gooey-line-soft);
+  transition: transform var(--gooey-motion-base);
+}
+/* the item draws the rule and the selection, so the score column sits on them too */
+.talk-model-item .gooey-model-row {
+  border-bottom: 0;
+  min-width: 0;
+}
+.talk-model-item .gooey-model-row-selected,
+.talk-model-item .gooey-model-row-selected:hover {
+  background: transparent;
+  box-shadow: none;
+}
+.talk-model-item-selected {
+  background: var(--gooey-row-selected);
+  box-shadow: inset -2px 0 0 var(--gooey-ink);
+}
+.talk-model-score {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  padding-right: var(--gooey-space-6);
+}
+.talk-model-score .gooey-model-chip {
+  font-size: var(--gooey-text-md);
+}
+
+/* --- Stars --------------------------------------------------------------------------- */
+
+.talk-stars {
+  display: inline-flex;
+  gap: var(--gooey-space-1);
+  color: var(--gooey-line-default);
+}
+.talk-star {
+  transition:
+    color var(--gooey-motion-base),
+    transform var(--gooey-motion-base);
+}
+.talk-star-on {
+  color: var(--gooey-warn);
+}
+
+/* --- Eco stat cards (section 3, 6, 8) ------------------------------------------------- */
+
+.talk-stats {
+  display: grid;
+  gap: var(--gooey-space-3);
+  align-content: start;
+}
+.talk-viewport .gooey-eco-stat {
+  background: var(--gooey-bg-page);
+}
+.talk-viewport .gooey-eco-stat-label {
+  font-size: var(--gooey-text-md);
+}
+.talk-viewport .gooey-eco-stat-value {
+  font-size: var(--gooey-text-xl);
+}
+.talk-stat-compare {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gooey-space-2);
+}
+.talk-stat-from {
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-base);
+  text-decoration: line-through;
+}
+.talk-stat-down {
+  color: var(--gooey-status-error);
+}
+.talk-stat-sovereign {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--gooey-space-1) var(--gooey-space-3);
+  align-items: baseline;
+  margin-top: var(--gooey-space-2);
+  font-size: var(--gooey-text-md);
+}
+.talk-stat-sovereign dt {
+  color: var(--gooey-ink-muted);
+}
+.talk-stat-sovereign dd {
+  font-weight: var(--gooey-weight-semibold);
+}
+.talk-viewport .gooey-model-segmented button {
+  font-size: var(--gooey-text-md);
+}
+
+/* --- 4. Scale bars ------------------------------------------------------------------- */
+
+.talk-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-5);
+}
+.talk-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gooey-space-3);
+  margin-bottom: var(--gooey-space-2);
+}
+.talk-bar-value {
+  font-size: var(--gooey-text-xl);
+  font-weight: var(--gooey-weight-semibold);
+}
+.talk-bar-track {
+  height: var(--gooey-space-6);
+  border-radius: var(--gooey-radius-xs);
+  background: var(--gooey-surface-200);
+  overflow: hidden;
+}
+.talk-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: var(--gooey-radius-xs);
+  transition: width var(--gooey-motion-base);
+}
+.talk-bar-ai {
+  background: var(--gooey-accent);
+}
+.talk-bar-country {
+  background: var(--gooey-ink-muted);
+}
+.talk-bar-today {
+  background: var(--gooey-line-strong);
+}
+
+/* --- 6. AC showroom ------------------------------------------------------------------ */
+
+.talk-showroom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gooey-space-6);
+}
+.talk-ac {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-5);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-bg-page);
+  color: var(--gooey-ink);
+  text-align: left;
+  transition: border-color var(--gooey-motion-fast);
+}
+.talk-ac:hover {
+  border-color: var(--gooey-line-strong);
+}
+.talk-ac-picked,
+.talk-ac-picked:hover {
+  border-color: var(--gooey-ink);
+  background: var(--gooey-row-selected);
+}
+.talk-ac-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gooey-space-3);
+}
+.talk-ac-name {
+  font-size: var(--gooey-text-xl);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-ac-specs {
+  display: flex;
+  gap: var(--gooey-space-2);
+  flex-wrap: wrap;
+}
+.talk-viewport .talk-ac .gooey-model-chip {
+  font-size: var(--gooey-text-md);
+}
+.talk-ac-stars {
+  font-size: var(--gooey-text-xl);
+}
+.talk-ac-bill {
+  display: block;
+  font-size: var(--gooey-text-2xl);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-gap {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--gooey-space-6);
+}
+.talk-gap-value {
+  color: var(--gooey-status-error);
+  font-size: var(--gooey-text-2xl);
+  font-weight: var(--gooey-weight-bold);
+}
+
+/* --- Star label (sections 7, 9, 12) -------------------------------------------------- */
+
+.talk-label {
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--gooey-ink);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-bg-page);
+  overflow: hidden;
+}
+.talk-label-head {
+  padding: var(--gooey-space-2) var(--gooey-space-4);
+  background: var(--gooey-ink);
+  color: var(--gooey-bg-page);
+}
+.talk-label-title {
+  font-size: var(--gooey-text-base);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-label-subtitle {
+  font-size: var(--gooey-text-sm);
+  opacity: 0.8;
+}
+.talk-label-stars {
+  display: flex;
+  justify-content: center;
+  padding: var(--gooey-space-3) var(--gooey-space-4);
+  border-bottom: 1px solid var(--gooey-line-soft);
+  font-size: var(--gooey-text-xl);
+}
+.talk-label-rows {
+  display: flex;
+  flex-direction: column;
+}
+.talk-label-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--gooey-space-2) var(--gooey-space-4);
+  border-bottom: 1px solid var(--gooey-line-soft);
+}
+.talk-label-row:last-child {
+  border-bottom: 0;
+}
+.talk-label-row dt {
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-sm);
+}
+.talk-label-row dd {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  font-size: var(--gooey-text-md);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-label-row dd .talk-stars {
+  margin-left: auto;
+  font-size: var(--gooey-text-sm);
+}
+.talk-label-annotation {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  margin-top: var(--gooey-space-1);
+  padding: var(--gooey-space-1) var(--gooey-space-2);
+  border-left: 3px solid var(--gooey-accent);
+  border-radius: var(--gooey-radius-xs);
+  background: var(--gooey-status-running-bg);
+  color: var(--gooey-status-running-ink);
+  font-size: var(--gooey-text-md);
+  font-weight: var(--gooey-weight-semibold);
+}
+.talk-label-foot {
+  padding: var(--gooey-space-2) var(--gooey-space-4);
+  background: var(--gooey-surface-50);
+  color: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-sm);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-label-row,
+.talk-label-annotation {
+  transition: opacity var(--gooey-motion-base);
+}
+.talk-label-hidden {
+  opacity: 0;
+}
+
+/* --- 7. Anatomy ---------------------------------------------------------------------- */
+
+.talk-anatomy {
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  gap: calc(var(--gooey-space-6) * 2);
+  align-items: start;
+}
+.talk-anatomy .talk-label-row dd,
+.talk-anatomy .talk-label-title {
+  font-size: var(--gooey-text-lg);
+}
+.talk-anatomy .talk-label-stars {
+  font-size: var(--gooey-text-2xl);
+}
+.talk-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-3);
+  padding-left: var(--gooey-space-5);
+  font-size: var(--gooey-text-lg);
+}
+.talk-anatomy-caption {
+  padding-top: var(--gooey-space-6);
+}
+.talk-parts li {
+  transition: color var(--gooey-motion-fast);
+}
+.talk-parts .talk-part-current {
+  font-weight: var(--gooey-weight-semibold);
+}
+.talk-parts .talk-part-todo {
+  color: var(--gooey-line-strong);
+}
+
+/* --- 8. ISEER chart ------------------------------------------------------------------ */
+
+.talk-iseer {
+  display: grid;
+  grid-template-columns: 1fr 240px;
+  gap: var(--gooey-space-6);
+  align-items: start;
+}
+.talk-chart {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: var(--gooey-font-ui);
+}
+.talk-chart-grid {
+  stroke: var(--gooey-line-soft);
+}
+.talk-chart-axis {
+  fill: var(--gooey-ink-muted);
+  font-size: var(--gooey-text-sm);
+}
+.talk-chart-lab {
+  stroke: var(--gooey-ink);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+  fill: none;
+}
+.talk-chart-real {
+  stroke: var(--gooey-status-error);
+  stroke-width: 4;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.talk-chart-cursor {
+  stroke: var(--gooey-accent);
+  stroke-width: 2;
+}
+.talk-chart-dot-lab {
+  fill: var(--gooey-ink);
+}
+.talk-chart-dot-real {
+  fill: var(--gooey-status-error);
+}
+.talk-chart-layer {
+  transition: opacity var(--gooey-motion-base);
+}
+.talk-chart-layer-off {
+  opacity: 0;
+}
+.talk-slider {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--gooey-space-3);
+  align-items: center;
+  margin-top: var(--gooey-space-3);
+  font-size: var(--gooey-text-md);
+}
+.talk-slider input[type="range"] {
+  width: 100%;
+}
+.talk-slider-value {
+  min-width: 96px;
+  font-weight: var(--gooey-weight-semibold);
+  text-align: right;
+}
+.talk-swatch {
+  display: inline-block;
+  width: var(--gooey-space-4);
+  height: 3px;
+  margin-right: var(--gooey-space-2);
+  vertical-align: middle;
+}
+.talk-swatch-lab {
+  background: var(--gooey-ink);
+}
+.talk-swatch-real {
+  background: var(--gooey-status-error);
+}
+
+/* --- 9. Timeline --------------------------------------------------------------------- */
+
+.talk-timeline {
+  position: relative;
+  margin: 0;
+  padding: var(--gooey-space-5) 0 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--gooey-space-3);
+}
+.talk-timeline::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--gooey-space-5) + 7px);
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--gooey-line-default);
+}
+.talk-milestone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-2);
+}
+.talk-milestone-dot {
+  width: var(--gooey-space-4);
+  height: var(--gooey-space-4);
+  border: 3px solid var(--gooey-bg-page);
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-ink);
+  box-shadow: 0 0 0 1px var(--gooey-ink);
+}
+.talk-viewport .talk-milestone-year {
+  font-family: var(--gooey-font-heading);
+  font-size: var(--gooey-text-xl);
+  font-weight: var(--gooey-weight-bold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-milestone-text {
+  font-size: var(--gooey-text-md);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-viewport .talk-lesson {
+  align-self: flex-start;
+  background: var(--gooey-status-running-bg);
+  color: var(--gooey-status-running-ink);
+  font-size: var(--gooey-text-md);
+  white-space: normal;
+}
+.talk-timeline-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--gooey-space-6);
+}
+.talk-timeline-foot .talk-label {
+  width: 280px;
+}
+
+/* --- 10. Defaults -------------------------------------------------------------------- */
+
+.talk-defaults {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: calc(var(--gooey-space-6) * 2);
+  align-items: center;
+}
+.talk-thermostat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gooey-space-3);
+}
+.talk-thermostat-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 220px;
+  height: 220px;
+  border: var(--gooey-space-2) solid var(--gooey-surface-200);
+  border-radius: 50%;
+  background: var(--gooey-bg-page);
+  box-shadow: inset 0 0 0 1px var(--gooey-line-default);
+}
+.talk-thermostat-dial-default {
+  border-color: var(--gooey-status-running-line);
+}
+.talk-viewport .talk-thermostat-temp {
+  font-family: var(--gooey-font-heading);
+  font-size: calc(var(--gooey-text-2xl) * 1.5);
+  font-weight: var(--gooey-weight-bold);
+  line-height: var(--gooey-leading-none);
+}
+.talk-thermostat-controls {
+  display: flex;
+  gap: var(--gooey-space-2);
+}
+.talk-viewport .talk-defaults .gooey-model-trigger {
+  max-width: none;
+  height: auto;
+  min-height: calc(var(--gooey-control-height) * 1.5);
+}
+.talk-viewport .talk-defaults .gooey-model-trigger-label {
+  font-size: var(--gooey-text-base);
+}
+.talk-defaults-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-3);
+}
+
+/* --- 11. Demo ------------------------------------------------------------------------ */
+
+.talk-viewport .talk-demo-button {
+  height: auto;
+  padding: var(--gooey-space-5) calc(var(--gooey-space-6) * 2);
+  border-radius: var(--gooey-radius-md);
+  font-size: var(--gooey-text-xl);
+  gap: var(--gooey-space-3);
+}
+.talk-demo-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--gooey-surface-50);
+}
+.talk-demo-fallback img {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+}
+.talk-demo-fallback .talk-mark {
+  position: absolute;
+  top: var(--gooey-space-2);
+  left: var(--gooey-space-2);
+}
+
+/* --- 12. AI label -------------------------------------------------------------------- */
+
+.talk-ailabel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gooey-space-3) var(--gooey-space-6);
+  align-items: center;
+  font-size: var(--gooey-text-md);
+}
+.talk-ailabel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gooey-space-4);
+}
+.talk-ailabel-grid .talk-label-stars {
+  padding-block: var(--gooey-space-2);
+}
+
+/* --- 13. Close ----------------------------------------------------------------------- */
+
+.talk-close {
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: var(--gooey-space-6);
+  align-items: start;
+}
+.talk-close-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  text-align: center;
+}
+.talk-qr {
+  width: 200px;
+  height: 200px;
+  padding: var(--gooey-space-2);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-bg-page);
+}
+.talk-qr path {
+  fill: var(--gooey-ink);
+}
+.talk-close-link {
+  color: var(--gooey-ink);
+  font-size: var(--gooey-text-lg);
+  font-weight: var(--gooey-weight-semibold);
+  text-decoration: none;
+}
+
+/* --- Presenter chrome ---------------------------------------------------------------- */
+
+.talk-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--gooey-accent);
+  transition: width var(--gooey-motion-base);
+  z-index: 10;
+}
+.talk-timer {
+  position: absolute;
+  top: var(--gooey-space-2);
+  right: var(--gooey-space-2);
+  z-index: 10;
+}
+.talk-viewport .talk-timer.gooey-model-chip,
+.talk-viewport .talk-todo-mark.gooey-model-chip {
+  font-size: var(--gooey-text-sm);
+}
+.talk-notes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-2);
+  max-height: 55%;
+  padding: var(--gooey-space-4) var(--gooey-space-6) var(--gooey-space-5);
+  overflow: auto;
+  border-top: 1px solid var(--gooey-line-default);
+  background: var(--gooey-surface-50);
+  font-size: var(--gooey-text-md);
+}
+.talk-notes-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-3);
+}
+.talk-notes ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-1);
+  padding-left: var(--gooey-space-5);
+  font-size: var(--gooey-text-base);
+}
+.talk-viewport .talk-notes-late {
+  background: var(--gooey-status-error-bg);
+  color: var(--gooey-status-error);
+}
+.talk-overview {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-6);
+  background: var(--gooey-surface-50);
+}
+.talk-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--gooey-space-3);
+}
+.talk-overview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gooey-space-1);
+  min-height: 88px;
+  padding: var(--gooey-space-3);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-bg-page);
+  color: var(--gooey-ink);
+  text-align: left;
+  font-size: var(--gooey-text-md);
+  font-weight: var(--gooey-weight-semibold);
+  line-height: var(--gooey-leading-tight);
+}
+.talk-overview-card:hover {
+  border-color: var(--gooey-line-strong);
+}
+.talk-overview-current {
+  border-color: var(--gooey-ink);
+  background: var(--gooey-row-selected);
+}
+.talk-overview-card .talk-eyebrow {
+  font-weight: var(--gooey-weight-medium);
+}
+
+/* --- Reduced motion: no movement, no fades - every change is instant ------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .talk-viewport *,
+  .talk-viewport *::before,
+  .talk-viewport *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation: none !important;
+  }
+  .talk-section,
+  .talk-section-before,
+  .talk-build {
+    transform: none;
+  }
+}

@@ -564,7 +564,7 @@ function RegionFilters({
   );
 }
 
-function ModelRow({
+export function ModelRow({
   option,
   region,
   selected,
@@ -867,7 +867,7 @@ function Modalities({
   );
 }
 
-function ModelIcon({
+export function ModelIcon({
   option,
   size,
 }: {
@@ -893,7 +893,7 @@ function ModelIcon({
   );
 }
 
-function RegionChips({ region }: { region: ModelPickerRegion }) {
+export function RegionChips({ region }: { region: ModelPickerRegion }) {
   return (
     <>
       <span className="gooey-model-chip" title={region.label}>
@@ -927,7 +927,7 @@ function RegionFlag({ region }: { region: ModelPickerRegion }) {
   return <span aria-hidden="true">{flag}</span>;
 }
 
-function EcoChip({ co2e }: { co2e: string }) {
+export function EcoChip({ co2e }: { co2e: string }) {
   return (
     <span className="gooey-model-eco-chip">
       <i className="fa-regular fa-leaf" aria-hidden="true" />
@@ -941,7 +941,7 @@ function EcoChip({ co2e }: { co2e: string }) {
 
 // price is "$in · $out" USD per 1M tokens; `labeled` stacks Input · Output under the two prices.
 // `showUnit={false}` drops the "/M" where a nearby "per 1M tokens" note already gives it.
-function Price({
+export function Price({
   price,
   labeled,
   showUnit = true,

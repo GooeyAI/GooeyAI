@@ -10,6 +10,7 @@ import {
   Scripts,
   ScrollRestoration,
   useLoaderData,
+  useMatches,
   useRouteError,
 } from "@remix-run/react";
 import { captureRemixErrorBoundaryError } from "@sentry/remix";
@@ -86,6 +87,8 @@ function Scaffold({
   ENV?: Partial<typeof settings>;
 }) {
   useGlobalProgress();
+  // a route that must run without network (`handle: { offline: true }`) bundles its own icons
+  const offline = useMatches().some((match) => match.handle?.offline);
 
   return (
     <html lang="en">
@@ -94,7 +97,7 @@ function Scaffold({
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <Meta />
         <Links />
-        {ENV?.FONTAWESOME_KIT_URL ? (
+        {offline ? null : ENV?.FONTAWESOME_KIT_URL ? (
           <script
             src={ENV.FONTAWESOME_KIT_URL}
             crossOrigin="anonymous"

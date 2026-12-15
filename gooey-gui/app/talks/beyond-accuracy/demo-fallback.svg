@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- TODO: replace with a real screenshot of the model picker + EcoCost (see NOTES.md). -->
+  <rect width="1920" height="1080" fill="#fbfaf8"/>
+  <rect x="360" y="140" width="1200" height="800" rx="32" fill="#fffefd" stroke="#d9d9d9" stroke-width="2"/>
+  <rect x="360" y="140" width="1200" height="96" rx="32" fill="#f7f5f2"/>
+  <text x="420" y="202" font-family="Inter, sans-serif" font-size="36" font-weight="600" fill="#0a1021">Choose a model</text>
+  <g font-family="Inter, sans-serif" font-size="30" fill="#0a1021">
+    <rect x="400" y="280" width="1120" height="96" rx="16" fill="#eae7e3"/>
+    <text x="440" y="340" font-weight="600">Indic Model D</text>
+    <text x="1180" y="340" fill="#0a6d63">0.2 kg CO₂e</text>
+    <text x="440" y="460" font-weight="600">Open Model C</text>
+    <text x="1180" y="460" fill="#0a6d63">0.4 kg CO₂e</text>
+    <text x="440" y="580" font-weight="600">Frontier Model A</text>
+    <text x="1180" y="580" fill="#0a6d63">1.9 kg CO₂e</text>
+  </g>
+  <text x="960" y="840" text-anchor="middle" font-family="Inter, sans-serif" font-size="40" fill="#4b587a">Placeholder - replace with a real screenshot (TODO)</text>
+</svg>
