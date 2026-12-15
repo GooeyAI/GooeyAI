@@ -16,7 +16,11 @@ import typing_extensions
 from django.db.models import F
 from furl import furl
 
-from daras_ai.image_input import upload_file_from_bytes, gs_url_to_uri
+from daras_ai.image_input import (
+    gs_url_to_uri,
+    is_gs_upload_url,
+    upload_file_from_bytes,
+)
 from daras_ai_v2 import settings
 from daras_ai_v2.azure_asr import azure_asr
 from daras_ai_v2.enum_selector_widget import enum_selector
@@ -1886,10 +1890,13 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int, float]:
     raise_for_status(r, is_user_url=True)
     audio_bytes = r.content
     wavdata, size, duration = audio_bytes_to_wav(audio_bytes)
-    if wavdata is audio_bytes:  # no change, don't re-upload
+    # Providers download the returned url again, and we bill the duration measured
+    # here, so only reuse a url whose contents the caller can't change in between.
+    if wavdata is audio_bytes and is_gs_upload_url(audio_url):
         return audio_url, size, duration
     else:
-        filename = furl(audio_url.strip("/")).path.segments[-1] + ".wav"
+        segments = furl(audio_url.strip("/")).path.segments or ["audio"]
+        filename = segments[-1] + ".wav"
         wav_url = upload_file_from_bytes(filename, wavdata, "audio/wav")
         return wav_url, len(wavdata), duration
 
