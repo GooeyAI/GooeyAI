@@ -17,7 +17,8 @@ import gooey_gui as gui
 from pydantic import BaseModel, Field
 
 from daras_ai_v2 import settings
-from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
+from gooey_gui.types.eco_label_props import EcoCostProps
+from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost, run_eco_costs
 from widgets.plotly_theme import apply_consistent_styling
 
 if typing.TYPE_CHECKING:
@@ -89,24 +90,7 @@ def bulk_eco_cost_row(
     eco = run_eco_cost(sr)
     if not eco:
         return None
-    return BulkEcoCostRow(
-        workflow=workflow,
-        workflow_url=workflow_url,
-        run_url=sr.get_app_url(),
-        row=row,
-        input_tokens=sum(m.input_tokens for m in eco.models),
-        output_tokens=sum(m.output_tokens for m in eco.models),
-        co2e_grams=BulkEcoEstimate(
-            value=eco.co2e_grams, min=eco.co2e_min, max=eco.co2e_max
-        ),
-        energy_wh=BulkEcoEstimate(
-            value=eco.energy_wh, min=eco.energy_wh_min, max=eco.energy_wh_max
-        ),
-        water_ml=BulkEcoEstimate(
-            value=eco.water_ml, min=eco.water_ml_min, max=eco.water_ml_max
-        ),
-        confidence=eco.confidence,
-    )
+    return _eco_row(eco, workflow, sr.get_app_url(), row, workflow_url)
 
 
 def bulk_eco_cost_rows_for_past_run(
@@ -139,7 +123,7 @@ def bulk_eco_cost_rows_for_past_run(
 
     parent_ids = {url_to_runs(url)[1].id for url in workflows}
     saved_runs = {
-        sr.run_id: sr
+        sr.run_id: sr.pk
         for sr in SavedRun.objects.filter(
             run_id__in=links.keys(),
             uid=bulk_sr.uid,
@@ -152,15 +136,39 @@ def bulk_eco_cost_rows_for_past_run(
         )
         if sr.get_app_url() == links[sr.run_id][1]
     }
+    estimates = run_eco_costs(list(saved_runs.values()))
     rows = []
-    for run_id, (label, _, row) in links.items():
-        sr = saved_runs.get(run_id)
-        if not sr:
-            continue
-        estimate = bulk_eco_cost_row(workflow=label, sr=sr, row=row)
-        if estimate:
-            rows.append(estimate)
+    for run_id, (label, url, row) in links.items():
+        if run_id in saved_runs and (eco := estimates.get(saved_runs[run_id])):
+            rows.append(_eco_row(eco, label, url, row))
     return rows
+
+
+def _eco_row(
+    eco: EcoCostProps,
+    workflow: str,
+    run_url: str,
+    row: int | None,
+    workflow_url: str | None = None,
+) -> BulkEcoCostRow:
+    return BulkEcoCostRow(
+        workflow=workflow,
+        workflow_url=workflow_url,
+        run_url=run_url,
+        row=row,
+        input_tokens=sum(m.input_tokens for m in eco.models),
+        output_tokens=sum(m.output_tokens for m in eco.models),
+        co2e_grams=BulkEcoEstimate(
+            value=eco.co2e_grams, min=eco.co2e_min, max=eco.co2e_max
+        ),
+        energy_wh=BulkEcoEstimate(
+            value=eco.energy_wh, min=eco.energy_wh_min, max=eco.energy_wh_max
+        ),
+        water_ml=BulkEcoEstimate(
+            value=eco.water_ml, min=eco.water_ml_min, max=eco.water_ml_max
+        ),
+        confidence=eco.confidence,
+    )
 
 
 def bulk_run_urls_from_output(
