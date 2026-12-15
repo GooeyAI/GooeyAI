@@ -794,11 +794,9 @@ def get_tts_pricing_key(
                 None,
             )
         case TextToSpeechProviders.AZURE_TTS:
-            voice = azure_tts_voices().get(
-                state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME, {}
-            )
-            hd = "HD" in voice.get("ShortName", "")
-            model_id = "neural-hd" if hd else "neural"
+            # e.g. en-US-Ava:DragonHDLatestNeural
+            voice_name = state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME
+            model_id = "neural-hd" if "HD" in voice_name else "neural"
         case TextToSpeechProviders.GEMINI_TTS:
             model = (
                 GeminiTTSModels.get(state.get("gemini_tts_model"))

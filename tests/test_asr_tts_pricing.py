@@ -237,13 +237,13 @@ def test_tts_without_a_price_row(asr_tts_pricing, provider, state, expected):
     [("en-US-Ava:DragonHDLatestNeural", "neural-hd"), ("en-US-JennyNeural", "neural")],
 )
 def test_azure_hd_voices_have_their_own_price(asr_tts_pricing, voice, model_id):
-    with patch(
-        "recipes.TextToSpeech.azure_tts_voices",
-        return_value={"v": {"ShortName": voice}},
-    ):
+    """The price comes from the voice name, so the cost note of the page does
+    not depend on Azure's voice list."""
+    with patch("recipes.TextToSpeech.azure_tts_voices") as azure_tts_voices:
         pricing_key = get_tts_pricing_key(
-            TextToSpeechProviders.AZURE_TTS, {"azure_voice_name": "v"}
+            TextToSpeechProviders.AZURE_TTS, {"azure_voice_name": voice}
         )
+    assert not azure_tts_voices.called
     assert pricing_key == (model_id, CHARACTERS)
     assert ModelPricing.objects.filter(model_id=model_id, sku=CHARACTERS).exists()
 
