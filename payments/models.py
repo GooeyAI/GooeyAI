@@ -312,7 +312,7 @@ class Subscription(models.Model):
         Fetches the relevant invoice, or creates one if it doesn't exist.
 
         This is the fallback order:
-        - Fetch an open invoice that has `metadata_key` set
+        - Fetch an open invoice that has `metadata_key` set, voiding any that can no longer be paid
         - Fetch a `metadata_key` invoice that was recently paid
         - Create an invoice with amount=`amount_in_dollars` and `metadata_key` set to true
         """
@@ -320,6 +320,7 @@ class Subscription(models.Model):
         invoices = stripe.Invoice.list(
             customer=customer_id,
             collection_method="charge_automatically",
+            expand=["data.payment_intent"],
         )
         invoices = [
             inv
@@ -327,9 +328,16 @@ class Subscription(models.Model):
             if inv.metadata and metadata_key in inv.metadata
         ]
 
-        open_invoice = next((inv for inv in invoices if inv.status == "open"), None)
-        if open_invoice:
-            return open_invoice
+        for inv in invoices:
+            if inv.status != "open":
+                continue
+            # stripe keeps an invoice open after its payment intent is canceled, but
+            # rejects every attempt to pay it, so reusing it would fail forever
+            if inv.payment_intent and inv.payment_intent.status == "canceled":
+                logger.info(f"Voiding {inv.id}: its payment intent was canceled")
+                inv.void_invoice()
+                continue
+            return inv
 
         for inv in invoices:
             if (
