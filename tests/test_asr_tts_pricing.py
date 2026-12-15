@@ -22,7 +22,7 @@ from daras_ai_v2.base_v2 import format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
 from recipes.TextToSpeech import TextToSpeechPage, get_tts_model, tts_model_lookup
-from recipes.VideoBots import VideoBotsPage, split_rounded_credits
+from recipes.VideoBots import VideoBotsPage
 from recipes.asr_page import AsrPage
 from usage_costs.cost_utils import record_cost_auto
 from usage_costs.models import ModelSku, UsageCost
@@ -302,24 +302,6 @@ def test_elevenlabs_agent_pays_its_tts_by_characters(
         with patch("celeryapp.tasks.get_running_saved_run", return_value=sr):
             record_cost_auto("chirp_3", ModelSku.asr_audio_seconds, asr_seconds)
     assert float(page.get_raw_price(state)) == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    "costs, expected",
-    [
-        # three costs under a credit round to one credit in all, not three
-        (
-            {"LLM": 0.13, "ASR": 0.06, "TTS": 0.09},
-            [("LLM", 1), ("ASR", 0.06), ("TTS", 0.09)],
-        ),
-        # the leftover credits go to the largest fractions
-        ({"LLM": 2.4, "ASR": 0.7, "TTS": 1.6}, [("LLM", 2), ("ASR", 1), ("TTS", 2)]),
-        # float noise does not round up a whole total
-        ({"LLM": 2.0000000001, "ASR": 1.0}, [("LLM", 2), ("ASR", 1)]),
-    ],
-)
-def test_split_rounded_credits_add_up_to_the_rounded_total(costs, expected):
-    assert split_rounded_credits(costs) == expected
 
 
 def test_a_part_under_a_credit_shows_as_less_than_a_cent():

@@ -1299,7 +1299,7 @@ Translation Glossary for LLM Language (English) -> User Language
 
     def additional_notes(self):
         parts = [
-            f"{'<1' if 0 < credits < 1 else credits} ({label})"
+            f"{'<1' if 0 < credits < 1 else round(credits, 2)} ({label})"
             for label, credits in self.get_cost_parts()
         ]
         notes = "\nBreakdown: " + " + ".join(parts)
@@ -1310,7 +1310,7 @@ Translation Glossary for LLM Language (English) -> User Language
             notes += f" *+ {TextToSpeechPage().get_cost_note()} (11labs)*"
         return notes
 
-    def get_cost_parts(self) -> list[tuple[str, int]]:
+    def get_cost_parts(self) -> list[tuple[str, float]]:
         """The run cost item by item, in credits, for the cost note."""
         # a Decimal when the run recorded usage, an int when it did not
         llm_cost = float(get_non_ivr_price_credits(self.current_sr))
@@ -1325,11 +1325,7 @@ Translation Glossary for LLM Language (English) -> User Language
             label = model.label
         except AIModelSpec.DoesNotExist:
             label = "LLM"
-        # round once, as the charge does, so the parts add up to it
-        parts = split_rounded_credits(
-            {label: llm_cost}
-            | {name: float(credits) for name, credits in speech_credits.items()}
-        )
+        parts = [(label, llm_cost), *speech_credits.items()]
 
         if is_realtime_audio_url(gui.session_state.get("input_audio")):
             credits, duration_sec = get_ivr_price_credits_and_seconds(self.current_sr)
@@ -1547,23 +1543,3 @@ def convo_window_clipper(
         if calc_appx_tokens(window[i:]) > max_tokens:
             return i + step
     return 0
-
-
-def split_rounded_credits(costs: dict[str, float]) -> list[tuple[str, float]]:
-    """Round costs to whole credits so they add up to the run's charge."""
-
-    credits = {label: math.floor(cost) for label, cost in costs.items()}
-    fractions = {label: cost - credits[label] for label, cost in costs.items()}
-
-    # the charge rounds the total up once; round away float noise first, so
-    # 3.0000000001 stays 3
-    total = math.ceil(round(sum(costs.values()), 6))
-    leftover = total - sum(credits.values())
-
-    # one leftover credit each to the costs with the largest fractions
-    by_largest_fraction = sorted(fractions, key=fractions.get, reverse=True)
-    for label in by_largest_fraction[:leftover]:
-        credits[label] += 1
-
-    # a cost left with no credit keeps its fraction, shown as "<$0.01"
-    return [(label, credits[label] or costs[label]) for label in costs]
