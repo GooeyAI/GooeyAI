@@ -47,9 +47,21 @@ from daras_ai_v2.language_filters import (
     normalised_lang_in_collection,
     sort_language_options,
 )
+from daras_ai_v2.openrouter import (
+    OPENROUTER_MAX_UPLOAD_BYTES,
+    openrouter_asr,
+)
 from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.sarvam_asr import sarvam_saaras_asr
 from daras_ai_v2.scraping_proxy import SCRAPING_PROXIES, get_scraping_proxy_cert_path
+from daras_ai_v2.sunbird import (
+    SUNBIRD_MAX_UPLOAD_BYTES,
+    SUNBIRD_TRANSLATE_MAX_LEN,
+    SUNFLOWER_ASR_SUPPORTED,
+    SUNFLOWER_MT_SUPPORTED,
+    sunbird_asr,
+    sunbird_translate,
+)
 from daras_ai_v2.text_splitter import text_splitter
 
 if typing.TYPE_CHECKING:
@@ -61,6 +73,7 @@ if typing.TYPE_CHECKING:
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
 SARVAM_TRANSLATE_MAX_LEN = 2_000
+GOOGLE_LLM_TRANSLATE_MAX_LEN = 5_000
 
 SHORT_FILE_CUTOFF = 5 * 1024 * 1024  # 1 MB
 
@@ -328,6 +341,44 @@ SARVAM_SUPPORTED_LANGUAGES = {
     "ml-IN", "mni-IN", "mr-IN", "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN", "ur-IN",
 }  # fmt: skip
 
+# the first code of a language is the one used when no region is given
+# https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1
+GEMINI_TRANSCRIBE_SUPPORTED = [
+    "en-US", "en-GB", "en-IN", "en-AU", "es-ES", "es-US", "es-419", "fr-FR", "fr-CA", "pt-BR", "pt-PT", "bn-IN",
+    "bn-BD", "pa-IN", "pa-Guru-IN", "af-ZA", "am-ET", "ar-EG", "as-IN", "az-AZ", "be-BY", "bg-BG", "bs-BA", "ca-ES",
+    "ceb", "cmn-Hans-CN", "cs-CZ", "da-DK", "de-DE", "el-GR", "et-EE", "fa-IR", "fi-FI", "fil-PH", "gl-ES", "gu-IN",
+    "ha-NG", "he-IL", "hi-IN", "hr-HR", "hu-HU", "hy-AM", "id-ID", "is-IS", "it-IT", "ja-JP", "jv-ID", "ka-GE",
+    "kea-CV", "kk-KZ", "km-KH", "kn-IN", "ko-KR", "ky-KG", "ln-CD", "lt-LT", "lv-LV", "mk-MK", "ml-IN", "mn-MN",
+    "mr-IN", "ms-MY", "mt-MT", "my-MM", "nb-NO", "ne-NP", "nl-NL", "or-IN", "pl-PL", "ro-RO", "ru-RU", "rup-BG",
+    "sd-Arab-IN", "sk-SK", "sl-SI", "sr-RS", "sv-SE", "sw-KE", "te-IN", "tg-TJ", "th-TH", "tr-TR", "uk-UA", "uz-UZ",
+    "vi-VN", "yue-Hant-HK",
+]  # fmt: skip
+# https://docs.cloud.google.com/translate/docs/languages
+GOOGLE_LLM_TRANSLATE_SUPPORTED = [
+    "af", "am", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "es-419", "et",
+    "eu", "fa", "fi", "fil", "fr", "fr-CA", "fy", "ga", "gd", "gl", "gn", "gu", "ha", "he", "hi", "hr", "hu", "hy",
+    "id", "ig", "is", "it", "ja", "ka", "km", "kn", "ko", "ky", "lb", "ln", "lo", "lt", "lv", "mk", "ml", "mn", "mr",
+    "ms", "mt", "my", "ne", "nl", "no", "or", "pa", "pl", "pt", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "so", "sq",
+    "sr", "sv", "sw", "ta", "te", "tg", "th", "tr", "uk", "ur", "uz", "vi", "zh", "zh-CN", "zh-TW", "zu",
+]  # fmt: skip
+# https://cohere.com/blog/transcribe-2
+COHERE_TRANSCRIBE_2_SUPPORTED = {
+    "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh",
+}  # fmt: skip
+# https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe
+MAI_TRANSCRIBE_SUPPORTED = {
+    "af", "ar", "as", "az", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "fa", "fi", "fil",
+    "fr", "gl", "gu", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "jv", "kk", "kn", "ko", "lt", "lv", "mk",
+    "ml", "mr", "ms", "my", "nb", "ne", "nl", "or", "pa", "pl", "pt", "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta",
+    "te", "th", "tr", "uk", "ur", "vi", "yue", "zh",
+}  # fmt: skip
+# https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B
+NEMOTRON_TRANSCRIBE_SUPPORTED = {
+    "ar", "bg", "bn", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "he", "hi", "hr", "hu", "id", "it", "ja",
+    "ko", "lt", "lv", "mr", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "ta", "te", "th", "tl", "tr", "uk",
+    "vi", "zh",
+}  # fmt: skip
+
 # SraVaani 1.0 (ARTPARK, IISc) - 65 Indian languages & dialects (ISO 639-3), auto language identification
 # https://huggingface.co/ARTPARK-IISc/SraVaani-1.0
 # (a few supported dialects have no ISO 639-3 code and are omitted here: Bearybashe, Chakhesang, Khariboli, Khortha, Malvani)
@@ -351,8 +402,12 @@ class AsrModels(Enum):
     gcp_v1 = "Google Cloud V1"
     usm = "Chirp / USM [Deprecated] (Google V2)"
     chirp_3 = "Chirp 3 (Google V2)"
+    gemini_transcribe_1 = "Gemini Transcribe 1 (Google)"
     deepgram = "Deepgram"
     azure = "Azure Speech"
+    mai_transcribe_2_5 = "MAI-Transcribe 2.5 (Microsoft)"
+    cohere_transcribe_2 = "Cohere Transcribe 2"
+    nemotron_3_5_transcribe = "Nemotron 3.5 Transcribe (NVIDIA)"
     elevenlabs_scribe_v3 = "ElevenLabs Scribe v3"
     elevenlabs = "ElevenLabs Scribe v1"
     saaras_v4 = "Saaras v4 (Sarvam AI)"
@@ -367,6 +422,7 @@ class AsrModels(Enum):
     ghana_nlp_asr_v2 = "Ghana NLP ASR v2"
     lelapa = "Vulavula (Lelapa AI)"
     mansa = "Mansa Transcribe (African Languages Lab)"
+    sunflower_asr = "Sunflower ASR (Sunbird AI)"
     whisper_sunbird_large_v3 = "Sunbird Ugandan Whisper v3 (Sunbird AI)"
     whisper_akera_large_v3 = "Kikuyu v2 Whisper (akera)"
     whisper_swahili_medium_v3 = "Jacaranda Health Swahili Whisper v3 (Jacaranda Health)"
@@ -391,6 +447,7 @@ class AsrModels(Enum):
             self.mms_1b_all,
             self.seamless_m4t_v2,
             self.ghana_nlp_asr_v2,
+            self.sunflower_asr,
         }
 
     @classmethod
@@ -453,6 +510,11 @@ asr_model_ids = {
     AsrModels.ghana_nlp_asr_v2: "ghana-nlp-asr-v2",
     AsrModels.lelapa: "lelapa-vulavula",
     AsrModels.mansa: "mansa-transcribe",
+    AsrModels.gemini_transcribe_1: "gemini-transcribe-1",
+    AsrModels.mai_transcribe_2_5: "microsoft/mai-transcribe-2.5",
+    AsrModels.cohere_transcribe_2: "cohere/transcribe-2",
+    AsrModels.nemotron_3_5_transcribe: "nvidia/nemotron-3.5-transcribe",
+    AsrModels.sunflower_asr: "sunflower-asr",
     AsrModels.whisper_sunbird_large_v3: "Sunbird/asr-whisper-large-v3-salt",
     AsrModels.whisper_akera_large_v3: "akera/whisper-large-v3-kik-full_v2",
     AsrModels.whisper_swahili_medium_v3: "Jacaranda-Health/ASR-STT",
@@ -505,10 +567,21 @@ asr_supported_languages = {
     AsrModels.ghana_nlp_asr_v2: GHANA_NLP_ASR_V2_SUPPORTED,
     AsrModels.lelapa: LELAPA_ASR_SUPPORTED,
     AsrModels.mansa: MANSA_ASR_SUPPORTED,
+    AsrModels.gemini_transcribe_1: GEMINI_TRANSCRIBE_SUPPORTED,
+    AsrModels.mai_transcribe_2_5: MAI_TRANSCRIBE_SUPPORTED,
+    AsrModels.cohere_transcribe_2: COHERE_TRANSCRIBE_2_SUPPORTED,
+    AsrModels.nemotron_3_5_transcribe: NEMOTRON_TRANSCRIBE_SUPPORTED,
+    AsrModels.sunflower_asr: SUNFLOWER_ASR_SUPPORTED,
     AsrModels.whisper_sunbird_large_v3: SUNBIRD_SUPPORTED_LANGUAGES,
     AsrModels.whisper_swahili_medium_v3: {"sw", "en"},
     AsrModels.whisper_akera_large_v3: {"kik"},
     AsrModels.mbaza_ctc_large: {"sw", "rw", "lg"},
+}
+
+OPENROUTER_ASR_MODELS = {
+    AsrModels.mai_transcribe_2_5,
+    AsrModels.cohere_transcribe_2,
+    AsrModels.nemotron_3_5_transcribe,
 }
 
 
@@ -543,6 +616,16 @@ class TranslationModels(TranslationModel, Enum):
         label="Google Translate",
         model_id="google-translate-nmt",
         supports_glossary=True,
+        supports_auto_detect=True,
+    )
+    google_llm = TranslationModel(
+        label="Google Translation LLM",
+        model_id="google-translate-llm",
+        supports_auto_detect=True,
+    )
+    sunflower = TranslationModel(
+        label="Sunflower (Sunbird AI)",
+        model_id="sunflower",
         supports_auto_detect=True,
     )
     ghana_nlp = TranslationModel(
@@ -609,6 +692,10 @@ class TranslationModels(TranslationModel, Enum):
                 )
             case self.seamless_m4t_v2:
                 return SEAMLESS_v2_ASR_SUPPORTED
+            case self.google_llm:
+                return GOOGLE_LLM_TRANSLATE_SUPPORTED
+            case self.sunflower:
+                return SUNFLOWER_MT_SUPPORTED
             case self.lelapa:
                 return LELAPA_MT_SUPPORTED
             case self.sarvam_mayura_v1:
@@ -896,8 +983,97 @@ def run_translate(
             source_language=source_language,
             model=TranslationModels[model],
         )
+    elif model in {
+        TranslationModels.google_llm.name,
+        TranslationModels.sunflower.name,
+    }:
+        return run_chunked_translate(
+            texts=texts,
+            target_language=target_language,
+            source_language=source_language,
+            model=TranslationModels[model],
+        )
     else:
         raise ValueError("Unsupported translation model: " + str(model))
+
+
+def run_chunked_translate(
+    texts: list[str],
+    target_language: str,
+    source_language: str | None,
+    model: TranslationModels,
+) -> list[str]:
+    """Translate with a model that detects the source language when it is None."""
+    supported_languages = model.supported_target_languages()
+    target_language = normalised_lang_in_collection(
+        target_language, supported_languages
+    )
+    if source_language == "auto":
+        source_language = None
+    if source_language:
+        source_language = normalised_lang_in_collection(
+            source_language, supported_languages
+        )
+    if source_language == target_language:
+        return texts
+
+    return map_parallel(
+        lambda text: _translate_in_chunks(
+            text, target_language, source_language, model
+        ),
+        texts,
+        max_workers=TRANSLATE_BATCH_SIZE,
+    )
+
+
+def _translate_in_chunks(
+    text: str,
+    target_language: str,
+    source_language: str | None,
+    model: TranslationModels,
+) -> str:
+    translate, max_len = CHUNKED_TRANSLATORS[model]
+    return "\n".join(
+        map_parallel(
+            lambda doc: translate(doc.text, target_language, source_language),
+            text_splitter(text, chunk_size=max_len, length_function=len),
+            max_workers=TRANSLATE_BATCH_SIZE,
+        )
+    )
+
+
+def _call_google_llm_translate(
+    text: str, target_language: str, source_language: str | None
+) -> str:
+    session, project = get_google_auth_session()
+    # Translation LLM is not served from the global location
+    parent = f"projects/{project}/locations/us-central1"
+    config = {
+        "target_language_code": target_language,
+        "contents": [text],
+        "mime_type": "text/plain",
+        "model": f"{parent}/models/general/translation-llm",
+    }
+    if source_language:
+        config["source_language_code"] = source_language
+    r = session.post(
+        f"https://translation.googleapis.com/v3/{parent}:translateText", json=config
+    )
+    raise_for_status(r)
+    result = r.json()["translations"][0]["translatedText"]
+    # Google charges the input and the output characters at the same rate
+    record_translation_cost(TranslationModels.google_llm, text + result)
+    return result
+
+
+# the function that translates one chunk, and the most characters in a chunk
+CHUNKED_TRANSLATORS = {
+    TranslationModels.google_llm: (
+        _call_google_llm_translate,
+        GOOGLE_LLM_TRANSLATE_MAX_LEN,
+    ),
+    TranslationModels.sunflower: (sunbird_translate, SUNBIRD_TRANSLATE_MAX_LEN),
+}
 
 
 def run_ghana_nlp_translate(
@@ -1235,6 +1411,58 @@ def elevenlabs_asr(audio_url: str, language: str | None, model_id: str) -> dict:
     return response.json()
 
 
+def gemini_transcribe_asr(
+    audio_url: str, language: str | None, model_id: str, with_timestamps: bool
+) -> dict:
+    config = {}
+    if language:
+        config["language_codes"] = [
+            normalised_lang_in_collection(language, GEMINI_TRANSCRIBE_SUPPORTED)
+        ]
+    if with_timestamps:
+        config["word_timestamp"] = True
+    session, project = get_google_auth_session()
+    # served from the us and eu multi-regions only
+    response = session.post(
+        f"https://aiplatform.us.rep.googleapis.com/v1/projects/{project}/locations/us/publishers/google/models/{model_id}:generateContent",
+        json={
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "file_data": {
+                                "mime_type": "audio/wav",
+                                "file_uri": gs_url_to_uri(audio_url),
+                            }
+                        }
+                    ],
+                }
+            ],
+            "generation_config": {"audio_transcription_config": config},
+        },
+    )
+    raise_for_status(response)
+
+    # silent audio has no parts
+    candidate = (response.json().get("candidates") or [{}])[0]
+    parts = candidate.get("content", {}).get("parts", [])
+    chunks = [
+        {
+            # offsets look like "1.200s", and leave out zero
+            "timestamp": (
+                float(word.get("startOffset", "0s").removesuffix("s")),
+                float(word.get("endOffset", "0s").removesuffix("s")),
+            ),
+            "text": word["word"],
+            "speaker": None,
+        }
+        for part in parts
+        for word in part.get("audioTranscription", {}).get("words", [])
+    ]
+    return {"text": "".join(part.get("text", "") for part in parts), "chunks": chunks}
+
+
 def intron_asr(audio_url: str, language: str | None = None) -> dict:
     if not settings.INTRON_API_KEY:
         raise UserError("Intron ASR is not configured: missing INTRON_API_KEY")
@@ -1414,6 +1642,40 @@ def _run_asr_model(
             }
             chunks.append(chunk)
         data = {"text": result["text"], "chunks": chunks}
+    elif selected_model == AsrModels.gemini_transcribe_1:
+        data = gemini_transcribe_asr(
+            audio_url,
+            language,
+            asr_model_ids[selected_model],
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
+    elif selected_model in OPENROUTER_ASR_MODELS:
+        if language:
+            language = normalised_lang_in_collection(
+                language, asr_supported_languages[selected_model]
+            )
+        filename, audio = download_audio_within(
+            audio_url, size, OPENROUTER_MAX_UPLOAD_BYTES
+        )
+        data = openrouter_asr(
+            model_id=asr_model_ids[selected_model],
+            filename=filename,
+            audio=audio,
+            language=language,
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
+    elif selected_model == AsrModels.sunflower_asr:
+        if not language:
+            raise UserError(f"{selected_model.value} requires a language.")
+        filename, audio = download_audio_within(
+            audio_url, size, SUNBIRD_MAX_UPLOAD_BYTES
+        )
+        data = sunbird_asr(
+            filename=filename,
+            audio=audio,
+            language=normalised_lang_in_collection(language, SUNFLOWER_ASR_SUPPORTED),
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
     elif selected_model == AsrModels.intron:
         result = intron_asr(audio_url, language)
         data = {"text": result.get("audio_transcript", "").strip()}
@@ -1950,6 +2212,28 @@ def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int, float]:
             ffmpeg("-i", infile.name, *FFMPEG_WAV_ARGS, outfile.name)
             size = os.path.getsize(outfile.name)
             return outfile.read(), size, wav_duration_seconds(outfile.name)
+
+
+def download_audio_within(wav_url: str, size: int, max_bytes: int) -> tuple[str, bytes]:
+    """The filename and contents of the wav, as an mp3 if the wav is too big."""
+    r = requests.get(wav_url)
+    raise_for_status(r, is_user_url=True)
+    # leave room for the rest of the request
+    max_bytes -= 100_000
+    if size <= max_bytes:
+        return "audio.wav", r.content
+
+    with (
+        tempfile.NamedTemporaryFile(suffix=".wav") as infile,
+        tempfile.NamedTemporaryFile(suffix=".mp3") as outfile,
+    ):
+        infile.write(r.content)
+        infile.flush()
+        ffmpeg("-i", infile.name, "-b:a", "48k", outfile.name)
+        audio = outfile.read()
+    if len(audio) > max_bytes:
+        raise UserError("The audio is too long for this speech recognition model.")
+    return "audio.mp3", audio
 
 
 def check_wav_audio_format(filename: str) -> bool:

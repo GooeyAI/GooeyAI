@@ -26,8 +26,14 @@ from daras_ai_v2.language_filters import (
     tts_languages_without_dialects,
 )
 from daras_ai_v2.loom_video_widget import youtube_video
+from daras_ai_v2.openrouter import OPENROUTER_TTS_VOICES, openrouter_tts
 from daras_ai_v2.output_filename import get_output_filename
 from daras_ai_v2.pydantic_validation import HttpUrlStr
+from daras_ai_v2.sunbird import (
+    SUNBIRD_TTS_MAX_INPUT_CHARS,
+    SUNBIRD_TTS_VOICES,
+    sunbird_tts,
+)
 from daras_ai_v2.text_to_speech_settings_widgets import (
     ELEVEN_LABS_MODELS,
     GEMINI_TTS_VOICES,
@@ -35,12 +41,14 @@ from daras_ai_v2.text_to_speech_settings_widgets import (
     INTRON_TTS_ACCENTS,
     INTRON_TTS_GENDERS,
     OLD_ELEVEN_LABS_VOICES,
-    SARVAM_TTS_LANGUAGES,
-    SARVAM_TTS_SPEAKERS,
+    SARVAM_TTS_LANGUAGES_BY_MODEL,
+    SARVAM_TTS_SPEAKERS_BY_MODEL,
     UBERDUCK_VOICES,
     GeminiTTSModels,
     OpenAI_TTS_Models,
     OpenAI_TTS_Voices,
+    OpenRouterTTSModels,
+    SarvamTTSModels,
     TextToSpeechProviders,
     azure_tts_voices,
     elevenlabs_load_state,
@@ -51,7 +59,7 @@ from managed_secrets.models import ManagedSecret
 from usage_costs.models import ModelPricing, ModelSku
 from workspaces.models import Workspace
 
-BULBUL_V3_MAX_INPUT_CHARS = 2_500
+BULBUL_MAX_INPUT_CHARS = 2_500
 INTRON_TTS_MAX_INPUT_CHARS = 4_096
 
 
@@ -86,6 +94,7 @@ class TextToSpeechSettings(BaseModel):
 
     mms_tts_language: str = "eng"
 
+    sarvam_tts_model: SarvamTTSModels.api_choices | None = None
     sarvam_tts_language: str = "en-IN"
     sarvam_tts_speaker: str | None = None
     sarvam_tts_pace: float | None = Field(None, ge=0.5, le=2.0)
@@ -99,6 +108,12 @@ class TextToSpeechSettings(BaseModel):
     intron_tts_language: str | None = None
     intron_tts_accent: str | None = None
     intron_tts_gender: str | None = None
+
+    sunbird_tts_language: str | None = None
+    sunbird_tts_voice: str | None = None
+
+    openrouter_tts_model: OpenRouterTTSModels.api_choices | None = None
+    openrouter_tts_voice: str | None = None
 
 
 class TextToSpeechPage(BasePage):
@@ -327,16 +342,8 @@ class TextToSpeechPage(BasePage):
 
             case TextToSpeechProviders.ELEVEN_LABS:
                 xi_api_key, is_custom_key = self._get_elevenlabs_api_key(state)
-                if not (
-                    is_custom_key
-                    or self.is_current_user_paying()
-                    or self.is_current_user_admin()
-                ):
-                    raise UserError(
-                        """
-                        Please purchase Gooey.AI credits to use ElevenLabs voices <a href="/account">here</a>.
-                        """
-                    )
+                if not is_custom_key:
+                    self._ensure_can_use_elevenlabs()
 
                 voice_model = self._get_elevenlabs_voice_model(state)
                 voice_id = self._get_elevenlabs_voice_id(state)
@@ -352,17 +359,20 @@ class TextToSpeechPage(BasePage):
                         "elevenlabs_speaker_boost", True
                     )
 
+                if voice_model == "eleven_v4":
+                    # only the dialogue API serves v4, and its voice settings differ
+                    url = "https://api.elevenlabs.io/v1/text-to-dialogue"
+                    body = {"inputs": [{"text": text, "voice_id": voice_id}]}
+                else:
+                    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+                    body = {"text": text, "voice_settings": voice_settings}
                 response = requests.post(
-                    f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+                    url,
                     headers={
                         "xi-api-key": xi_api_key,
                         "Accept": "audio/mpeg",
                     },
-                    json={
-                        "text": text,
-                        "model_id": voice_model,
-                        "voice_settings": voice_settings,
-                    },
+                    json={"model_id": voice_model, **body},
                 )
                 if response.status_code == 400 and '"voice_not_found"' in response.text:
                     raise UserError(
@@ -501,24 +511,31 @@ class TextToSpeechPage(BasePage):
                         "Sarvam AI TTS is not configured: missing SARVAM_API_KEY"
                     )
 
-                if len(text) > BULBUL_V3_MAX_INPUT_CHARS:
+                if len(text) > BULBUL_MAX_INPUT_CHARS:
                     raise UserError(
-                        f"Bulbul v3 accepts at most {BULBUL_V3_MAX_INPUT_CHARS:,} "
+                        f"Bulbul accepts at most {BULBUL_MAX_INPUT_CHARS:,} "
                         "characters per request."
                     )
 
+                model = (
+                    SarvamTTSModels.get(state.get("sarvam_tts_model"))
+                    or DEFAULT_SARVAM_TTS_MODEL
+                )
                 language = normalised_lang_in_collection(
                     state.get("sarvam_tts_language", "en-IN"),
-                    SARVAM_TTS_LANGUAGES,
+                    SARVAM_TTS_LANGUAGES_BY_MODEL[model],
                 )
                 speaker = state.get("sarvam_tts_speaker")
-                if speaker is not None and speaker not in SARVAM_TTS_SPEAKERS:
+                if (
+                    speaker is not None
+                    and speaker not in SARVAM_TTS_SPEAKERS_BY_MODEL[model]
+                ):
                     raise UserError(f"Unsupported Sarvam speaker: {speaker!r}")
 
                 sarvam_request = {
                     "text": text,
                     "target_language_code": language,
-                    "model": "bulbul:v3",
+                    "model": model.value,
                     "speech_sample_rate": 24_000,
                     "output_audio_codec": "wav",
                 }
@@ -637,6 +654,49 @@ class TextToSpeechPage(BasePage):
                     "audio/wav",
                 )
 
+            case TextToSpeechProviders.SUNBIRD:
+                if len(text) > SUNBIRD_TTS_MAX_INPUT_CHARS:
+                    raise UserError(
+                        f"Sunflower TTS accepts at most {SUNBIRD_TTS_MAX_INPUT_CHARS:,} "
+                        "characters per request."
+                    )
+
+                language = normalised_lang_in_collection(
+                    state.get("sunbird_tts_language") or "eng", SUNBIRD_TTS_VOICES
+                )
+                voices = SUNBIRD_TTS_VOICES[language]
+                voice = state.get("sunbird_tts_voice") or voices[0]
+                if voice not in voices:
+                    raise UserError(
+                        f"Unsupported Sunbird voice {voice!r} for language {language!r}"
+                    )
+
+                audio = sunbird_tts(text=text, language=language, voice=voice)
+                state["audio_url"] = upload_file_from_bytes(
+                    get_output_filename(".wav", model_label=provider.value),
+                    audio,
+                    "audio/wav",
+                )
+
+            case TextToSpeechProviders.OPENROUTER:
+                # every model we offer through OpenRouter is from ElevenLabs
+                self._ensure_can_use_elevenlabs()
+
+                model = (
+                    OpenRouterTTSModels.get(state.get("openrouter_tts_model"))
+                    or DEFAULT_OPENROUTER_TTS_MODEL
+                )
+                voice = state.get("openrouter_tts_voice") or "george"
+                if voice not in OPENROUTER_TTS_VOICES:
+                    raise UserError(f"Unsupported OpenRouter voice: {voice!r}")
+
+                audio = openrouter_tts(model_id=model.value, text=text, voice=voice)
+                state["audio_url"] = upload_file_from_bytes(
+                    get_output_filename(".mp3", model_label=provider.value),
+                    audio,
+                    "audio/mpeg",
+                )
+
         # bill by what the provider charges us: GPU time on Modal, characters
         # for an API. call_celery_task bills the GPU time of our AKS queues.
         if not pricing_key:
@@ -653,6 +713,15 @@ class TextToSpeechPage(BasePage):
                 f"model_id={model_id}, sku={sku.label}",
                 level="warning",
             )
+
+    def _ensure_can_use_elevenlabs(self):
+        if self.is_current_user_paying() or self.is_current_user_admin():
+            return
+        raise UserError(
+            """
+            Please purchase Gooey.AI credits to use ElevenLabs voices <a href="/account">here</a>.
+            """
+        )
 
     def _get_elevenlabs_voice_model(self, state: dict[str, str]):
         default_voice_model = next(iter(ELEVEN_LABS_MODELS))
@@ -807,6 +876,18 @@ def get_tts_pricing_key(
                 or DEFAULT_GEMINI_TTS_MODEL
             )
             model_id = model.value
+        case TextToSpeechProviders.SARVAM:
+            model = (
+                SarvamTTSModels.get(state.get("sarvam_tts_model"))
+                or DEFAULT_SARVAM_TTS_MODEL
+            )
+            model_id = model.value
+        case TextToSpeechProviders.OPENROUTER:
+            model = (
+                OpenRouterTTSModels.get(state.get("openrouter_tts_model"))
+                or DEFAULT_OPENROUTER_TTS_MODEL
+            )
+            model_id = model.value
         case _:
             model_id = TTS_PROVIDER_MODEL_IDS.get(provider)
     if not model_id:
@@ -816,12 +897,12 @@ def get_tts_pricing_key(
 
 # providers with one model billed by characters: the model_id of its price row
 TTS_PROVIDER_MODEL_IDS = {
-    TextToSpeechProviders.SARVAM: "bulbul:v3",
     TextToSpeechProviders.INTRON: "sahara-v2.5",
     # no published price: these have no price row, so the run keeps the flat
     # price and Sentry hears of it
     TextToSpeechProviders.GHANA_NLP: "ghana-nlp-tts",
     TextToSpeechProviders.UBERDUCK: "uberduck",
+    TextToSpeechProviders.SUNBIRD: "sunflower-tts",
 }
 
 
@@ -841,5 +922,7 @@ GOOGLE_VOICE_TYPE_MODEL_IDS = {
 # the defaults of the run's settings; get_tts_pricing_key prices the same ones
 DEFAULT_OPENAI_TTS_MODEL = OpenAI_TTS_Models.tts_1
 DEFAULT_GEMINI_TTS_MODEL = GeminiTTSModels.gemini_3_8_flash_tts
+DEFAULT_SARVAM_TTS_MODEL = SarvamTTSModels.bulbul_v3
+DEFAULT_OPENROUTER_TTS_MODEL = OpenRouterTTSModels.eleven_v4
 DEFAULT_GOOGLE_VOICE_NAME = "en-US-Neural2-F"
 DEFAULT_AZURE_VOICE_NAME = "en-US"
