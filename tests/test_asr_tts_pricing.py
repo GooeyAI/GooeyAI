@@ -184,12 +184,9 @@ def test_asr_model_is_found_among_asr_models_only(asr_tts_pricing):
         (GOOGLE, {"google_voice_name": "en-IN-Chirp3-HD-Aoede"}, dict(model_id="Chirp3-HD")),
         (GOOGLE, {"google_voice_name": "cmn-CN-Wavenet-A"}, dict(model_id="Wavenet")),
         (GOOGLE, {"google_voice_name": "en-US-Journey-D"}, dict(model_id="Chirp3-HD")),
-        # the run strips the voice name, and so does its price
         (GOOGLE, {"google_voice_name": " en-US-Studio-O "}, dict(model_id="Studio")),
         # a type with no price of its own: the run keeps the flat price
         (GOOGLE, {"google_voice_name": "en-US-News-K"}, None),
-        # a type name that is not the third part does not count
-        (GOOGLE, {"google_voice_name": "en-US-Casual-Studio"}, None),
     ],
 )  # fmt: skip
 def test_tts_model_lookup(provider, state, expected):

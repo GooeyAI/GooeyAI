@@ -1,7 +1,6 @@
 import base64
 import binascii
 import json
-import re
 import time
 
 import aifail
@@ -788,15 +787,14 @@ def tts_model_lookup(provider: TextToSpeechProviders, state: dict) -> dict | Non
             )
             return dict(model_id=model.value)
         case TextToSpeechProviders.GOOGLE_TTS:
-            voice_type = GOOGLE_VOICE_TYPE_RE.match(
-                (state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME).strip()
-            )
+            voice_name = (
+                state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME
+            ).lower()
+            for voice_type, model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items():
+                if voice_type in voice_name:
+                    return dict(model_id=model_id)
             # a voice type with no price of its own keeps the flat price
-            if not voice_type:
-                return None
-            return dict(
-                model_id=GOOGLE_VOICE_TYPE_MODEL_IDS[voice_type.group(1).lower()]
-            )
+            return None
         case TextToSpeechProviders.AZURE_TTS:
             voice = azure_tts_voices().get(
                 state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME, {}
@@ -825,7 +823,7 @@ TTS_PROVIDER_MODEL_NAMES = {
 
 
 # Google prices each voice type differently; older types share a newer one's
-# price
+# price. The type is part of the voice name: en-IN-Chirp3-HD-Aoede
 GOOGLE_VOICE_TYPE_MODEL_IDS = {
     "studio": "Studio",
     "chirp3-hd": "Chirp3-HD",
@@ -836,11 +834,6 @@ GOOGLE_VOICE_TYPE_MODEL_IDS = {
     "wavenet": "Wavenet",
     "standard": "Standard",
 }
-
-# the voice type is the third part of the name: en-IN-Chirp3-HD-Aoede
-GOOGLE_VOICE_TYPE_RE = re.compile(
-    rf"^[a-z]+-[a-z]+-({'|'.join(GOOGLE_VOICE_TYPE_MODEL_IDS)})-", re.IGNORECASE
-)
 
 # the defaults of the run's settings; tts_model_lookup prices the same ones
 DEFAULT_OPENAI_TTS_MODEL = OpenAI_TTS_Models.tts_1
