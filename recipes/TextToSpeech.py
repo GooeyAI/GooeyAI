@@ -810,7 +810,7 @@ def get_tts_pricing_key(
             model_id = TTS_PROVIDER_MODEL_IDS.get(provider)
     if not model_id:
         return None
-    return model_id, ModelSku.tts_characters
+    return model_id, ModelSku.characters
 
 
 # providers with one model billed by characters: the model_id of its price row

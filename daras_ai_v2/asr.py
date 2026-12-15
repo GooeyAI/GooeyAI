@@ -917,6 +917,7 @@ def _call_lelapa_translate_raw(
         },
     )
     raise_for_status(r)
+    record_translation_cost(TranslationModels.lelapa, text)
     return r.json()["translation"][0]["translated_text"]  # yes
 
 
@@ -976,6 +977,7 @@ def _call_sarvam_translate_raw(
         },
     )
     raise_for_status(r)
+    record_translation_cost(TranslationModels.sarvam_mayura_v1, text)
     return r.json()["translated_text"]
 
 
@@ -1019,6 +1021,8 @@ def run_google_translate(
             for i in range(0, len(texts), TRANSLATE_BATCH_SIZE)
         )
         detected_source_languges = [detection["language"] for detection in detections]
+        # Google charges a separate detect call at the same rate as a translation
+        record_translation_cost(TranslationModels.google, "".join(texts))
 
     # fix for when sometimes google might detect a different language than the user provided one
     if source_language:
@@ -1083,6 +1087,7 @@ def _translate_text(
         json=config,
     )
     raise_for_status(res)
+    record_translation_cost(TranslationModels.google, text)
     data = res.json()
     try:
         result = data["glossaryTranslations"][0]["translatedText"]
@@ -1107,6 +1112,33 @@ def _MinT_translate_one_text(
     # e.g. {"model":"IndicTrans2_indec_en","sourcelanguage":"hi","targetlanguage":"en","translation":"hello","translationtime":0.8}
     tanslation = res.json()
     return tanslation.get("translation", text)
+
+
+def record_translation_cost(model: TranslationModels, text: str):
+    """Bill the running saved run for one successful call to the provider."""
+    from usage_costs.cost_utils import record_cost_auto
+
+    model_id, sku = get_translation_pricing_key(model)
+    record_cost_auto(model_id, sku, len(text))
+
+
+def get_translation_pricing_key(
+    model: TranslationModels,
+) -> tuple[str, ModelSku] | None:
+    """The price row a translation is billed against, as (model_id, sku). None
+    for GhanaNLP, which publishes no price, and for the models that translate
+    as part of the ASR call."""
+    from usage_costs.models import ModelSku
+
+    match model:
+        case TranslationModels.google:
+            return "google-translate-nmt", ModelSku.characters
+        case TranslationModels.sarvam_mayura_v1:
+            return "mayura:v1", ModelSku.characters
+        case TranslationModels.lelapa:
+            return "lelapa-vulavula", ModelSku.characters
+        case _:
+            return None
 
 
 _session_lock = threading.Lock()
@@ -1673,7 +1705,7 @@ def get_asr_pricing_key(model: AsrModels) -> tuple[str, ModelSku] | None:
         return None
     if model in MODAL_ASR_MODELS:
         return model_id, ModelSku.gpu_ms
-    return model_id, ModelSku.asr_audio_seconds
+    return model_id, ModelSku.audio_seconds
 
 
 # the model_id of the price row of each model that run_asr bills

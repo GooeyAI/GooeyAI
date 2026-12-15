@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import migrations
 
 # values of ModelSku, ModelCategory and ModelProvider, frozen for this migration
-GPU_MS, ASR_AUDIO_SECONDS, TTS_CHARACTERS = 3, 13, 12
+GPU_MS, AUDIO_SECONDS, CHARACTERS = 3, 13, 12
 SPEECH_RECOGNITION, TEXT_TO_SPEECH = 7, 8
 OPENAI, GOOGLE, AKS, MISTRAL, SARVAM, MODAL = 1, 2, 5, 9, 10, 15
 REPLICATE, DEEPGRAM, AZURE_SPEECH, ELEVENLABS, INTRON, LELAPA = 28, 20, 21, 22, 23, 25
@@ -321,11 +321,11 @@ def add_asr_tts_pricing(apps, schema_editor):
     ModelPricing = apps.get_model("usage_costs", "ModelPricing")
     rows = (
         [
-            (model_id, name, ASR_AUDIO_SECONDS, 60, SPEECH_RECOGNITION, *price)
+            (model_id, name, AUDIO_SECONDS, 60, SPEECH_RECOGNITION, *price)
             for model_id, name, *price in ASR_PER_MINUTE
         ]
         + [
-            (model_id, name, TTS_CHARACTERS, 1_000_000, TEXT_TO_SPEECH, *price)
+            (model_id, name, CHARACTERS, 1_000_000, TEXT_TO_SPEECH, *price)
             for model_id, name, *price in TTS_PER_MILLION_CHARS
         ]
         + [

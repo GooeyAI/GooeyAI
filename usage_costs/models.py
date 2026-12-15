@@ -51,6 +51,7 @@ class ModelCategory(models.IntegerChoices):
     AUDIO_GENERATION = 6, "Audio Generation"
     SPEECH_RECOGNITION = 7, "Speech Recognition"
     TEXT_TO_SPEECH = 8, "Text to Speech"
+    TRANSLATION = 9, "Translation"
 
 
 class ModelSku(models.IntegerChoices):
@@ -70,9 +71,9 @@ class ModelSku(models.IntegerChoices):
     llm_cache_write = 11, "LLM Prompt (Cache Write)"
 
     # priced per minute (unit_quantity 60), recorded in seconds of input audio
-    asr_audio_seconds = 13, "ASR Audio Seconds"
-    # priced per 1M characters, recorded in characters of input text
-    tts_characters = 12, "TTS Characters"
+    audio_seconds = 13, "Audio Seconds"
+    # priced per 1M characters, recorded in characters sent to the provider
+    characters = 12, "Characters"
 
 
 class ModelPricing(models.Model):

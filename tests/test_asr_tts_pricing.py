@@ -11,11 +11,14 @@ from django.apps import apps
 
 from bots.models import AppUser, SavedRun
 from daras_ai_v2.asr import (
+    TranslationModels,
+    run_translate,
     AKS_ASR_MODELS,
     ASR_PRICING_MODEL_IDS,
     AsrModels,
     audio_bytes_to_wav,
     get_asr_pricing_key,
+    get_translation_pricing_key,
     run_asr,
     wav_duration_seconds,
 )
@@ -30,7 +33,7 @@ from usage_costs.cost_utils import record_cost_auto
 from usage_costs.models import ModelPricing, ModelSku, UsageCost
 
 GOOGLE = TextToSpeechProviders.GOOGLE_TTS
-CHARACTERS = ModelSku.tts_characters
+CHARACTERS = ModelSku.characters
 INTRON = dict(intron_asr=MagicMock(return_value={"audio_transcript": "hi"}))
 
 
@@ -40,6 +43,8 @@ def asr_tts_pricing(transactional_db):
     schema_editor = SimpleNamespace(connection=SimpleNamespace(alias="default"))
     pricing = importlib.import_module("usage_costs.migrations.0047_asr_tts_pricing")
     pricing.add_asr_tts_pricing(apps, schema_editor)
+    pricing = importlib.import_module("usage_costs.migrations.0048_translation_pricing")
+    pricing.add_translation_pricing(apps, schema_editor)
 
 
 @pytest.fixture
@@ -85,7 +90,7 @@ def test_api_asr_records_and_charges_audio_seconds(asr_tts_pricing, user):
     assert asr_run(sr, "intron", 600, **INTRON) == "hi"
     [cost] = UsageCost.objects.filter(saved_run=sr)
     assert cost.pricing.model_id == "intron-voice"
-    assert cost.pricing.sku == ModelSku.asr_audio_seconds
+    assert cost.pricing.sku == ModelSku.audio_seconds
     # 10 minutes at $0.17
     assert float(cost.dollar_amount) == pytest.approx(1.70)
     assert page.get_price_roundoff(sr.state) == 170
@@ -338,8 +343,8 @@ def test_lipsync_notes_show_only_a_tts_price_it_charges(
 def test_agent_notes_list_speech_costs_apart_from_the_llm(asr_tts_pricing, user):
     page, sr = make_page(VideoBotsPage, user, {"tts_provider": "GOOGLE_TTS"})
     with patch("celeryapp.tasks.get_running_saved_run", return_value=sr):
-        record_cost_auto("chirp_3", ModelSku.asr_audio_seconds, 600)
-        record_cost_auto("Studio", ModelSku.tts_characters, 100_000)
+        record_cost_auto("chirp_3", ModelSku.audio_seconds, 600)
+        record_cost_auto("Studio", ModelSku.characters, 100_000)
     # 10 minutes at $0.016, and 100K characters at $160 / 1M
     expected = {"Chirp 3": 16, "Google Studio": 1600}
     assert page.get_speech_credits() == pytest.approx(expected)
@@ -370,7 +375,7 @@ def test_elevenlabs_agent_pays_its_tts_by_characters(
     page, sr = make_page(VideoBotsPage, user, state)
     if asr_seconds:
         with patch("celeryapp.tasks.get_running_saved_run", return_value=sr):
-            record_cost_auto("chirp_3", ModelSku.asr_audio_seconds, asr_seconds)
+            record_cost_auto("chirp_3", ModelSku.audio_seconds, asr_seconds)
     assert float(page.get_raw_price(state)) == pytest.approx(expected)
 
 
@@ -442,6 +447,110 @@ def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
     assert post.call_args.kwargs["headers"]["xi-api-key"] == "test-key"
     assert "elevenlabs_api_key" not in gui.session_state
     assert page.get_raw_price(gui.session_state) == 0
+
+
+# Translation
+
+
+def test_translation_models_have_a_price_row(asr_tts_pricing):
+    priced = {
+        model for model in TranslationModels if get_translation_pricing_key(model)
+    }
+    assert priced == {
+        TranslationModels.google,
+        TranslationModels.sarvam_mayura_v1,
+        TranslationModels.lelapa,
+    }
+    for model in priced:
+        model_id, sku = get_translation_pricing_key(model)
+        assert ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
+
+
+@pytest.mark.parametrize(
+    "model, source, quantities",
+    [
+        ("google", "fr", [1000, 1000]),
+        # Hindi may be in Latin script, so it is also sent to detect_language
+        ("google", "hi", [2000, 1000, 1000]),
+        ("lelapa", "zul_Latn", [1000, 1000]),
+        # no published price
+        ("ghana_nlp", "tw", []),
+        # already in the target language: nothing is sent
+        ("google", "en", []),
+    ],
+)
+def test_translation_records_what_the_provider_charges(
+    transactional_db, asr_tts_pricing, user, model, source, quantities
+):
+    _, sr = make_page(AsrPage, user)
+    translate(sr, ["x" * 1000] * 2, model, source)
+    recorded = UsageCost.objects.filter(saved_run=sr).values_list("quantity", flat=True)
+    assert sorted(recorded) == sorted(quantities)
+
+
+def test_asr_page_charges_its_translation(transactional_db, asr_tts_pricing, user):
+    page, sr = make_page(AsrPage, user)
+    asr_run(sr, "intron", 600, **INTRON)
+    translate(sr, ["x" * 10_000], "google", "fr")
+    # 10 minutes at $0.17, and 10K characters at $20 / 1M
+    assert page.get_price_roundoff({"output_text": ["hi"]}) == 170 + 20
+
+
+def test_asr_without_a_price_keeps_its_word_price_when_translated(
+    transactional_db, asr_tts_pricing, user
+):
+    """The translation must not replace the charge for the transcription."""
+    page, sr = make_page(AsrPage, user)
+    translate(sr, ["x" * 100], "google", "fr")
+    assert page.get_price_roundoff({"output_text": ["word " * 999 + "word"]}) == 40
+
+
+def test_agent_pays_for_and_lists_its_translation(
+    transactional_db, asr_tts_pricing, user
+):
+    page, sr = make_page(VideoBotsPage, user)
+    translate(sr, ["x" * 10_000], "google", "fr")
+    assert float(page.get_raw_price({})) == 20 + page.PROFIT_CREDITS
+    set_session_state({"selected_model": "gpt_4_o"})
+    assert dict(page.get_cost_parts())["Google Translate"] == 20
+
+
+def test_asr_cost_note_shows_the_translation_price(asr_tts_pricing, user):
+    page, _ = make_page(AsrPage, user)
+    set_session_state({"selected_model": "intron", "translation_model": "google"})
+    assert page.get_cost_note() == (
+        "17 credits per minute of audio (Intron Voice)"
+        " + 2 credits per 1,000 characters (Google Translate)"
+    )
+
+
+def translate(sr, texts, model, source):
+    """Run a translation to English with the provider calls mocked, as `sr`."""
+    languages = {"en": "English", "fr": "French", "hi": "Hindi", "tw": "Twi"}
+    session = MagicMock()
+    session.post.return_value.json.return_value = {
+        "translations": [{"translatedText": "hi"}]
+    }
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"translation": [{"translated_text": "hi"}]}
+    client = MagicMock()
+    client.return_value.detect_language.side_effect = lambda texts: [
+        {"language": source} for _ in texts
+    ]
+    with (
+        patch("celeryapp.tasks.get_running_saved_run", return_value=sr),
+        patch("google.cloud.translate_v2.Client", client),
+        patch.multiple(
+            "daras_ai_v2.asr",
+            google_translate_target_languages=lambda: languages,
+            ghana_nlp_translate_target_languages=lambda: languages,
+            get_google_auth_session=lambda: (session, "project"),
+            raise_for_status=MagicMock(),
+        ),
+        patch("daras_ai_v2.asr.requests.post", return_value=response),
+        patch("daras_ai_v2.asr._call_ghana_nlp_raw", return_value="hi"),
+    ):
+        run_translate(texts, "en", source, model=model)
 
 
 def make_page(page_cls, user, state=None):

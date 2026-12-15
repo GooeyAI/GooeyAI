@@ -1355,11 +1355,12 @@ Translation Glossary for LLM Language (English) -> User Language
         return parts
 
     def get_speech_credits(self) -> dict[str, Decimal]:
-        """The ASR and TTS costs this run recorded, in credits, by model."""
+        """The ASR, TTS and translation costs this run recorded, in credits, by model."""
         qs = self.current_sr.usage_costs.filter(
             pricing__category__in=[
                 ModelCategory.SPEECH_RECOGNITION,
                 ModelCategory.TEXT_TO_SPEECH,
+                ModelCategory.TRANSLATION,
             ]
         )
         rows = qs.values("pricing__model_name").annotate(
