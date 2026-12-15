@@ -7,8 +7,9 @@ from pydantic import BaseModel, Field
 from bots.models import Workflow, SavedRun, PublishedRun
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import (
+    AKS_ASR_MODELS,
     asr_language_selector,
-    get_asr_model,
+    get_asr_pricing_key,
     AsrModels,
     AsrOutputFormat,
     AsrOutputJson,
@@ -35,7 +36,7 @@ from daras_ai_v2.language_filters import (
 from daras_ai_v2.pydantic_validation import HttpUrlStr
 from daras_ai_v2.text_output_widget import text_outputs
 from recipes.DocSearch import render_documents
-from usage_costs.models import ModelSku
+from usage_costs.models import ModelPricing, ModelSku
 from recipes.Translation import TranslationOptions
 
 
@@ -288,8 +289,15 @@ class AsrPage(BasePage):
 
     def get_cost_note(self) -> str | None:
         model = AsrModels.get(gui.session_state.get("selected_model"))
-        asr_model = model and get_asr_model(model)
-        pricing = asr_model and asr_model.pricing
+        if model in AKS_ASR_MODELS:
+            return "Billed by the GPU time of the transcription"
+        pricing_key = model and get_asr_pricing_key(model)
+        pricing = (
+            pricing_key
+            and ModelPricing.objects.filter(
+                model_id=pricing_key[0], sku=pricing_key[1]
+            ).first()
+        )
         if not pricing:
             return f"1 credit for {1 / CREDITS_PER_WORD:g} words ≈ {CREDITS_PER_WORD:g} per word"
         if pricing.sku == ModelSku.gpu_ms:

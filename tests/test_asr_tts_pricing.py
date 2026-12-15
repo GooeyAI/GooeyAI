@@ -9,37 +9,36 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.apps import apps
 
-from ai_models.models import AIModelSpec
 from bots.models import AppUser, SavedRun
 from daras_ai_v2.asr import (
+    AKS_ASR_MODELS,
+    ASR_PRICING_MODEL_IDS,
     AsrModels,
     audio_bytes_to_wav,
-    get_asr_model,
+    get_asr_pricing_key,
     run_asr,
     wav_duration_seconds,
 )
 from daras_ai_v2.base_v2 import format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
-from recipes.TextToSpeech import TextToSpeechPage, get_tts_model, tts_model_lookup
+from recipes.TextToSpeech import TextToSpeechPage, get_tts_pricing_key
 from recipes.VideoBots import VideoBotsPage
 from recipes.asr_page import AsrPage
 from usage_costs.cost_utils import record_cost_auto
-from usage_costs.models import ModelSku, UsageCost
+from usage_costs.models import ModelPricing, ModelSku, UsageCost
 
 GOOGLE = TextToSpeechProviders.GOOGLE_TTS
+CHARACTERS = ModelSku.tts_characters
 INTRON = dict(intron_asr=MagicMock(return_value={"audio_transcript": "hi"}))
 
 
 @pytest.fixture
 def asr_tts_pricing(transactional_db):
-    """The pricing rows and AI models the data migrations add; tests run
-    without migrations."""
+    """The pricing rows the data migration adds; tests run without migrations."""
     schema_editor = SimpleNamespace(connection=SimpleNamespace(alias="default"))
     pricing = importlib.import_module("usage_costs.migrations.0047_asr_tts_pricing")
     pricing.add_asr_tts_pricing(apps, schema_editor)
-    ai_models = importlib.import_module("ai_models.migrations.0017_asr_tts_model_specs")
-    ai_models.add_asr_tts_model_specs(apps, schema_editor)
 
 
 @pytest.fixture
@@ -89,14 +88,6 @@ def test_api_asr_records_and_charges_audio_seconds(asr_tts_pricing, user):
     # 10 minutes at $0.17
     assert float(cost.dollar_amount) == pytest.approx(1.70)
     assert page.get_price_roundoff(sr.state) == 170
-
-
-def test_asr_billing_does_not_use_the_display_pricing_link(asr_tts_pricing, user):
-    AIModelSpec.objects.filter(name="intron").update(pricing=None)
-    _, sr = make_page(AsrPage, user)
-    asr_run(sr, "intron", 90, **INTRON)
-    [cost] = UsageCost.objects.filter(saved_run=sr)
-    assert cost.pricing.model_id == "intron-voice"
 
 
 def test_modal_asr_records_gpu_time(asr_tts_pricing, user):
@@ -156,11 +147,38 @@ def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
     assert mansa.call_args.kwargs["json"]["durationSeconds"] == 6
 
 
-def test_asr_model_is_found_among_asr_models_only(asr_tts_pricing):
-    AIModelSpec.objects.filter(name="intron").update(
-        category=AIModelSpec.Categories.audio
-    )
-    assert get_asr_model(AsrModels.intron) is None
+def test_every_asr_model_is_billed():
+    """A model is billed by run_asr, or on our AKS GPUs by call_celery_task."""
+    models = set(AsrModels) - AsrModels._deprecated()
+    assert set(ASR_PRICING_MODEL_IDS) | AKS_ASR_MODELS == models
+    assert not set(ASR_PRICING_MODEL_IDS) & AKS_ASR_MODELS
+
+
+def test_asr_models_have_a_price_row(asr_tts_pricing):
+    no_published_price = {AsrModels.ghana_nlp_asr_v2, AsrModels.mansa}
+    for model in ASR_PRICING_MODEL_IDS:
+        model_id, sku = get_asr_pricing_key(model)
+        has_price = ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
+        assert has_price == (model not in no_published_price), model
+    for model in AKS_ASR_MODELS:
+        assert get_asr_pricing_key(model) is None
+
+
+@pytest.mark.parametrize(
+    "selected_model, expected",
+    [
+        # $0.17 a minute
+        ("intron", "17 credits per minute of audio (Intron Voice)"),
+        ("sravaani_v1", "Billed by the GPU time of the transcription"),
+        ("whisper_large_v2", "Billed by the GPU time of the transcription"),
+        # no published price
+        ("ghana_nlp_asr_v2", "1 credit for 25 words ≈ 0.04 per word"),
+    ],
+)
+def test_asr_cost_note(asr_tts_pricing, user, selected_model, expected):
+    page, _ = make_page(AsrPage, user)
+    set_session_state({"selected_model": selected_model})
+    assert page.get_cost_note() == expected
 
 
 # TTS
@@ -169,56 +187,85 @@ def test_asr_model_is_found_among_asr_models_only(asr_tts_pricing):
 @pytest.mark.parametrize(
     "provider, state, expected",
     [
-        (TextToSpeechProviders.OPEN_AI, {}, dict(model_id="tts-1")),
+        (TextToSpeechProviders.OPEN_AI, {}, ("tts-1", CHARACTERS)),
         (
             TextToSpeechProviders.OPEN_AI,
             {"openai_tts_model": "gpt_4_o_mini"},
-            dict(model_id="gpt-4o-mini-tts"),
+            ("gpt-4o-mini-tts", CHARACTERS),
         ),
-        (TextToSpeechProviders.GEMINI_TTS, {}, dict(model_id="gemini-3.8-flash-tts")),
-        (TextToSpeechProviders.SARVAM, {}, dict(name="bulbul_v3")),
-        (TextToSpeechProviders.INTRON, {}, dict(name="sahara_v2_5")),
-        # no pricing row: no published price
-        (TextToSpeechProviders.GHANA_NLP, {}, dict(name="ghana_nlp_tts")),
-        (GOOGLE, {}, dict(model_id="Neural2")),
-        (GOOGLE, {"google_voice_name": "en-IN-Chirp3-HD-Aoede"}, dict(model_id="Chirp3-HD")),
-        (GOOGLE, {"google_voice_name": "cmn-CN-Wavenet-A"}, dict(model_id="Wavenet")),
-        (GOOGLE, {"google_voice_name": "en-US-Journey-D"}, dict(model_id="Chirp3-HD")),
-        (GOOGLE, {"google_voice_name": " en-US-Studio-O "}, dict(model_id="Studio")),
+        (TextToSpeechProviders.GEMINI_TTS, {}, ("gemini-3.8-flash-tts", CHARACTERS)),
+        (TextToSpeechProviders.SARVAM, {}, ("bulbul:v3", CHARACTERS)),
+        (TextToSpeechProviders.INTRON, {}, ("sahara-v2.5", CHARACTERS)),
+        # on Modal
+        (TextToSpeechProviders.MMS_TTS, {}, ("mms-tts", ModelSku.gpu_ms)),
+        (GOOGLE, {}, ("Neural2", CHARACTERS)),
+        (GOOGLE, {"google_voice_name": "en-IN-Chirp3-HD-Aoede"}, ("Chirp3-HD", CHARACTERS)),
+        (GOOGLE, {"google_voice_name": "cmn-CN-Wavenet-A"}, ("Wavenet", CHARACTERS)),
+        (GOOGLE, {"google_voice_name": "en-US-Journey-D"}, ("Chirp3-HD", CHARACTERS)),
+        (GOOGLE, {"google_voice_name": " en-US-Studio-O "}, ("Studio", CHARACTERS)),
+    ],
+)  # fmt: skip
+def test_tts_pricing_key(asr_tts_pricing, provider, state, expected):
+    assert get_tts_pricing_key(provider, state) == expected
+    model_id, sku = expected
+    assert ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
+
+
+@pytest.mark.parametrize(
+    "provider, state, expected",
+    [
+        # no published price: no price row
+        (TextToSpeechProviders.GHANA_NLP, {}, ("ghana-nlp-tts", CHARACTERS)),
+        (TextToSpeechProviders.UBERDUCK, {}, ("uberduck", CHARACTERS)),
+        # keeps its own price
+        (TextToSpeechProviders.ELEVEN_LABS, {}, None),
+        # call_celery_task bills its GPU time
+        (TextToSpeechProviders.BARK, {}, None),
         # a type with no price of its own: the run keeps the flat price
         (GOOGLE, {"google_voice_name": "en-US-News-K"}, None),
     ],
-)  # fmt: skip
-def test_tts_model_lookup(provider, state, expected):
-    assert tts_model_lookup(provider, state) == expected
+)
+def test_tts_without_a_price_row(asr_tts_pricing, provider, state, expected):
+    assert get_tts_pricing_key(provider, state) == expected
+    if expected:
+        model_id, sku = expected
+        assert not ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
 
 
 @pytest.mark.parametrize(
     "voice, model_id",
     [("en-US-Ava:DragonHDLatestNeural", "neural-hd"), ("en-US-JennyNeural", "neural")],
 )
-def test_azure_hd_voices_have_their_own_price(voice, model_id):
+def test_azure_hd_voices_have_their_own_price(asr_tts_pricing, voice, model_id):
     with patch(
         "recipes.TextToSpeech.azure_tts_voices",
         return_value={"v": {"ShortName": voice}},
     ):
-        lookup = tts_model_lookup(
+        pricing_key = get_tts_pricing_key(
             TextToSpeechProviders.AZURE_TTS, {"azure_voice_name": "v"}
         )
-    assert lookup == dict(model_id=model_id)
+    assert pricing_key == (model_id, CHARACTERS)
+    assert ModelPricing.objects.filter(model_id=model_id, sku=CHARACTERS).exists()
 
 
 @pytest.mark.parametrize(
-    "provider, state, expected",
+    "state, expected",
     [
-        (GOOGLE, {"google_voice_name": "en-US-Studio-O"}, "google_tts_studio"),
-        (TextToSpeechProviders.SARVAM, {}, "bulbul_v3"),
-        (TextToSpeechProviders.ELEVEN_LABS, {}, None),
+        # $160 for 1M characters
+        (
+            {"tts_provider": "GOOGLE_TTS", "google_voice_name": "en-US-Studio-O"},
+            "16 credits per 1,000 characters (Google Studio)",
+        ),
+        ({"tts_provider": "MMS_TTS"}, "Billed by the GPU time of the speech"),
+        ({"tts_provider": "BARK"}, "Billed by the GPU time of the speech"),
+        # no published price
+        ({"tts_provider": "GHANA_NLP"}, ""),
     ],
 )
-def test_get_tts_model(asr_tts_pricing, provider, state, expected):
-    tts_model = get_tts_model(provider, state)
-    assert (tts_model and tts_model.name) == expected
+def test_tts_cost_note(asr_tts_pricing, user, state, expected):
+    page, _ = make_page(TextToSpeechPage, user)
+    set_session_state(state)
+    assert page.get_cost_note() == expected
 
 
 def test_tts_run_records_and_is_charged_its_characters(asr_tts_pricing, user):

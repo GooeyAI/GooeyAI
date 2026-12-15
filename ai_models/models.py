@@ -54,11 +54,8 @@ class ModelProvider(models.IntegerChoices):
     azure_speech = 21, "Azure Speech"
     elevenlabs = 22, "ElevenLabs"
     intron = 23, "Intron"
-    ghana_nlp = 24, "GhanaNLP"
     lelapa = 25, "Lelapa AI"
     replicate = 28, "Replicate"
-    mansa = 26, "Mansa"
-    uberduck = 27, "Uberduck"
 
 
 # inside the Featured group a model's own priority decides the order; for every other
@@ -97,8 +94,6 @@ class AIModelSpec(models.Model):
         audio = (2, "🎵 Audio")
         llm = (3, "💬 LLM")
         image = (4, "🖼️ Image")
-        asr = (5, "👂 Speech Recognition")
-        tts = (6, "🗣️ Text to Speech")
 
     category = models.IntegerField(
         choices=Categories.choices,

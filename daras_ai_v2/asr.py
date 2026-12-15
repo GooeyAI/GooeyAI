@@ -16,7 +16,6 @@ import typing_extensions
 from django.db.models import F
 from furl import furl
 
-from ai_models.models import AIModelSpec
 from daras_ai.image_input import upload_file_from_bytes, gs_url_to_uri
 from daras_ai_v2 import settings
 from daras_ai_v2.azure_asr import azure_asr
@@ -51,6 +50,8 @@ from daras_ai_v2.text_splitter import text_splitter
 
 if typing.TYPE_CHECKING:
     import google.cloud.speech_v2
+
+    from usage_costs.models import ModelSku
     from google.auth.transport.requests import AuthorizedSession
 
 TRANSLATE_BATCH_SIZE = 8
@@ -1236,14 +1237,12 @@ def run_asr(
     """
     import sentry_sdk
 
-    from ai_models.models import ModelProvider
     from usage_costs.cost_utils import record_cost_auto
     from usage_costs.models import ModelSku
 
     selected_model = AsrModels[selected_model]
     if selected_model in AsrModels._deprecated():
         raise UserError(f"Model {selected_model} is deprecated.")
-    asr_model = get_asr_model(selected_model)
     output_format = AsrOutputFormat[output_format]
     audio_url, size, duration = audio_url_to_wav_url(audio_url)
     started_at = time.monotonic()
@@ -1259,20 +1258,21 @@ def run_asr(
     )
     # bill by what the provider charges us: GPU time on Modal, audio seconds
     # for an API. call_celery_task bills the GPU time of our AKS queues.
-    if asr_model and asr_model.provider != ModelProvider.aks:
-        if asr_model.provider == ModelProvider.modal:
-            sku = ModelSku.gpu_ms
-            quantity = int((time.monotonic() - started_at) * 1000)
-        else:
-            sku = ModelSku.asr_audio_seconds
-            quantity = duration
-        if not record_cost_auto(asr_model.model_id, sku, quantity):
-            # the run keeps its old price
-            sentry_sdk.capture_message(
-                f"No pricing for ASR model {asr_model.name}: "
-                f"model_id={asr_model.model_id}, sku={sku.label}",
-                level="warning",
-            )
+    pricing_key = get_asr_pricing_key(selected_model)
+    if not pricing_key:
+        return ret
+    model_id, sku = pricing_key
+    if sku == ModelSku.gpu_ms:
+        quantity = int((time.monotonic() - started_at) * 1000)
+    else:
+        quantity = duration
+    if not record_cost_auto(model_id, sku, quantity):
+        # the run keeps its old price
+        sentry_sdk.capture_message(
+            f"No pricing for ASR model {selected_model.name}: "
+            f"model_id={model_id}, sku={sku.label}",
+            level="warning",
+        )
     return ret
 
 
@@ -1662,26 +1662,55 @@ def _run_asr_model(
             raise UserError(f"Invalid output format: {output_format}")
 
 
-def get_asr_model(model: AsrModels) -> AIModelSpec | None:
-    """The AIModelSpec of the ASR model, with its pricing row."""
-    return (
-        AIModelSpec.objects.filter(
-            category=AIModelSpec.Categories.asr, name=asr_selected_model(model)
-        )
-        .select_related("pricing")
-        .first()
-    )
+def get_asr_pricing_key(model: AsrModels) -> tuple[str, ModelSku] | None:
+    """The price row run_asr bills the model against, as (model_id, sku): GPU
+    time on Modal, audio seconds for an API. None for a model on our AKS GPUs:
+    call_celery_task bills its GPU time."""
+    from usage_costs.models import ModelSku
+
+    model_id = ASR_PRICING_MODEL_IDS.get(model)
+    if not model_id:
+        return None
+    if model in MODAL_ASR_MODELS:
+        return model_id, ModelSku.gpu_ms
+    return model_id, ModelSku.asr_audio_seconds
 
 
-def asr_selected_model(model: AsrModels) -> str:
-    """The AIModelSpec name of the model: its API key, except two keys that are
-    already the names of LLMs. It gives the pricing model_id."""
-    return ASR_SELECTED_MODELS.get(model, model.name)
+# the model_id of the price row of each model that run_asr bills
+ASR_PRICING_MODEL_IDS = {
+    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper",
+    AsrModels.gpt_transcribe: "gpt-transcribe",
+    AsrModels.gpt_4_o_audio: "gpt-4o-transcribe",
+    AsrModels.gpt_4_o_mini_audio: "gpt-4o-mini-transcribe",
+    AsrModels.gcp_v1: "speech-v1",
+    AsrModels.chirp_3: "chirp_3",
+    AsrModels.deepgram: "nova",
+    AsrModels.azure: "azure-speech",
+    AsrModels.elevenlabs: "scribe_v1",
+    AsrModels.saaras_v3: "saaras:v3",
+    AsrModels.voxtral_mini: "voxtral-mini-2602",
+    AsrModels.lelapa: "lelapa-vulavula",
+    AsrModels.intron: "intron-voice",
+    AsrModels.meta_omnilingual_asr_llm_7b: "omniASR_LLM_7B",
+    AsrModels.sravaani_v1: "ARTPARK-IISc/SraVaani-1.0",
+    # no published price: these have no price row, so the run keeps its old
+    # price and Sentry hears of it
+    AsrModels.ghana_nlp_asr_v2: "ghana-nlp-asr-v2",
+    AsrModels.mansa: "mansa-transcribe",
+}
 
+# on Modal, billed by GPU time
+MODAL_ASR_MODELS = {AsrModels.meta_omnilingual_asr_llm_7b, AsrModels.sravaani_v1}
 
-ASR_SELECTED_MODELS = {
-    AsrModels.gpt_4_o_audio: "gpt_4o_transcribe",
-    AsrModels.gpt_4_o_mini_audio: "gpt_4o_mini_transcribe",
+# on our AKS GPUs, billed by GPU time in call_celery_task
+AKS_ASR_MODELS = {
+    AsrModels.whisper_large_v2,
+    AsrModels.whisper_sunbird_large_v3,
+    AsrModels.whisper_akera_large_v3,
+    AsrModels.whisper_swahili_medium_v3,
+    AsrModels.seamless_m4t_v2,
+    AsrModels.mbaza_ctc_large,
+    AsrModels.mms_1b_all,
 }
 
 
