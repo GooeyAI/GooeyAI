@@ -661,7 +661,7 @@ def get_tabular_data(
             qs = qs.filter(
                 created_at__date__gte=start_date, created_at__date__lte=end_date
             )
-        qs |= qs.previous_by_created_at()
+        qs |= qs.previous_user_messages()
         df = qs.to_df(tz=tz, row_limit=rows)
     elif details == "Answered Unsuccessfully":
         qs = Message.objects.filter(
@@ -673,7 +673,7 @@ def get_tabular_data(
             qs = qs.filter(
                 created_at__date__gte=start_date, created_at__date__lte=end_date
             )
-        qs |= qs.previous_by_created_at()
+        qs |= qs.previous_user_messages()
         df = qs.to_df(tz=tz, row_limit=rows)
 
     if sort_by and sort_by in df.columns:
