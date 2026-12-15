@@ -361,12 +361,16 @@ def test_no_feedback_tool_for_non_owners_edits_or_unsaved_turns(
         assert list(get_inbuilt_tools(_sr_from_url(r.json()).state)) == []
 
 
-def test_deprecated_or_unlisted_model_is_rejected(listed_models):
+def test_deprecated_or_unlisted_model_is_rejected(builder, listed_models):
     assert [o.id for o in get_ai_model_options(listed_models)] == ["opus", "llama"]
     runs = SavedRun.objects.count()
 
     for model in ["old", "missing", "gpt", ["opus"]]:
-        r = _send(input_data={"input_prompt": "hi", "selected_model": model})
+        # with a workflow attached, so a late check would leave its clone behind
+        r = _send(
+            workflow_url=builder.get_app_url(),
+            input_data={"input_prompt": "hi", "selected_model": model},
+        )
         assert r.status_code == 400, r.text
 
     assert SavedRun.objects.count() == runs

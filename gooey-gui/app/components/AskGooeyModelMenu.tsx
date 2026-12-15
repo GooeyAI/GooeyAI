@@ -42,7 +42,8 @@ export function AskGooeyModelMenu({
       return;
     }
     if (e.key === "Tab") {
-      setOpen(false);
+      // the menu sits at the end of <body>; Tab from the trigger stays in the composer
+      close();
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

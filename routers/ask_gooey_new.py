@@ -141,11 +141,13 @@ def render_ask_gooey_new(
     bi = get_gooey_builder_integration()
     ai_models = get_ai_model_options(bi)
     model_ids = [option.id for option in ai_models]
-    # the agent's own model leads, if it's on offer
-    pr = bi and bi.published_run
-    selected_model = pr and pr.saved_run.state.get("selected_model")
-    if selected_model not in model_ids:
-        selected_model = next(iter(model_ids), None)
+    selected_model = None
+    if model_ids:
+        # the agent's own model leads, if it's on offer
+        pr = bi.published_run
+        selected_model = pr and pr.saved_run.state.get("selected_model")
+        if selected_model not in model_ids:
+            selected_model = model_ids[0]
     gui.model_component(
         AskGooeyNewProps(
             title=title,

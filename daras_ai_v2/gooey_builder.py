@@ -306,6 +306,15 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     from routers.ask_gooey_new import get_gooey_builder_run_url
     from routers.firebase_auth import init_firebase_anonymous_user
 
+    bi = get_gooey_builder_integration()
+    model_ids = [option.id for option in get_ai_model_options(bi)]
+    # a bad pick fails here, before the user, workspace or workflow clone below exist
+    requested_model = (body.input_data or {}).get("selected_model")
+    if requested_model and requested_model not in model_ids:
+        raise fastapi.HTTPException(
+            status_code=400, detail="This model isn't available here. Pick another one."
+        )
+
     # the runs below are made as this user, so a logged-out visitor gets an anonymous one
     if not request.user:
         init_firebase_anonymous_user(request)
@@ -315,7 +324,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
             request.user, body.builder_run_url
         )
     else:
-        builder_pr = get_default_builder_pr()
+        builder_pr = get_default_builder_pr(bi)
         builder_sr = builder_pr.saved_run
 
     workspace = get_current_workspace(request.user, request.session)
@@ -345,9 +354,10 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     request_body, message_thread = build_chat_widget_input_request_body(
         builder_sr, builder_sr.state, input_data
     )
-    # only the client's own input_data is a pick; the fallback above is the old turn's state
-    requested_model = (body.input_data or {}).get("selected_model")
-    apply_selected_model(request_body, requested_model, builder_sr)
+    # no pick keeps the conversation's own model, while Ask Gooey still offers it
+    selected_model = requested_model or builder_sr.state.get("selected_model")
+    if selected_model in model_ids:
+        request_body["selected_model"] = selected_model
     insert_gooey_builder_variables(request_body, workflow_url)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
@@ -391,20 +401,6 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         # no workflow attached - navigate to the standalone builder page,
         # which redirects to the child workflow once the builder creates one
         return get_gooey_builder_run_url(builder_prompt_sr)
-
-
-def apply_selected_model(request_body: dict, requested: object, builder_sr: SavedRun):
-    """The picked model, else the conversation's own while Ask Gooey still offers it."""
-    model = requested or builder_sr.state.get("selected_model")
-    if not model:
-        return
-    options = get_ai_model_options(get_gooey_builder_integration())
-    if isinstance(model, str) and model in {option.id for option in options}:
-        request_body["selected_model"] = model
-    elif requested:
-        raise fastapi.HTTPException(
-            status_code=400, detail="This model isn't available here. Pick another one."
-        )
 
 
 class AIModelConfig(pydantic.BaseModel):
@@ -544,10 +540,8 @@ def url_to_authorized_runs(user: AppUser, url: str) -> tuple[SavedRun, Published
     return sr, pr
 
 
-def get_default_builder_pr() -> PublishedRun:
-    try:
-        bi = BotIntegration.objects.get(id=settings.GOOEY_BUILDER_INTEGRATION_ID)
-    except BotIntegration.DoesNotExist:
+def get_default_builder_pr(bi: BotIntegration | None) -> PublishedRun:
+    if not bi:
         raise fastapi.HTTPException(
             status_code=404,
             detail="gooey builder deployment not found",

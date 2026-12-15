@@ -211,8 +211,9 @@
   cursor: default;
 }
 
-/* a global rule caps .tippy-box at 300px, which the 320px menu would overflow */
+/* custom.css sizes every .tippy-box in vw; the menu sets its own width */
 .tippy-box[data-theme~="ask-gooey-model-menu"] {
+  min-width: 0 !important;
   max-width: none !important;
   background: transparent;
 }
