@@ -379,6 +379,44 @@ def test_a_part_under_a_credit_shows_as_less_than_a_cent():
     assert format_credits_as_dollars(3) == "$0.03"
 
 
+def test_agent_keeps_custom_key_for_all_replies_without_saving_or_billing_it(user):
+    import gooey_gui as gui
+    from managed_secrets.models import ManagedSecret
+
+    state = dict(
+        tts_provider="ELEVEN_LABS",
+        elevenlabs_api_key="test-key",
+        elevenlabs_model="eleven_multilingual_v2",
+        elevenlabs_voice_id="voice",
+    )
+    page, _ = make_page(VideoBotsPage, user)
+    set_session_state(state)
+    response = SimpleNamespace(raw_tts_text=["hello", "world"])
+    with (
+        patch.object(
+            ManagedSecret.objects, "get", side_effect=ManagedSecret.DoesNotExist
+        ),
+        patch("recipes.TextToSpeech.requests.post") as post,
+        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+    ):
+        post.return_value.status_code = 200
+        list(
+            page.tts_step(
+                SimpleNamespace(llm_is_audio_model=False),
+                SimpleNamespace(**state),
+                response,
+            )
+        )
+    assert [call.kwargs["headers"]["xi-api-key"] for call in post.call_args_list] == [
+        "test-key"
+    ] * 2
+    assert "elevenlabs_api_key" not in gui.session_state
+    assert (
+        page.get_raw_price({**gui.session_state, "raw_tts_text": response.raw_tts_text})
+        == 4
+    )
+
+
 def make_page(page_cls, user, state=None):
     """A saved run of the page's workflow, and the page that shows it."""
     sr = SavedRun.objects.create(

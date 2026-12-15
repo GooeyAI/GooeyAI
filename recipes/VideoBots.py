@@ -682,14 +682,22 @@ Translation Glossary for LLM Language (English) -> User Language
 
     def __init__(self, *args, **kwargs):
         self.active_tool_names = set()
+        self._used_custom_elevenlabs_key = False
         super().__init__(*args, **kwargs)
 
     def tts_step(self, model, request, response):
         if request.tts_provider and not model.llm_is_audio_model:
             response.output_audio = []
+            # Each TTS call removes raw keys from session state. Use the request
+            # for every output, and retain only the billing decision on the page.
+            self._used_custom_elevenlabs_key = bool(request.elevenlabs_api_key)
             for text in response.raw_tts_text or response.raw_output_text:
                 tts_state = TextToSpeechPage.RequestModel.model_validate(
-                    {**gui.session_state, "text_prompt": text}
+                    {
+                        **gui.session_state,
+                        "elevenlabs_api_key": request.elevenlabs_api_key,
+                        "text_prompt": text,
+                    }
                 ).model_dump()
                 yield from TextToSpeechPage(request=self.request).run(tts_state)
                 response.output_audio.append(tts_state["audio_url"])
@@ -1274,7 +1282,10 @@ Translation Glossary for LLM Language (English) -> User Language
     def get_raw_price(self, state: dict):
         total = get_non_ivr_price_credits(self.current_sr) + self.PROFIT_CREDITS
 
-        if state.get("tts_provider") == TextToSpeechProviders.ELEVEN_LABS.name:
+        if (
+            state.get("tts_provider") == TextToSpeechProviders.ELEVEN_LABS.name
+            and not self._used_custom_elevenlabs_key
+        ):
             output_text_list = state.get("raw_tts_text") or state.get(
                 "raw_output_text", []
             )
