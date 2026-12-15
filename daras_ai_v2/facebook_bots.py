@@ -13,12 +13,19 @@ from daras_ai_v2 import settings
 from daras_ai_v2.asr import (
     audio_bytes_to_wav,
 )
-from daras_ai_v2.bots import BotInterface, ButtonIds, ButtonPressed, ReplyButton
+from daras_ai_v2.bots import (
+    BotInterface,
+    ButtonIds,
+    ButtonPressed,
+    ReplyButton,
+    link_whatsapp_sender_ids,
+)
 from daras_ai_v2.csv_lines import csv_decode_row, unicode_unescape
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
 from daras_ai_v2.text_splitter import text_splitter
 
+WA_GRAPH_API = "https://graph.facebook.com/v27.0"
 WA_IMG_MAX_SIZE = 5 * 1024**2
 WA_MSG_MAX_SIZE = 1024
 
@@ -41,19 +48,29 @@ def get_wa_auth_header(access_token: str | None = None):
 
 class WhatsappBot(BotInterface):
     platform = Platform.WHATSAPP
+    recipient_bsuid: str | None = None
 
     def __init__(self, message: dict, metadata: dict):
         self.input_message = message
         self.user_msg_id = message["id"]
         self.bot_id = metadata["phone_number_id"]  # this is NOT the phone number
-        self.user_id = message["from"]  # this is a phone number
+        user_phone_number = message.get("from")
+        user_bsuid = message.get("from_user_id")
+        self.user_id = user_phone_number or user_bsuid
+        self.recipient_bsuid = None if user_phone_number else user_bsuid
         self.input_type = message["type"]
 
-        user_phone_number = "+" + self.user_id
+        user_lookup = {}
+        if user_phone_number:
+            user_lookup["wa_phone_number"] = "+" + user_phone_number
+        if user_bsuid:
+            user_lookup["wa_bsuid"] = user_bsuid
+        if not user_lookup:
+            raise ValueError("Missing WhatsApp sender")
         try:
             bi = self.lookup_bot_integration(
                 bot_lookup=dict(wa_phone_number_id=self.bot_id),
-                user_lookup=dict(wa_phone_number=user_phone_number),
+                user_lookup=user_lookup,
             )
         except UserError as e:
             self.access_token = ""
@@ -61,8 +78,11 @@ class WhatsappBot(BotInterface):
             raise
         else:
             self.access_token = bi.wa_business_access_token
+        convo_lookup = link_whatsapp_sender_ids(
+            Conversation.objects.filter(bot_integration=bi), user_lookup
+        )
         self.convo = Conversation.objects.get_or_create(
-            bot_integration=bi, wa_phone_number=user_phone_number
+            bot_integration=bi, **convo_lookup
         )[0]
 
         super().__init__()
@@ -147,7 +167,8 @@ class WhatsappBot(BotInterface):
     ) -> str | None:
         msg_id = self.send_msg_to(
             bot_number=self.bot_id,
-            user_number=self.user_id,
+            user_number=None if self.recipient_bsuid else self.user_id,
+            recipient_bsuid=self.recipient_bsuid,
             text=text,
             audio=audio,
             video=video,
@@ -164,8 +185,7 @@ class WhatsappBot(BotInterface):
     def mark_read(self):
         wa_mark_read(
             bot_number=self.bot_id,
-            message_id=self.input_message["id"],
-            user_msg_id=self.user_msg_id,
+            message_id=self.user_msg_id,
             access_token=self.access_token,
         )
 
@@ -180,7 +200,8 @@ class WhatsappBot(BotInterface):
         buttons: list[ReplyButton] | None = None,
         ## whatsapp specific
         bot_number: str,
-        user_number: str,
+        user_number: str | None = None,
+        recipient_bsuid: str | None = None,
         access_token: str | None = None,
         reply_to_message_id: str | None = None,
     ) -> str | None:
@@ -207,6 +228,7 @@ class WhatsappBot(BotInterface):
             send_wa_msgs_raw(
                 bot_number=bot_number,
                 user_number=user_number,
+                recipient_bsuid=recipient_bsuid,
                 messages=[
                     # simple text msg
                     {
@@ -285,6 +307,7 @@ class WhatsappBot(BotInterface):
         return send_wa_msgs_raw(
             bot_number=bot_number,
             user_number=user_number,
+            recipient_bsuid=recipient_bsuid,
             messages=messages,
             access_token=access_token,
             reply_to_message_id=reply_to_message_id,
@@ -296,7 +319,7 @@ def retrieve_wa_media_by_id(
 ) -> (bytes, str):
     # get media info
     r1 = requests.get(
-        f"https://graph.facebook.com/v16.0/{media_id}/",
+        f"{WA_GRAPH_API}/{media_id}",
         headers=get_wa_auth_header(access_token),
     )
     raise_for_status(r1)
@@ -504,19 +527,26 @@ def _wa_body_text(text: str | None) -> str:
 def send_wa_msgs_raw(
     *,
     bot_number,
-    user_number,
+    user_number: str | None = None,
+    recipient_bsuid: str | None = None,
     messages: list,
     access_token: str | None = None,
     reply_to_message_id: str | None = None,
 ) -> str | None:
+    if bool(user_number) == bool(recipient_bsuid):
+        raise ValueError("Expected exactly one WhatsApp recipient")
+    if recipient_bsuid:
+        address = {"recipient": recipient_bsuid}
+    else:
+        address = {"to": user_number}
     msg_id = None
     buttons_msg_id = None
     for msg in messages:
         print(f"send_wa_msgs_raw: {msg=}")
         payload = {
             "messaging_product": "whatsapp",
-            "to": user_number,
-            "preview_url": True,
+            "recipient_type": "individual",
+            **address,
             **msg,
         }
         # quote only the first chunk, never a button-only carrier
@@ -527,7 +557,7 @@ def send_wa_msgs_raw(
             payload["context"] = {"message_id": reply_to_message_id}
             reply_to_message_id = None
         r = requests.post(
-            f"https://graph.facebook.com/v16.0/{bot_number}/messages",
+            f"{WA_GRAPH_API}/{bot_number}/messages",
             headers=get_wa_auth_header(access_token),
             json=payload,
         )
@@ -545,29 +575,14 @@ def send_wa_msgs_raw(
     return buttons_msg_id or msg_id
 
 
-def wa_mark_read(
-    bot_number: str, message_id: str, user_msg_id: str, access_token: str | None = None
-):
-    # send read receipt
+def wa_mark_read(bot_number: str, message_id: str, access_token: str | None = None):
     r = requests.post(
-        f"https://graph.facebook.com/v16.0/{bot_number}/messages",
+        f"{WA_GRAPH_API}/{bot_number}/messages",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",
             "status": "read",
             "message_id": message_id,
-        },
-    )
-    print("wa_mark_read:", r.status_code, r.json())
-
-    # send typing indicator
-    r = requests.post(
-        f"https://graph.facebook.com/v16.0/{bot_number}/messages",
-        headers=get_wa_auth_header(access_token),
-        json={
-            "messaging_product": "whatsapp",
-            "status": "read",
-            "message_id": user_msg_id,
             "typing_indicator": {"type": "text"},
         },
     )
@@ -578,7 +593,7 @@ def block_wa_number(
     bot_number_id: str, user_number: str, access_token: str | None = None
 ):
     r = requests.post(
-        f"https://graph.facebook.com/v16.0/{bot_number_id}/block_users",
+        f"{WA_GRAPH_API}/{bot_number_id}/block_users",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",
@@ -592,7 +607,7 @@ def unblock_wa_number(
     bot_number_id: str, user_number: str, access_token: str | None = None
 ):
     r = requests.delete(
-        f"https://graph.facebook.com/v16.0/{bot_number_id}/block_users",
+        f"{WA_GRAPH_API}/{bot_number_id}/block_users",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",

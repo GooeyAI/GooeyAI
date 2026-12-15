@@ -160,7 +160,14 @@ class Conversation(models.Model):
         blank=True,
         default="",
         db_index=True,
-        help_text="User's WhatsApp phone number (required if platform is WhatsApp)",
+        help_text="User's WhatsApp phone number, when available",
+    )
+
+    wa_bsuid = models.CharField(
+        max_length=256,
+        blank=True,
+        null=True,
+        help_text="WhatsApp business-scoped user ID",
     )
 
     slack_user_id = models.TextField(
@@ -253,6 +260,7 @@ class Conversation(models.Model):
         "slack_user_id",
         "web_user_id",
         "wa_phone_number",
+        "wa_bsuid",
         "twilio_phone_number",
         "telegram_user_id",
         "user",
@@ -261,6 +269,7 @@ class Conversation(models.Model):
     class Meta:
         unique_together = [
             ("slack_channel_id", "slack_user_id", "slack_team_id"),
+            ("bot_integration", "wa_bsuid"),
         ]
         indexes = [
             models.Index(fields=["bot_integration", "fb_page_id", "ig_account_id"]),

@@ -713,6 +713,7 @@ class ConversationAdmin(GooeyModelAdmin):
         "ig_account_id",
         "ig_username",
         "wa_phone_number",
+        "wa_bsuid",
         "slack_user_id",
         "slack_team_id",
         "slack_user_name",
