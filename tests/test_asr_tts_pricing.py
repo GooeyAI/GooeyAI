@@ -47,6 +47,10 @@ def asr_tts_pricing(transactional_db):
     pricing.add_asr_tts_pricing(apps, schema_editor)
     pricing = importlib.import_module("usage_costs.migrations.0048_translation_pricing")
     pricing.add_translation_pricing(apps, schema_editor)
+    pricing = importlib.import_module(
+        "usage_costs.migrations.0049_saaras_v4_scribe_v3_sarvam_translate_pricing"
+    )
+    pricing.add_pricing(apps, schema_editor)
 
 
 @pytest.fixture
@@ -493,6 +497,7 @@ def test_translation_models_have_a_price_row(asr_tts_pricing):
     assert priced == {
         TranslationModels.google,
         TranslationModels.sarvam_mayura_v1,
+        TranslationModels.sarvam_translate_v1,
         TranslationModels.lelapa,
     }
     for model in priced:
