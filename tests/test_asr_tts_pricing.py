@@ -417,6 +417,33 @@ def test_agent_keeps_custom_key_for_all_replies_without_saving_or_billing_it(use
     )
 
 
+def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
+    import gooey_gui as gui
+    from managed_secrets.models import ManagedSecret
+
+    page, _ = make_page(TextToSpeechPage, user)
+    set_session_state(
+        dict(
+            tts_provider="ELEVEN_LABS",
+            elevenlabs_api_key="test-key",
+            elevenlabs_voice_id="voice",
+            text_prompt="x" * 100,
+        )
+    )
+    with (
+        patch.object(
+            ManagedSecret.objects, "get", side_effect=ManagedSecret.DoesNotExist
+        ),
+        patch("recipes.TextToSpeech.requests.post") as post,
+        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+    ):
+        post.return_value.status_code = 200
+        list(page.run(gui.session_state))
+    assert post.call_args.kwargs["headers"]["xi-api-key"] == "test-key"
+    assert "elevenlabs_api_key" not in gui.session_state
+    assert page.get_raw_price(gui.session_state) == 0
+
+
 def make_page(page_cls, user, state=None):
     """A saved run of the page's workflow, and the page that shows it."""
     sr = SavedRun.objects.create(

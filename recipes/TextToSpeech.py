@@ -111,6 +111,8 @@ class TextToSpeechPage(BasePage):
         "compare-text-to-speech-engines",
     ]
 
+    _used_custom_elevenlabs_key = False
+
     class RequestModelBase(BasePage.RequestModel):
         text_prompt: str
 
@@ -167,7 +169,7 @@ class TextToSpeechPage(BasePage):
         gui.audio(audio_url, show_download_button=True)
 
     def _get_elevenlabs_price(self, state: dict):
-        if state.get("elevenlabs_api_key"):
+        if self._used_custom_elevenlabs_key or state.get("elevenlabs_api_key"):
             return 0
         else:
             text = state.get("text_prompt", "")
@@ -681,7 +683,8 @@ class TextToSpeechPage(BasePage):
                     workspace=self.current_workspace, name=api_key_or_name
                 )
             except (Workspace.DoesNotExist, ManagedSecret.DoesNotExist):
-                # avoid saving raw api keys
+                # avoid saving raw api keys, but remember not to bill for them
+                self._used_custom_elevenlabs_key = True
                 state.pop("elevenlabs_api_key", None)
                 gui.session_state.pop("elevenlabs_api_key", None)
                 return api_key_or_name, True
