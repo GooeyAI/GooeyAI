@@ -92,7 +92,7 @@ def test_render_draws_table_and_charts():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write"),
         mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
+        mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
             "columns",
@@ -103,9 +103,10 @@ def test_render_draws_table_and_charts():
         bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
     header, first, _ = table.call_args.args[0]
     assert header[0] == "Workflow"
-    assert header[-2:] == ["Confidence", "Carbon vs Lowest"]
-    assert first[:4] == ["A", 2, 200, 50]
-    assert first[-2] == "low (1 high, 1 low)"
+    # what people compare comes first
+    assert header[1:3] == ["Carbon (g CO₂e)", "Carbon vs Lowest"]
+    assert first[:3] == ["A", "2", "×1.0"]
+    assert first[-4:] == ["low (1 high, 1 low)", 2, 200, 50]
     # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
     (carbon,) = chart.call_args_list[0].args[0].data
@@ -208,10 +209,45 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
 def test_table_compares_carbon_and_lists_workflows_without_estimates():
     a, b = summarize_bulk_eco_costs(ROWS)
     header, *rows = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
-    assert [row[-1] for row in rows] == ["×1.0", "×2.0", "—"]
-    carbon = header.index("Carbon (g CO₂e)")
-    assert [row[carbon] for row in rows[:2]] == [2.0, 4.0]
-    assert rows[-1] == ["C", "0"] + ["—"] * (len(header) - 2)
+    assert [row[1:3] for row in rows] == [["2", "×1.0"], ["4", "×2.0"], ["—", "—"]]
+    missing = dict(zip(header, rows[-1]))
+    assert (missing["Workflow"], missing["Runs"]) == ("C", "0")
+
+
+def test_ranges_show_in_the_table_and_as_error_bars():
+    rows = [
+        _row("A", 2.0).model_copy(update=dict(co2e_grams_min=1.0, co2e_grams_max=5.0)),
+        _row("A", 4.0).model_copy(update=dict(co2e_grams_min=2.0, co2e_grams_max=7.0)),
+    ]
+    with (
+        mock.patch.object(bulk_eco_cost.gui, "write"),
+        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
+        mock.patch.object(
+            bulk_eco_cost.gui,
+            "columns",
+            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
+        ),
+        mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
+    ):
+        bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in rows])
+    header, row = table.call_args.args[0]
+    cells = dict(zip(header, row))
+    assert cells["Carbon (g CO₂e)"] == "3 (1.5–6)"
+    # no range was recorded for water
+    assert cells["Water (mL)"] == "9"
+    carbon, water = [c.args[0].data[0] for c in chart.call_args_list[:2]]
+    assert list(carbon.error_y.array) == pytest.approx([3.0])
+    assert list(carbon.error_y.arrayminus) == pytest.approx([1.5])
+    assert water.error_y.array is None
+
+
+def test_one_run_without_a_range_leaves_the_workflow_without_one():
+    with_range = _row("A", 2.0).model_copy(
+        update=dict(co2e_grams_min=1.0, co2e_grams_max=5.0)
+    )
+    (a,) = summarize_bulk_eco_costs([with_range, _row("A", 4.0)])
+    assert a.ranges == {}
 
 
 def test_table_of_one_workflow_has_nothing_to_compare():
@@ -224,7 +260,7 @@ def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write") as write,
         mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
+        mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
             "columns",

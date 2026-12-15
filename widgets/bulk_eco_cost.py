@@ -71,6 +71,8 @@ class BulkEcoCostSummary(BaseModel):
     co2e_grams: float
     energy_wh: float
     water_ml: float
+    # each estimate's mean (min, max); without the ones whose runs have no range
+    ranges: dict[str, tuple[float, float]]
     # a workflow is as sure as its least sure run
     confidence: typing.Literal["low", "medium", "high"]
     confidence_counts: dict[str, int]
@@ -270,6 +272,11 @@ def summarize_bulk_eco_costs(
             co2e_grams=statistics.fmean(r.co2e_grams for r in group),
             energy_wh=statistics.fmean(r.energy_wh for r in group),
             water_ml=statistics.fmean(r.water_ml for r in group),
+            ranges={
+                attr: bounds
+                for attr in ("co2e_grams", "energy_wh", "water_ml")
+                if (bounds := _mean_range(group, attr))
+            },
             confidence=max((r.confidence for r in group), key=CONFIDENCE_LEVELS.index),
             confidence_counts={
                 level: n
@@ -281,6 +288,14 @@ def summarize_bulk_eco_costs(
         )
         for workflow, group in by_workflow.items()
     ]
+
+
+def _mean_range(rows: list[BulkEcoCostRow], attr: str) -> tuple[float, float] | None:
+    lows = [getattr(r, attr + "_min") for r in rows]
+    highs = [getattr(r, attr + "_max") for r in rows]
+    if None in lows or None in highs:
+        return None
+    return statistics.fmean(lows), statistics.fmean(highs)
 
 
 def render_bulk_eco_costs(
@@ -300,6 +315,7 @@ def render_bulk_eco_costs(
     help_text = (
         "Estimated environmental cost of each workflow, averaged over the "
         "input rows it ran, from the tokens its language models used. "
+        "The range in brackets is where the real figure likely lies. "
         "Confidence is the least sure row's."
     )
     if missing:
@@ -320,45 +336,39 @@ def bulk_eco_cost_table(
 
     lowest = min((s.co2e_grams for s in summaries if s.co2e_grams), default=None)
     compare = len(summaries) > 1 and lowest
-    header = [
-        "Workflow",
-        "Runs",
-        "Tokens In",
-        "Tokens Out",
-        "Carbon (g CO₂e)",
+    header = ["Workflow", "Carbon (g CO₂e)"]
+    if compare:
+        header.append("Carbon vs Lowest")
+    header += [
         "Water (mL)",
         "Energy (Wh)",
         "Confidence",
+        "Runs",
+        "Tokens In",
+        "Tokens Out",
     ]
-    if compare:
-        header.append("Carbon vs Lowest")
 
     cells = [header]
     for s in summaries:
-        row = [
-            html.escape(s.workflow),
+        row = [html.escape(s.workflow), _fmt_estimate(s, "co2e_grams")]
+        if compare:
+            row.append(f"×{s.co2e_grams / lowest:.1f}")
+        row += [
+            _fmt_estimate(s, "water_ml"),
+            _fmt_estimate(s, "energy_wh"),
+            _fmt_confidence(s),
             s.runs,
             round(s.input_tokens),
             round(s.output_tokens),
-            _round(s.co2e_grams),
-            _round(s.water_ml),
-            _round(s.energy_wh),
-            _fmt_confidence(s),
         ]
-        if compare:
-            row.append(f"×{s.co2e_grams / lowest:.1f}")
         cells.append(row)
     for w in missing:
+        row = ["—"] * len(header)
+        row[0] = html.escape(w)
         # the data table shows a falsy 0 as blank
-        cells.append([html.escape(w), "0"] + ["—"] * (len(header) - 2))
+        row[header.index("Runs")] = "0"
+        cells.append(row)
     return cells
-
-
-def _round(value: float) -> float:
-    """As `_fmt` rounds, but a number, so that the data table can sort it."""
-    if value >= 100:
-        return round(value)
-    return float(f"{value:.3g}")
 
 
 # Categorical hues in a fixed order, checked for colour-blind separation as
@@ -398,7 +408,8 @@ ECO_METRICS = [
 def _render_eco_charts(
     summaries: list[BulkEcoCostSummary], rows: list[BulkEcoCostRow]
 ) -> None:
-    """One bar per workflow on each metric: its average per input row."""
+    """One bar per workflow on each metric: its average per input row. Carbon
+    is the one to compare, so the rest are folded away."""
     import plotly.graph_objects as go
 
     workflows = [s.workflow for s in summaries]
@@ -406,16 +417,27 @@ def _render_eco_charts(
 
     def workflow_chart(attr: str, title: str, unit: str) -> None:
         values = [getattr(s, attr) for s in summaries]
+        # the likely range, when every workflow has one
+        ranges = [s.ranges[attr] for s in summaries if attr in s.ranges]
+        if len(ranges) == len(summaries):
+            error_y = dict(
+                type="data",
+                symmetric=False,
+                array=[high - v for v, (_, high) in zip(values, ranges)],
+                arrayminus=[v - low for v, (low, _) in zip(values, ranges)],
+                color="#6b6b6b",
+                thickness=1.5,
+                width=6,
+            )
+        else:
+            error_y = None
         fig = go.Figure(
             data=[
                 go.Bar(
                     x=workflows,
                     y=values,
                     marker=dict(color=[colors[w] for w in workflows], cornerradius=4),
-                    text=[_fmt(v) for v in values],
-                    textposition="outside",
-                    cliponaxis=False,
-                    textfont=dict(color="#191919"),
+                    error_y=error_y,
                     customdata=[s.runs for s in summaries],
                     hovertemplate="%{y:.3g} "
                     + unit
@@ -433,6 +455,20 @@ def _render_eco_charts(
                 showlegend=False,
                 xaxis=dict(type="category", automargin=True),
                 yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
+                # beside the error bar, which would cross the bar's own text
+                annotations=[
+                    dict(
+                        x=workflow,
+                        y=value,
+                        text=_fmt(value),
+                        yshift=10,
+                        xanchor="left" if error_y else "center",
+                        xshift=6 if error_y else 0,
+                        showarrow=False,
+                        font=dict(color="#191919"),
+                    )
+                    for workflow, value in zip(workflows, values)
+                ],
             ),
         )
         _style(fig)
@@ -467,11 +503,14 @@ def _render_eco_charts(
         fig.update_layout(hovermode="closest")
         gui.plotly_chart(fig)
 
-    charts = [lambda m=m: workflow_chart(*m) for m in ECO_METRICS] + [spread_chart]
-    for pair in zip(charts[::2], charts[1::2]):
-        for col, chart in zip(gui.columns(2), pair):
-            with col:
-                chart()
+    carbon, *others = ECO_METRICS
+    workflow_chart(*carbon)
+    with gui.expander("More charts", key="eco-cost-more-charts"):
+        charts = [lambda m=m: workflow_chart(*m) for m in others] + [spread_chart]
+        for ix in range(0, len(charts), 2):
+            for col, chart in zip(gui.columns(2), charts[ix : ix + 2]):
+                with col:
+                    chart()
 
 
 def _style(fig) -> None:
@@ -484,6 +523,14 @@ def _fmt(value: float) -> str:
     if value >= 100:
         return f"{value:,.0f}"
     return f"{value:.3g}"
+
+
+def _fmt_estimate(s: BulkEcoCostSummary, attr: str) -> str:
+    value = _fmt(getattr(s, attr))
+    if attr not in s.ranges:
+        return value
+    low, high = s.ranges[attr]
+    return f"{value} ({_fmt(low)}–{_fmt(high)})"
 
 
 def _fmt_confidence(s: BulkEcoCostSummary) -> str:
