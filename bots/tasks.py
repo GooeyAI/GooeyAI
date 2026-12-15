@@ -1,7 +1,7 @@
 import json
+import random
 from datetime import timedelta
 from json import JSONDecodeError
-import random
 
 from celery import shared_task
 from django.db import transaction
@@ -187,6 +187,12 @@ def send_broadcast_msg(
         platform_msg_id = None
         match bi.platform:
             case Platform.WHATSAPP:
+                if convo.wa_phone_number:
+                    user_number = convo.wa_phone_number.as_e164
+                    recipient_bsuid = None
+                else:
+                    user_number = None
+                    recipient_bsuid = convo.wa_bsuid
                 platform_msg_id = WhatsappBot.send_msg_to(
                     text=text,
                     audio=audio and [audio],
@@ -194,7 +200,8 @@ def send_broadcast_msg(
                     buttons=buttons,
                     documents=documents,
                     bot_number=bi.wa_phone_number_id,
-                    user_number=convo.wa_phone_number.as_e164,
+                    user_number=user_number,
+                    recipient_bsuid=recipient_bsuid,
                     access_token=bi.wa_business_access_token,
                 )
             case Platform.SLACK:

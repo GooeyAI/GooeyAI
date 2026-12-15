@@ -45,6 +45,7 @@ class SharedPhoneNumberBotUserAdmin(GooeyModelAdmin):
     search_fields = (
         [
             "wa_phone_number",
+            "wa_bsuid",
             "twilio_phone_number",
         ]
         + [f"bot_integration__{field}" for field in BotIntegrationAdmin.search_fields]
