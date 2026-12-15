@@ -27,9 +27,16 @@ if typing.TYPE_CHECKING:
     from bots.models import SavedRun
 
 
+class BulkEcoEstimate(BaseModel):
+    """An estimate and its likely range, as ecocost returns them."""
+
+    value: float = Field(description="Best estimate.")
+    min: float = Field(description="Low end of the likely range, not a hard limit.")
+    max: float = Field(description="High end of the likely range, not a hard limit.")
+
+
 class BulkEcoCostRow(BaseModel):
-    """One sub-run's eco estimate. Each min and max is the estimate's likely
-    range, not a hard limit."""
+    """One sub-run's eco estimate."""
 
     workflow: str = Field(
         description="The workflow's title, as in the output columns. "
@@ -47,15 +54,11 @@ class BulkEcoCostRow(BaseModel):
         description="Tokens sent to the language models, cached ones included."
     )
     output_tokens: int = Field(description="Tokens the language models generated.")
-    co2e_grams: float = Field(description="Estimated carbon, in grams of CO₂e.")
-    co2e_grams_min: float | None = None
-    co2e_grams_max: float | None = None
-    energy_wh: float = Field(description="Estimated energy, in watt-hours.")
-    energy_wh_min: float | None = None
-    energy_wh_max: float | None = None
-    water_ml: float = Field(description="Estimated water, in millilitres.")
-    water_ml_min: float | None = None
-    water_ml_max: float | None = None
+    co2e_grams: BulkEcoEstimate = Field(
+        description="Estimated carbon, in grams of CO₂e."
+    )
+    energy_wh: BulkEcoEstimate = Field(description="Estimated energy, in watt-hours.")
+    water_ml: BulkEcoEstimate = Field(description="Estimated water, in millilitres.")
     confidence: typing.Literal["low", "medium", "high"] = Field(
         description="How sure the estimate is."
     )
@@ -68,11 +71,9 @@ class BulkEcoCostSummary(BaseModel):
     runs: int
     input_tokens: float
     output_tokens: float
-    co2e_grams: float
-    energy_wh: float
-    water_ml: float
-    # each estimate's mean (min, max); without the ones whose runs have no range
-    ranges: dict[str, tuple[float, float]]
+    co2e_grams: BulkEcoEstimate
+    energy_wh: BulkEcoEstimate
+    water_ml: BulkEcoEstimate
     # a workflow is as sure as its least sure run
     confidence: typing.Literal["low", "medium", "high"]
     confidence_counts: dict[str, int]
@@ -95,15 +96,15 @@ def bulk_eco_cost_row(
         row=row,
         input_tokens=sum(m.input_tokens for m in eco.models),
         output_tokens=sum(m.output_tokens for m in eco.models),
-        co2e_grams=eco.co2e_grams,
-        co2e_grams_min=eco.co2e_min,
-        co2e_grams_max=eco.co2e_max,
-        energy_wh=eco.energy_wh,
-        energy_wh_min=eco.energy_wh_min,
-        energy_wh_max=eco.energy_wh_max,
-        water_ml=eco.water_ml,
-        water_ml_min=eco.water_ml_min,
-        water_ml_max=eco.water_ml_max,
+        co2e_grams=BulkEcoEstimate(
+            value=eco.co2e_grams, min=eco.co2e_min, max=eco.co2e_max
+        ),
+        energy_wh=BulkEcoEstimate(
+            value=eco.energy_wh, min=eco.energy_wh_min, max=eco.energy_wh_max
+        ),
+        water_ml=BulkEcoEstimate(
+            value=eco.water_ml, min=eco.water_ml_min, max=eco.water_ml_max
+        ),
         confidence=eco.confidence,
     )
 
@@ -269,14 +270,9 @@ def summarize_bulk_eco_costs(
             runs=len(group),
             input_tokens=statistics.fmean(r.input_tokens for r in group),
             output_tokens=statistics.fmean(r.output_tokens for r in group),
-            co2e_grams=statistics.fmean(r.co2e_grams for r in group),
-            energy_wh=statistics.fmean(r.energy_wh for r in group),
-            water_ml=statistics.fmean(r.water_ml for r in group),
-            ranges={
-                attr: bounds
-                for attr in ("co2e_grams", "energy_wh", "water_ml")
-                if (bounds := _mean_range(group, attr))
-            },
+            co2e_grams=_mean_estimate([r.co2e_grams for r in group]),
+            energy_wh=_mean_estimate([r.energy_wh for r in group]),
+            water_ml=_mean_estimate([r.water_ml for r in group]),
             confidence=max((r.confidence for r in group), key=CONFIDENCE_LEVELS.index),
             confidence_counts={
                 level: n
@@ -290,12 +286,12 @@ def summarize_bulk_eco_costs(
     ]
 
 
-def _mean_range(rows: list[BulkEcoCostRow], attr: str) -> tuple[float, float] | None:
-    lows = [getattr(r, attr + "_min") for r in rows]
-    highs = [getattr(r, attr + "_max") for r in rows]
-    if None in lows or None in highs:
-        return None
-    return statistics.fmean(lows), statistics.fmean(highs)
+def _mean_estimate(estimates: list[BulkEcoEstimate]) -> BulkEcoEstimate:
+    return BulkEcoEstimate(
+        value=statistics.fmean(e.value for e in estimates),
+        min=statistics.fmean(e.min for e in estimates),
+        max=statistics.fmean(e.max for e in estimates),
+    )
 
 
 def render_bulk_eco_costs(
@@ -334,7 +330,8 @@ def bulk_eco_cost_table(
     """Cells for `gui.data_table`, the header row first."""
     import html
 
-    lowest = min((s.co2e_grams for s in summaries if s.co2e_grams), default=None)
+    carbon = [s.co2e_grams.value for s in summaries]
+    lowest = min(filter(None, carbon), default=None)
     compare = len(summaries) > 1 and lowest
     header = ["Workflow", "Carbon (g CO₂e)"]
     if compare:
@@ -350,12 +347,12 @@ def bulk_eco_cost_table(
 
     cells = [header]
     for s in summaries:
-        row = [html.escape(s.workflow), _fmt_estimate(s, "co2e_grams")]
+        row = [html.escape(s.workflow), _fmt_estimate(s.co2e_grams)]
         if compare:
-            row.append(f"×{s.co2e_grams / lowest:.1f}")
+            row.append(f"×{s.co2e_grams.value / lowest:.1f}")
         row += [
-            _fmt_estimate(s, "water_ml"),
-            _fmt_estimate(s, "energy_wh"),
+            _fmt_estimate(s.water_ml),
+            _fmt_estimate(s.energy_wh),
             _fmt_confidence(s),
             s.runs,
             round(s.input_tokens),
@@ -417,20 +414,19 @@ def _render_eco_charts(
 
     def workflow_chart(attr: str, title: str, unit: str) -> None:
         values = [getattr(s, attr) for s in summaries]
-        # the likely range, when every workflow has one
-        ranges = [s.ranges[attr] for s in summaries if attr in s.ranges]
-        if len(ranges) == len(summaries):
+        error_y = None
+        # tokens are counted, so only the estimates have a range
+        if isinstance(values[0], BulkEcoEstimate):
             error_y = dict(
                 type="data",
                 symmetric=False,
-                array=[high - v for v, (_, high) in zip(values, ranges)],
-                arrayminus=[v - low for v, (low, _) in zip(values, ranges)],
+                array=[e.max - e.value for e in values],
+                arrayminus=[e.value - e.min for e in values],
                 color="#6b6b6b",
                 thickness=1.5,
                 width=6,
             )
-        else:
-            error_y = None
+            values = [e.value for e in values]
         fig = go.Figure(
             data=[
                 go.Bar(
@@ -482,7 +478,7 @@ def _render_eco_charts(
             data=[
                 go.Box(
                     name=workflow,
-                    y=[r.co2e_grams for r in rows if r.workflow == workflow],
+                    y=[r.co2e_grams.value for r in rows if r.workflow == workflow],
                     boxpoints="all",
                     jitter=0.4,
                     pointpos=0,
@@ -525,12 +521,8 @@ def _fmt(value: float) -> str:
     return f"{value:.3g}"
 
 
-def _fmt_estimate(s: BulkEcoCostSummary, attr: str) -> str:
-    value = _fmt(getattr(s, attr))
-    if attr not in s.ranges:
-        return value
-    low, high = s.ranges[attr]
-    return f"{value} ({_fmt(low)}–{_fmt(high)})"
+def _fmt_estimate(e: BulkEcoEstimate) -> str:
+    return f"{_fmt(e.value)} ({_fmt(e.min)}–{_fmt(e.max)})"
 
 
 def _fmt_confidence(s: BulkEcoCostSummary) -> str:

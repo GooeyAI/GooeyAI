@@ -4,7 +4,11 @@ import pytest
 
 from gooey_gui.types.eco_label_props import EcoCostProps, EcoModelTokens
 from widgets import bulk_eco_cost
-from widgets.bulk_eco_cost import BulkEcoCostRow, summarize_bulk_eco_costs
+from widgets.bulk_eco_cost import (
+    BulkEcoCostRow,
+    BulkEcoEstimate,
+    summarize_bulk_eco_costs,
+)
 
 
 def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
@@ -13,11 +17,15 @@ def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
         run_url="https://gooey.ai/x",
         input_tokens=inp,
         output_tokens=out,
-        co2e_grams=co2e,
-        energy_wh=co2e * 2,
-        water_ml=co2e * 3,
+        co2e_grams=_estimate(co2e),
+        energy_wh=_estimate(co2e * 2),
+        water_ml=_estimate(co2e * 3),
         confidence=confidence,
     )
+
+
+def _estimate(value):
+    return BulkEcoEstimate(value=value, min=value / 2, max=value * 3)
 
 
 ROWS = [
@@ -57,15 +65,9 @@ def test_row_has_each_estimates_range_and_the_workflow_url():
         row=1,
         input_tokens=30,
         output_tokens=3,
-        co2e_grams=2,
-        co2e_grams_min=1,
-        co2e_grams_max=3,
-        energy_wh=5,
-        energy_wh_min=4,
-        energy_wh_max=6,
-        water_ml=8,
-        water_ml_min=7,
-        water_ml_max=9,
+        co2e_grams=dict(value=2, min=1, max=3),
+        energy_wh=dict(value=5, min=4, max=6),
+        water_ml=dict(value=8, min=7, max=9),
         confidence="low",
     )
 
@@ -75,10 +77,10 @@ def test_summary_is_the_mean_per_workflow_in_first_seen_order():
     assert (a.workflow, a.runs) == ("A", 2)
     assert a.input_tokens == 200
     assert a.output_tokens == 50
-    assert a.co2e_grams == pytest.approx(2.0)
-    assert a.energy_wh == pytest.approx(4.0)
-    assert a.water_ml == pytest.approx(6.0)
-    assert (b.workflow, b.runs, b.co2e_grams) == ("B", 1, 4.0)
+    assert a.co2e_grams.model_dump() == pytest.approx(dict(value=2, min=1, max=6))
+    assert a.energy_wh.model_dump() == pytest.approx(dict(value=4, min=2, max=12))
+    assert a.water_ml.model_dump() == pytest.approx(dict(value=6, min=3, max=18))
+    assert (b.workflow, b.runs, b.co2e_grams.value) == ("B", 1, 4.0)
 
 
 def test_confidence_is_the_least_sure_run():
@@ -105,7 +107,7 @@ def test_render_draws_table_and_charts():
     assert header[0] == "Workflow"
     # what people compare comes first
     assert header[1:3] == ["Carbon (g CO₂e)", "Carbon vs Lowest"]
-    assert first[:3] == ["A", "2", "×1.0"]
+    assert first[:3] == ["A", "2 (1–6)", "×1.0"]
     assert first[-4:] == ["low (1 high, 1 low)", 2, 200, 50]
     # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
@@ -114,6 +116,11 @@ def test_render_draws_table_and_charts():
     assert list(carbon.x) == ["A", "B"]
     assert list(carbon.y) == pytest.approx([2.0, 4.0])
     assert list(carbon.marker.color) == bulk_eco_cost.WORKFLOW_COLORS[:2]
+    # its likely range as error bars, which counted tokens don't have
+    assert list(carbon.error_y.array) == pytest.approx([4.0, 8.0])
+    assert list(carbon.error_y.arrayminus) == pytest.approx([1.0, 2.0])
+    (tokens_in,) = chart.call_args_list[3].args[0].data
+    assert tokens_in.error_y.array is None
 
 
 def test_render_nothing_without_rows():
@@ -209,45 +216,13 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
 def test_table_compares_carbon_and_lists_workflows_without_estimates():
     a, b = summarize_bulk_eco_costs(ROWS)
     header, *rows = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
-    assert [row[1:3] for row in rows] == [["2", "×1.0"], ["4", "×2.0"], ["—", "—"]]
+    assert [row[1:3] for row in rows] == [
+        ["2 (1–6)", "×1.0"],
+        ["4 (2–12)", "×2.0"],
+        ["—", "—"],
+    ]
     missing = dict(zip(header, rows[-1]))
     assert (missing["Workflow"], missing["Runs"]) == ("C", "0")
-
-
-def test_ranges_show_in_the_table_and_as_error_bars():
-    rows = [
-        _row("A", 2.0).model_copy(update=dict(co2e_grams_min=1.0, co2e_grams_max=5.0)),
-        _row("A", 4.0).model_copy(update=dict(co2e_grams_min=2.0, co2e_grams_max=7.0)),
-    ]
-    with (
-        mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
-        mock.patch.object(
-            bulk_eco_cost.gui,
-            "columns",
-            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
-        ),
-        mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
-    ):
-        bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in rows])
-    header, row = table.call_args.args[0]
-    cells = dict(zip(header, row))
-    assert cells["Carbon (g CO₂e)"] == "3 (1.5–6)"
-    # no range was recorded for water
-    assert cells["Water (mL)"] == "9"
-    carbon, water = [c.args[0].data[0] for c in chart.call_args_list[:2]]
-    assert list(carbon.error_y.array) == pytest.approx([3.0])
-    assert list(carbon.error_y.arrayminus) == pytest.approx([1.5])
-    assert water.error_y.array is None
-
-
-def test_one_run_without_a_range_leaves_the_workflow_without_one():
-    with_range = _row("A", 2.0).model_copy(
-        update=dict(co2e_grams_min=1.0, co2e_grams_max=5.0)
-    )
-    (a,) = summarize_bulk_eco_costs([with_range, _row("A", 4.0)])
-    assert a.ranges == {}
 
 
 def test_table_of_one_workflow_has_nothing_to_compare():
