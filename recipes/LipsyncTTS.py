@@ -101,7 +101,7 @@ class LipsyncTTSPage(LipsyncPage, TextToSpeechPage):
         if not self.request.user.disable_safety_checker:
             safety_checker(text=state["text_prompt"])
 
-        yield from TextToSpeechPage(request=self.request).run(state)
+        yield from TextToSpeechPage.run(self, state)
         # IMP: Copy output of TextToSpeechPage "audio_url" to Lipsync as "input_audio"
         state["input_audio"] = state["audio_url"]
         yield from LipsyncPage(request=self.request).run(state)
