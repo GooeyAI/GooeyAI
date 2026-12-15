@@ -108,8 +108,10 @@ def deduct_cost(gooey: dict, call_id: str, cost_usd: float):
 
 def is_priced(model: str) -> bool:
     """Whether LiteLLM's cost map can price the model, so it can be billed."""
-    # the cost map keys OpenAI models by their bare IDs
-    info = litellm.model_cost.get(model.removeprefix("openai/")) or {}
+    # the cost map keys OpenAI and Anthropic models by their bare IDs
+    # (Vertex ones as vertex_ai/<id> too)
+    bare_model = model.removeprefix("openai/").removeprefix("anthropic/")
+    info = litellm.model_cost.get(bare_model) or {}
     return bool(info.get("input_cost_per_token") and info.get("output_cost_per_token"))
 
 

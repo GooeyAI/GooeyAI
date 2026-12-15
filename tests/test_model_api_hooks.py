@@ -14,10 +14,19 @@ def test_pre_call_hook_serves_paying_workspace(transactional_db):
     assert run_pre_call_hook(key, data) is data
 
 
+# by native ID, and by the provider/<id> that /v1/models lists
 @pytest.mark.parametrize(
-    "model", ["claude-haiku-4-5", "claude-opus-5-5", "gemini-3.5-flash"]
+    "model",
+    [
+        "claude-haiku-4-5",
+        "claude-opus-5-5",
+        "gemini-3.5-flash",
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-haiku-4-5",
+        "vertex_ai/gemini-3.5-flash",
+    ],
 )
-def test_pre_call_hook_serves_claude_and_gemini_by_native_id(transactional_db, model):
+def test_pre_call_hook_serves_claude_and_gemini(transactional_db, model):
     key = make_key(balance=100, is_paying=True)
     data = {"model": model}
     assert run_pre_call_hook(key, data) is data
