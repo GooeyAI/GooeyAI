@@ -47,6 +47,10 @@ def asr_tts_pricing(transactional_db):
     pricing.add_asr_tts_pricing(apps, schema_editor)
     pricing = importlib.import_module("usage_costs.migrations.0048_translation_pricing")
     pricing.add_translation_pricing(apps, schema_editor)
+    pricing = importlib.import_module(
+        "usage_costs.migrations.0049_saaras_v4_scribe_v3_sarvam_translate_pricing"
+    )
+    pricing.add_pricing(apps, schema_editor)
 
 
 @pytest.fixture

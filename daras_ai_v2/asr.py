@@ -48,7 +48,7 @@ from daras_ai_v2.language_filters import (
     sort_language_options,
 )
 from daras_ai_v2.redis_cache import redis_cache_decorator
-from daras_ai_v2.sarvam_asr import sarvam_saaras_v3_asr
+from daras_ai_v2.sarvam_asr import sarvam_saaras_asr
 from daras_ai_v2.scraping_proxy import SCRAPING_PROXIES, get_scraping_proxy_cert_path
 from daras_ai_v2.text_splitter import text_splitter
 
@@ -60,6 +60,7 @@ if typing.TYPE_CHECKING:
 
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
+SARVAM_TRANSLATE_MAX_LEN = 2_000
 
 SHORT_FILE_CUTOFF = 5 * 1024 * 1024  # 1 MB
 
@@ -146,7 +147,7 @@ SEAMLESS_v2_ASR_SUPPORTED = {
     "srp", "swe", "swh", "tam", "tel", "tgk", "tgl", "tha", "tur", "ukr", "urd", "uzn", "vie", "yor", "yue", "zul",
 }  # fmt: skip
 
-# Eleven Labs Scribe v1 - supports 99 languages with 3-letter ISO codes
+# Eleven Labs Scribe v1 and v3 - support 99 languages with 3-letter ISO codes
 ELEVENLABS_SUPPORTED = {
     "afr", "amh", "ara", "hye", "asm", "ast", "aze", "bel", "ben", "bos", "bul", "mya", "yue", "cat", "ceb", "nya",
     "hrv", "ces", "dan", "nld", "eng", "est", "fil", "fin", "fra", "ful", "glg", "lug", "kat", "deu", "ell", "guj",
@@ -321,7 +322,8 @@ VOXTRAL_SUPPORTED = {
     "en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "ko", "it", "nl"
 }  # fmt: skip
 
-SAARAS_V3_SUPPORTED = {
+# Saaras v3 and v4, and Sarvam Translate: the 22 scheduled Indian languages and English
+SARVAM_SUPPORTED_LANGUAGES = {
     "as-IN", "bn-IN", "brx-IN", "doi-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "kok-IN", "ks-IN", "mai-IN",
     "ml-IN", "mni-IN", "mr-IN", "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN", "ur-IN",
 }  # fmt: skip
@@ -351,7 +353,9 @@ class AsrModels(Enum):
     chirp_3 = "Chirp 3 (Google V2)"
     deepgram = "Deepgram"
     azure = "Azure Speech"
+    elevenlabs_scribe_v3 = "ElevenLabs Scribe v3"
     elevenlabs = "ElevenLabs Scribe v1"
+    saaras_v4 = "Saaras v4 (Sarvam AI)"
     saaras_v3 = "Saaras v3 (Sarvam AI)"
     intron = "Intron Voice API"
     seamless_m4t_v2 = "Seamless M4T v2 (Facebook Research)"
@@ -411,6 +415,7 @@ class AsrModels(Enum):
 
     def supports_speech_translation(self) -> bool:
         return self in {
+            self.saaras_v4,
             self.saaras_v3,
             self.seamless_m4t_v2,
             self.whisper_large_v2,
@@ -435,7 +440,9 @@ asr_model_ids = {
     AsrModels.chirp_3: "chirp_3",
     AsrModels.deepgram: "nova",
     AsrModels.azure: "azure-speech",
+    AsrModels.elevenlabs_scribe_v3: "scribe_v3",
     AsrModels.elevenlabs: "scribe_v1",
+    AsrModels.saaras_v4: "saaras:v4",
     AsrModels.saaras_v3: "saaras:v3",
     AsrModels.intron: "intron-voice",
     AsrModels.seamless_m4t_v2: "facebook/seamless-m4t-v2-large",
@@ -469,7 +476,8 @@ forced_asr_languages = {
 }
 
 asr_supported_languages = {
-    AsrModels.saaras_v3: SAARAS_V3_SUPPORTED,
+    AsrModels.saaras_v4: SARVAM_SUPPORTED_LANGUAGES,
+    AsrModels.saaras_v3: SARVAM_SUPPORTED_LANGUAGES,
     AsrModels.whisper_large_v3: WHISPER_LARGE_V3_SUPPORTED,
     AsrModels.gpt_transcribe: WHISPER_LARGE_V2_SUPPORTED,
     AsrModels.gpt_4_o_audio: WHISPER_LARGE_V2_SUPPORTED,  # https://platform.openai.com/docs/guides/speech-to-text#supported-languages
@@ -485,6 +493,7 @@ asr_supported_languages = {
     AsrModels.usm: CHIRP_SUPPORTED,
     AsrModels.chirp_3: CHIRP_3_SUPPORTED,
     AsrModels.deepgram: DEEPGRAM_SUPPORTED,
+    AsrModels.elevenlabs_scribe_v3: ELEVENLABS_SUPPORTED,
     AsrModels.elevenlabs: ELEVENLABS_SUPPORTED,
     AsrModels.intron: INTRON_SUPPORTED,
     AsrModels.seamless_m4t_v2: SEAMLESS_v2_ASR_SUPPORTED,
@@ -547,6 +556,15 @@ class TranslationModels(TranslationModel, Enum):
         model_id="mayura:v1",
         supports_auto_detect=True,
     )
+    # rejects "auto" as the source language
+    sarvam_translate_v1 = TranslationModel(
+        label="Sarvam Translate v1 (Sarvam AI)", model_id="sarvam-translate:v1"
+    )
+    saaras_v4 = TranslationModel(
+        label="Saaras v4 (Sarvam AI)",
+        model_id=asr_model_ids[AsrModels.saaras_v4],
+        is_asr_model=True,
+    )
     saaras_v3 = TranslationModel(
         label="Saaras v3 (Sarvam AI)",
         model_id=asr_model_ids[AsrModels.saaras_v3],
@@ -595,6 +613,8 @@ class TranslationModels(TranslationModel, Enum):
                 return LELAPA_MT_SUPPORTED
             case self.sarvam_mayura_v1:
                 return MAYURA_SUPPORTED_LANGUAGES
+            case self.sarvam_translate_v1:
+                return SARVAM_SUPPORTED_LANGUAGES
             case _:
                 return ["en"]
 
@@ -866,11 +886,15 @@ def run_translate(
             target_language=target_language,
             source_language=source_language,
         )
-    elif model == TranslationModels.sarvam_mayura_v1.name:
+    elif model in {
+        TranslationModels.sarvam_mayura_v1.name,
+        TranslationModels.sarvam_translate_v1.name,
+    }:
         return run_sarvam_translate(
             texts=texts,
             target_language=target_language,
             source_language=source_language,
+            model=TranslationModels[model],
         )
     else:
         raise ValueError("Unsupported translation model: " + str(model))
@@ -950,23 +974,29 @@ def _call_lelapa_translate_raw(
 
 
 def run_sarvam_translate(
-    texts: list[str], target_language: str, source_language: str | None = None
+    texts: list[str],
+    target_language: str,
+    source_language: str | None = None,
+    model: TranslationModels = TranslationModels.sarvam_mayura_v1,
 ) -> list[str]:
     assert target_language, "Target language is required for Sarvam AI"
+    supported_languages = model.supported_target_languages()
     if source_language and source_language != "auto":
         source_language = normalised_lang_in_collection(
-            source_language, MAYURA_SUPPORTED_LANGUAGES
+            source_language, supported_languages
         )
+    elif not model.supports_auto_detect:
+        raise UserError(f"{model.label} requires a source language.")
     else:
         source_language = "auto"
     target_language = normalised_lang_in_collection(
-        target_language, MAYURA_SUPPORTED_LANGUAGES
+        target_language, supported_languages
     )
     if source_language == target_language:
         return texts
     return map_parallel(
         lambda text: _call_sarvam_translate_chunked(
-            text, source_language, target_language
+            text, source_language, target_language, model
         ),
         texts,
         max_workers=TRANSLATE_BATCH_SIZE,
@@ -974,16 +1004,17 @@ def run_sarvam_translate(
 
 
 def _call_sarvam_translate_chunked(
-    text: str, source_language: str, target_language: str
+    text: str, source_language: str, target_language: str, model: TranslationModels
 ) -> str:
+    _, max_len = SARVAM_TRANSLATION_MODELS[model]
     return "\n".join(
         map_parallel(
             lambda doc: _call_sarvam_translate_raw(
-                doc.text, source_language, target_language
+                doc.text, source_language, target_language, model
             ),
             text_splitter(
                 text,
-                chunk_size=MAYURA_MAX_LEN,
+                chunk_size=max_len,
                 length_function=len,
             ),
             max_workers=TRANSLATE_BATCH_SIZE,
@@ -992,8 +1023,9 @@ def _call_sarvam_translate_chunked(
 
 
 def _call_sarvam_translate_raw(
-    text: str, source_language: str, target_language: str
+    text: str, source_language: str, target_language: str, model: TranslationModels
 ) -> str:
+    model_id, _ = SARVAM_TRANSLATION_MODELS[model]
     r = requests.post(
         "https://api.sarvam.ai/translate",
         headers={"api-subscription-key": settings.SARVAM_API_KEY},
@@ -1001,12 +1033,22 @@ def _call_sarvam_translate_raw(
             "input": text,
             "source_language_code": source_language,
             "target_language_code": target_language,
-            "model": TranslationModels.sarvam_mayura_v1.model_id,
+            "model": model_id,
         },
     )
     raise_for_status(r)
-    record_translation_cost(TranslationModels.sarvam_mayura_v1, text)
+    record_translation_cost(model, text)
     return r.json()["translated_text"]
+
+
+# model id and the most characters it takes in one request
+SARVAM_TRANSLATION_MODELS = {
+    TranslationModels.sarvam_mayura_v1: ("mayura:v1", MAYURA_MAX_LEN),
+    TranslationModels.sarvam_translate_v1: (
+        "sarvam-translate:v1",
+        SARVAM_TRANSLATE_MAX_LEN,
+    ),
+}
 
 
 def run_google_translate(
@@ -1166,7 +1208,7 @@ def get_google_auth_session(*scopes: str) -> tuple[AuthorizedSession, str]:
         return AuthorizedSession(credentials=creds), project
 
 
-def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
+def elevenlabs_asr(audio_url: str, language: str | None, model_id: str) -> dict:
     """
     Call ElevenLabs Speech-to-Text API
     """
@@ -1175,7 +1217,7 @@ def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
 
     # Set up the files and form data for the multipart request
     files = {"file": audio_r.content}
-    data = {"model_id": asr_model_ids[AsrModels.elevenlabs]}
+    data = {"model_id": model_id}
     headers = {"xi-api-key": settings.ELEVEN_LABS_API_KEY}
 
     # Language parameter is sent in the form data
@@ -1339,9 +1381,9 @@ def _run_asr_model(
 
     if selected_model == AsrModels.azure:
         return azure_asr(audio_url, language)
-    elif selected_model == AsrModels.saaras_v3:
+    elif selected_model in {AsrModels.saaras_v3, AsrModels.saaras_v4}:
         language_code = (
-            normalised_lang_in_collection(language, SAARAS_V3_SUPPORTED)
+            normalised_lang_in_collection(language, SARVAM_SUPPORTED_LANGUAGES)
             if language
             else "unknown"
         )
@@ -1350,15 +1392,15 @@ def _run_asr_model(
             mode = "translate"
         else:
             mode = "transcribe"
-        data = sarvam_saaras_v3_asr(
+        data = sarvam_saaras_asr(
             model_id=asr_model_ids[selected_model],
             audio_url=audio_url,
             language_code=language_code,
             mode=mode,
             with_timestamps=output_format != AsrOutputFormat.text,
         )
-    elif selected_model == AsrModels.elevenlabs:
-        result = elevenlabs_asr(audio_url, language)
+    elif selected_model in {AsrModels.elevenlabs, AsrModels.elevenlabs_scribe_v3}:
+        result = elevenlabs_asr(audio_url, language, asr_model_ids[selected_model])
         chunks = []
         for word_data in result.get("words", []):
             if word_data.get("type") == "word":
