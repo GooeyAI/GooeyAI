@@ -508,6 +508,7 @@ GHANA_NLP_SUBKEY = config("GHANA_NLP_SUBKEY", "")
 LELAPA_API_KEY = config("LELAPA_API_KEY", "")
 INTRON_API_KEY = config("INTRON_API_KEY", "")
 MANSA_API_KEY = config("MANSA_API_KEY", "")
+SUNBIRD_API_KEY = config("SUNBIRD_API_KEY", "")
 
 VESPA_URL = config("VESPA_URL", "http://localhost:8085")
 VESPA_CONFIG_SERVER_URL = config("VESPA_CONFIG_SERVER_URL", "http://localhost:19071")
@@ -564,6 +565,9 @@ PUBLICAI_API_KEY = config("PUBLICAI_API_KEY", "")
 
 REQUESTY_API_KEY = config("REQUESTY_API_KEY", "")
 REQUESTY_BASE_URL = config("REQUESTY_BASE_URL", "https://router.eu.requesty.ai/v1")
+
+OPENROUTER_API_KEY = config("OPENROUTER_API_KEY", "")
+OPENROUTER_BASE_URL = config("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
 MODAL_TOKEN_ID = config("MODAL_TOKEN_ID", "")
 MODAL_TOKEN_SECRET = config("MODAL_TOKEN_SECRET", "")

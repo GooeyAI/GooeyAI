@@ -6,6 +6,7 @@ from furl import furl
 
 from daras_ai_v2 import icons, settings
 from daras_ai_v2.azure_asr import azure_auth_header
+from daras_ai_v2.bulbul_v4_speakers import BULBUL_V4_SPEAKERS
 from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.enum_selector_widget import enum_selector
 from daras_ai_v2.exceptions import raise_for_status
@@ -14,10 +15,13 @@ from daras_ai_v2.language_filters import (
     filter_models_by_language,
     lang_format_func,
 )
+from daras_ai_v2.openrouter import OPENROUTER_TTS_VOICES
 from daras_ai_v2.redis_cache import redis_cache_decorator
+from daras_ai_v2.sunbird import SUNBIRD_TTS_VOICES
 from daras_ai_v2.tts_supported_languages import (
     BARK_TTS_SUPPORTED_LANGUAGES,
     ELEVEN_LABS_TTS_SUPPORTED_LANGUAGES,
+    ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
     GEMINI_TTS_SUPPORTED_LANGUAGES,
     MMS_TTS_SUPPORTED_LANGUAGES,
     OPENAI_TTS_SUPPORTED_LANGUAGES,
@@ -45,14 +49,26 @@ class TextToSpeechProviders(TTSProvider, GooeyEnum):
     OPEN_AI = TTSProvider(value="OpenAI", sample_rate=24000)
     GHANA_NLP = TTSProvider(value="GhanaNLP Text-To-Speech", sample_rate=16000)
     MMS_TTS = TTSProvider(value="MMS TTS (Meta)", sample_rate=16000)
-    SARVAM = TTSProvider(value="Bulbul v3 (Sarvam AI)", sample_rate=24000)
+    SARVAM = TTSProvider(value="Bulbul (Sarvam AI)", sample_rate=24000)
     GEMINI_TTS = TTSProvider(value="Gemini TTS", sample_rate=24000)
     INTRON = TTSProvider(value="Sahara v2.5 (Intron)", sample_rate=22050)
+    SUNBIRD = TTSProvider(value="Sunflower TTS (Sunbird AI)", sample_rate=24000)
+    OPENROUTER = TTSProvider(value="OpenRouter", sample_rate=44100)
 
 
 class GeminiTTSModels(GooeyEnum):
     gemini_3_8_flash_tts = "gemini-3.8-flash-tts"
     gemini_3_8_flash_lite_tts = "gemini-3.8-flash-lite-tts"
+
+
+class SarvamTTSModels(GooeyEnum):
+    bulbul_v3 = "bulbul:v3"
+    bulbul_v4_flash = "bulbul:v4-flash"
+
+
+class OpenRouterTTSModels(GooeyEnum):
+    eleven_v4 = "elevenlabs/eleven-v4"
+    eleven_v4_turbo = "elevenlabs/eleven-v4-turbo"
 
 
 GEMINI_TTS_VOICES = {
@@ -89,6 +105,24 @@ SARVAM_TTS_SPEAKERS = {
     "shruti": "Shruti", "suhani": "Suhani", "mohit": "Mohit", "kavitha": "Kavitha", "rehan": "Rehan", "soham": "Soham",
     "rupali": "Rupali",
 }  # fmt: skip
+
+BULBUL_V4_LANGUAGES = {
+    code: language
+    for code, language in SARVAM_TTS_LANGUAGES.items()
+    if code not in {"ml-IN", "od-IN"}
+}
+
+SARVAM_TTS_LANGUAGES_BY_MODEL = {
+    SarvamTTSModels.bulbul_v3: SARVAM_TTS_LANGUAGES,
+    SarvamTTSModels.bulbul_v4_flash: BULBUL_V4_LANGUAGES,
+}
+
+SARVAM_TTS_SPEAKERS_BY_MODEL = {
+    SarvamTTSModels.bulbul_v3: SARVAM_TTS_SPEAKERS,
+    SarvamTTSModels.bulbul_v4_flash: {
+        speaker: speaker.replace("_", " ").title() for speaker in BULBUL_V4_SPEAKERS
+    },
+}
 
 
 INTRON_TTS_LANGUAGES = {
@@ -193,6 +227,7 @@ ELEVEN_LABS_MODELS = {
     "eleven_turbo_v2": "English V2 - Very low latency text-to-speech",
     "eleven_monolingual_v1": "English V1 - Low latency text-to-speech",
     "eleven_multilingual_v1": "Multilingual V1",
+    "eleven_v4": "Eleven V4 - Most expressive speech in 90+ languages",
 }
 
 BARK_ALLOWED_PROMPTS = {
@@ -205,22 +240,22 @@ BARK_ALLOWED_PROMPTS = {
 }
 
 
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY, version=3)
+@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY, version=4)
 def tts_supported_languages_by_provider() -> dict[TextToSpeechProviders, list[str]]:
     return {
         TextToSpeechProviders.GOOGLE_TTS: google_tts_language_codes(),
         TextToSpeechProviders.AZURE_TTS: azure_tts_language_codes(),
         TextToSpeechProviders.MMS_TTS: MMS_TTS_SUPPORTED_LANGUAGES,
         TextToSpeechProviders.BARK: [code for _, code in BARK_TTS_SUPPORTED_LANGUAGES],
-        TextToSpeechProviders.ELEVEN_LABS: [
-            code for _, code in ELEVEN_LABS_TTS_SUPPORTED_LANGUAGES
-        ],
+        TextToSpeechProviders.ELEVEN_LABS: ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
         TextToSpeechProviders.OPEN_AI: OPENAI_TTS_SUPPORTED_LANGUAGES,
         TextToSpeechProviders.UBERDUCK: ["en"],
         TextToSpeechProviders.GHANA_NLP: ["tw"],
         TextToSpeechProviders.SARVAM: list(SARVAM_TTS_LANGUAGES),
         TextToSpeechProviders.GEMINI_TTS: GEMINI_TTS_SUPPORTED_LANGUAGES,
         TextToSpeechProviders.INTRON: list(INTRON_TTS_LANGUAGES),
+        TextToSpeechProviders.SUNBIRD: list(SUNBIRD_TTS_VOICES),
+        TextToSpeechProviders.OPENROUTER: ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
     }
 
 
@@ -267,6 +302,10 @@ def text_to_speech_provider_selector(page, *, language_filter: str | None = None
                 gemini_tts_selector(language_filter=language_filter)
             case TextToSpeechProviders.INTRON.name:
                 intron_tts_selector(language_filter=language_filter)
+            case TextToSpeechProviders.SUNBIRD.name:
+                sunbird_tts_selector(language_filter=language_filter)
+            case TextToSpeechProviders.OPENROUTER.name:
+                openrouter_tts_selector()
     return tts_provider
 
 
@@ -364,9 +403,14 @@ def mms_tts_selector(*, language_filter: str = ""):
 
 
 def sarvam_tts_selector(*, language_filter: str = ""):
-    options = {
-        code: f"{language} | {code}" for code, language in SARVAM_TTS_LANGUAGES.items()
-    }
+    model = enum_selector(
+        SarvamTTSModels,
+        label="###### Sarvam Model",
+        key="sarvam_tts_model",
+        use_selectbox=True,
+    )
+    languages = SARVAM_TTS_LANGUAGES_BY_MODEL[SarvamTTSModels[model]]
+    options = {code: f"{language} | {code}" for code, language in languages.items()}
     language_options = list(options)
     if language_filter:
         language_options = filter_languages(language_filter, language_options)
@@ -407,13 +451,49 @@ def intron_tts_selector(*, language_filter: str = ""):
     )
 
 
+def sunbird_tts_selector(*, language_filter: str = ""):
+    language_options = list(SUNBIRD_TTS_VOICES)
+    if language_filter:
+        language_options = filter_languages(language_filter, language_options)
+    language = gui.selectbox(
+        label="###### Sunbird Language",
+        key="sunbird_tts_language",
+        options=language_options,
+        format_func=lang_format_func,
+    )
+    gui.selectbox(
+        label="###### Sunbird Voice",
+        key="sunbird_tts_voice",
+        options=SUNBIRD_TTS_VOICES.get(language) or [],
+    )
+
+
+def openrouter_tts_selector():
+    enum_selector(
+        OpenRouterTTSModels,
+        label="###### OpenRouter Model",
+        key="openrouter_tts_model",
+        use_selectbox=True,
+    )
+    gui.selectbox(
+        label="###### OpenRouter Voice",
+        key="openrouter_tts_voice",
+        options=list(OPENROUTER_TTS_VOICES),
+        format_func=OPENROUTER_TTS_VOICES.__getitem__,
+    )
+
+
 def sarvam_tts_settings():
     gui.write(f"##### 🗣️ {TextToSpeechProviders.SARVAM.value} Settings")
+    model = SarvamTTSModels.get(
+        gui.session_state.get("sarvam_tts_model"), default=SarvamTTSModels.bulbul_v3
+    )
+    options = SARVAM_TTS_SPEAKERS_BY_MODEL[model]
     gui.selectbox(
         label="###### Speaker",
         key="sarvam_tts_speaker",
-        options=list(SARVAM_TTS_SPEAKERS),
-        format_func=SARVAM_TTS_SPEAKERS.__getitem__,
+        options=list(options),
+        format_func=options.__getitem__,
     )
     col1, col2 = gui.columns(2)
     with col1:
@@ -767,6 +847,10 @@ def elevenlabs_load_state(page: "BasePage"):
 
 
 def elevenlabs_settings():
+    if gui.session_state.get("elevenlabs_model") == "eleven_v4":
+        # v4 is served by the dialogue API, whose settings differ
+        return
+
     col1, col2 = gui.columns(2)
     with col1:
         gui.slider(
