@@ -83,9 +83,10 @@ def msg_analysis(self, msg_id: int, anal_id: int, countdown: int | None):
         variables["conversations"] = conversations_as_prompt(msg)
 
     # these vars always show up on the UI
+    question = msg.get_previous_user_message()
     variables |= dict(
-        user_msg=msg.get_previous_by_created_at().content,
-        user_msg_local=msg.get_previous_by_created_at().display_content,
+        user_msg=question.content,
+        user_msg_local=question.display_content,
         assistant_msg=msg.content,
         assistant_msg_local=msg.display_content,
     )
