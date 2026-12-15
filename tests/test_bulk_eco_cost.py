@@ -2,6 +2,7 @@ from unittest import mock
 
 import pytest
 
+from gooey_gui.types.eco_label_props import EcoCostProps, EcoModelTokens
 from widgets import bulk_eco_cost
 from widgets.bulk_eco_cost import BulkEcoCostRow, summarize_bulk_eco_costs
 
@@ -24,6 +25,49 @@ ROWS = [
     _row("B", 4.0, confidence="medium"),
     _row("A", 3.0, inp=300, out=60, confidence="low"),
 ]
+
+
+def test_row_has_each_estimates_range_and_the_workflow_url():
+    eco = EcoCostProps(
+        confidence="low",
+        models=[
+            EcoModelTokens(model_id="a", label="a", input_tokens=10, output_tokens=1),
+            EcoModelTokens(model_id="b", label="b", input_tokens=20, output_tokens=2),
+        ],
+        co2e_grams=2,
+        co2e_min=1,
+        co2e_max=3,
+        energy_wh=5,
+        energy_wh_min=4,
+        energy_wh_max=6,
+        water_ml=8,
+        water_ml_min=7,
+        water_ml_max=9,
+        water_data_center_ml=1,
+    )
+    sr = mock.Mock(get_app_url=lambda: "https://gooey.ai/run")
+    with mock.patch.object(bulk_eco_cost, "run_eco_cost", return_value=eco):
+        row = bulk_eco_cost.bulk_eco_cost_row(
+            workflow="A", workflow_url="https://gooey.ai/a", sr=sr, row=1
+        )
+    assert row.model_dump() == dict(
+        workflow="A",
+        workflow_url="https://gooey.ai/a",
+        run_url="https://gooey.ai/run",
+        row=1,
+        input_tokens=30,
+        output_tokens=3,
+        co2e_grams=2,
+        co2e_grams_min=1,
+        co2e_grams_max=3,
+        energy_wh=5,
+        energy_wh_min=4,
+        energy_wh_max=6,
+        water_ml=8,
+        water_ml_min=7,
+        water_ml_max=9,
+        confidence="low",
+    )
 
 
 def test_summary_is_the_mean_per_workflow_in_first_seen_order():

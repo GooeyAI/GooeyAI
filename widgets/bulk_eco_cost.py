@@ -16,7 +16,7 @@ import typing
 from collections import Counter
 
 import gooey_gui as gui
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
 from widgets.plotly_theme import apply_consistent_styling
@@ -28,18 +28,37 @@ if typing.TYPE_CHECKING:
 
 
 class BulkEcoCostRow(BaseModel):
-    """One sub-run's eco estimate."""
+    """One sub-run's eco estimate. Each min and max is the estimate's likely
+    range, not a hard limit."""
 
-    workflow: str
-    run_url: str
-    # the input spreadsheet row it ran, 1-based; None when it isn't known
-    row: int | None = None
-    input_tokens: int
-    output_tokens: int
-    co2e_grams: float
-    energy_wh: float
-    water_ml: float
-    confidence: typing.Literal["low", "medium", "high"]
+    workflow: str = Field(
+        description="The workflow's title, as in the output columns. "
+        "Use `workflow_url` to identify the workflow."
+    )
+    workflow_url: str | None = Field(
+        None, description="The workflow's URL, as given in `run_urls`."
+    )
+    run_url: str = Field(description="The run that this estimate is for.")
+    row: int | None = Field(
+        None,
+        description="The input row it ran, starting from 1 and counted across all documents.",
+    )
+    input_tokens: int = Field(
+        description="Tokens sent to the language models, cached ones included."
+    )
+    output_tokens: int = Field(description="Tokens the language models generated.")
+    co2e_grams: float = Field(description="Estimated carbon, in grams of CO₂e.")
+    co2e_grams_min: float | None = None
+    co2e_grams_max: float | None = None
+    energy_wh: float = Field(description="Estimated energy, in watt-hours.")
+    energy_wh_min: float | None = None
+    energy_wh_max: float | None = None
+    water_ml: float = Field(description="Estimated water, in millilitres.")
+    water_ml_min: float | None = None
+    water_ml_max: float | None = None
+    confidence: typing.Literal["low", "medium", "high"] = Field(
+        description="How sure the estimate is."
+    )
 
 
 class BulkEcoCostSummary(BaseModel):
@@ -58,20 +77,31 @@ class BulkEcoCostSummary(BaseModel):
 
 
 def bulk_eco_cost_row(
-    *, workflow: str, sr: SavedRun, row: int | None = None
+    *,
+    workflow: str,
+    sr: SavedRun,
+    row: int | None = None,
+    workflow_url: str | None = None,
 ) -> BulkEcoCostRow | None:
     eco = run_eco_cost(sr)
     if not eco:
         return None
     return BulkEcoCostRow(
         workflow=workflow,
+        workflow_url=workflow_url,
         run_url=sr.get_app_url(),
         row=row,
         input_tokens=sum(m.input_tokens for m in eco.models),
         output_tokens=sum(m.output_tokens for m in eco.models),
         co2e_grams=eco.co2e_grams,
+        co2e_grams_min=eco.co2e_min,
+        co2e_grams_max=eco.co2e_max,
         energy_wh=eco.energy_wh,
+        energy_wh_min=eco.energy_wh_min,
+        energy_wh_max=eco.energy_wh_max,
         water_ml=eco.water_ml,
+        water_ml_min=eco.water_ml_min,
+        water_ml_max=eco.water_ml_max,
         confidence=eco.confidence,
     )
 

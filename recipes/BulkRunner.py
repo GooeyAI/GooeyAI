@@ -107,7 +107,10 @@ _(optional)_ Add one or more Gooey.AI Evaluator Workflows to evaluate the result
         eco_costs: list[BulkEcoCostRow] | None = Field(
             None,
             title="Eco Costs",
-            description="Estimated environmental cost of each workflow run.",
+            description="""
+Estimated environmental cost of each workflow run, one entry per run.
+Runs without an estimate, such as ones that used no language model, are left out.
+            """,
         )
 
         eval_runs: list[HttpUrlStr] | None = Field(
@@ -456,7 +459,10 @@ To understand what each field represents, check out our [API docs](https://api.g
                     )
                     response.output_documents[doc_ix] = f
                     eco_row = bulk_eco_cost_row(
-                        workflow=workflow_label, sr=sr, row=row_offset + df_ix + 1
+                        workflow=workflow_label,
+                        workflow_url=request.run_urls[url_ix],
+                        sr=sr,
+                        row=row_offset + df_ix + 1,
                     )
                     if eco_row:
                         response.eco_costs.append(eco_row)

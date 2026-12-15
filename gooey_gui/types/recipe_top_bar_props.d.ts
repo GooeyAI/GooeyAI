@@ -137,7 +137,11 @@ export interface EcoLabelProps {
   co2e_min: number;
   co2e_max: number;
   energy_wh: number;
+  energy_wh_min: number;
+  energy_wh_max: number;
   water_ml: number;
+  water_ml_min: number;
+  water_ml_max: number;
   water_data_center_ml: number;
   region: EcoRegionProps | null;
   run_cost: string;
