@@ -305,18 +305,29 @@ To understand what each field represents, check out our [API docs](https://api.g
     def _eco_costs(self) -> tuple[list[dict] | None, list[str] | None]:
         run_urls = gui.session_state.get("run_urls") or []
         eco_costs = gui.session_state.get("eco_costs")
-        if eco_costs is not None:
-            return eco_costs, bulk_workflows(run_urls)
-        # runs from before eco costs were recorded: find their sub-runs
         if self.get_run_state(gui.session_state) in {
             RecipeRunState.starting,
             RecipeRunState.running,
         }:
-            return None, None
+            # a workflow without an estimate yet may just not have run yet
+            return eco_costs, None
+        if eco_costs is not None:
+            return eco_costs, bulk_workflows(run_urls)
+        # runs from before eco costs were recorded: find their sub-runs
         sr = self.current_sr
         if not (sr and run_urls):
             return None, None
-        past = eco_costs_for_past_run(sr.run_id, sr.uid)
+        # this can read spreadsheets and many sub-runs, so don't hold up the page
+        past = gui.run_in_thread(
+            eco_costs_for_past_run,
+            args=[sr.run_id, sr.uid],
+            placeholder="##### 🌱 Eco Cost\n\nCalculating eco cost...",
+            cache=True,
+            key=f"eco_costs_for_past_run/{sr.uid}/{sr.run_id}",
+            ex=600,
+        )
+        if not past:
+            return None, None
         return past["rows"], past["workflows"]
 
     def _render_running_output(self):
@@ -572,17 +583,24 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
 
 
-@gui.cache_in_session_state
 def eco_costs_for_past_run(run_id: str, uid: str) -> dict:
-    bulk_sr = SavedRun.objects.get(run_id=run_id, uid=uid)
-    dfs = None
-    if (bulk_sr.state.get("output_columns") or {}).get("run_url"):
-        try:
-            dfs = map_parallel(read_df_any, bulk_sr.state.get("output_documents") or [])
-        except Exception as e:
-            capture_exception(e)
-    workflows, rows = bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
-    return dict(workflows=workflows, rows=[row.model_dump() for row in rows])
+    """Runs in a thread: always returns, or the page would wait on it forever."""
+    try:
+        bulk_sr = SavedRun.objects.get(run_id=run_id, uid=uid)
+        dfs = None
+        if (bulk_sr.state.get("output_columns") or {}).get("run_url"):
+            try:
+                dfs = map_parallel(
+                    read_df_any, bulk_sr.state.get("output_documents") or []
+                )
+            except Exception as e:
+                # the sub-runs can still be found without the spreadsheets
+                capture_exception(e)
+        workflows, rows = bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
+        return dict(workflows=workflows, rows=[row.model_dump() for row in rows])
+    except Exception as e:
+        capture_exception(e)
+        return dict(workflows=[], rows=[])
 
 
 @gui.cache_in_session_state

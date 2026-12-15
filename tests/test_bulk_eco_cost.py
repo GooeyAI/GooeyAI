@@ -47,7 +47,7 @@ def test_confidence_is_the_least_sure_run():
 def test_render_draws_table_and_charts():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
         mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
@@ -57,11 +57,10 @@ def test_render_draws_table_and_charts():
         mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
     ):
         bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
-    df = table.call_args.args[0]
-    assert list(df.columns)[0] == "Workflow"
-    assert list(df.columns)[-2:] == ["Confidence", "Carbon vs Lowest"]
-    first = df.iloc[0].tolist()
-    assert first[:4] == ["A", 2, "200", "50"]
+    header, first, _ = table.call_args.args[0]
+    assert header[0] == "Workflow"
+    assert header[-2:] == ["Confidence", "Carbon vs Lowest"]
+    assert first[:4] == ["A", 2, 200, 50]
     assert first[-2] == "low (1 high, 1 low)"
     # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
@@ -164,17 +163,23 @@ def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
 
 def test_table_compares_carbon_and_lists_workflows_without_estimates():
     a, b = summarize_bulk_eco_costs(ROWS)
-    df = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
-    assert df["Carbon vs Lowest"].tolist()[:2] == ["×1.0", "×2.0"]
-    last = df.iloc[-1]
-    assert (last["Workflow"], last["Runs"], last["Carbon (g CO₂e)"]) == ("C", 0, "—")
+    header, *rows = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
+    assert [row[-1] for row in rows] == ["×1.0", "×2.0", "—"]
+    carbon = header.index("Carbon (g CO₂e)")
+    assert [row[carbon] for row in rows[:2]] == [2.0, 4.0]
+    assert rows[-1] == ["C", "0"] + ["—"] * (len(header) - 2)
+
+
+def test_table_of_one_workflow_has_nothing_to_compare():
+    a, _ = summarize_bulk_eco_costs(ROWS)
+    header, _ = bulk_eco_cost.bulk_eco_cost_table([a])
+    assert "Carbon vs Lowest" not in header
 
 
 def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
     with (
-        mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "caption") as caption,
-        mock.patch.object(bulk_eco_cost.gui, "table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "write") as write,
+        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
         mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
@@ -186,11 +191,47 @@ def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
         bulk_eco_cost.render_bulk_eco_costs(
             [r.model_dump() for r in ROWS], workflows=["B", "C", "A"]
         )
-    assert table.call_args.args[0]["Workflow"].tolist() == ["B", "A", "C"]
-    assert "**C**" in caption.call_args.args[0]
+    assert [row[0] for row in table.call_args.args[0][1:]] == ["B", "A", "C"]
+    assert "has no estimate" in write.call_args_list[0].kwargs["help"]
 
 
 def test_workflows_past_the_palette_share_grey_instead_of_repeating_a_hue():
     colors = bulk_eco_cost.workflow_colors([str(i) for i in range(10)])
     assert list(colors.values())[:8] == bulk_eco_cost.WORKFLOW_COLORS
     assert colors["8"] == colors["9"] == bulk_eco_cost.OVERFLOW_COLOR
+
+
+def test_past_run_lookup_returns_no_rows_when_it_fails():
+    from recipes import BulkRunner
+
+    with (
+        mock.patch.object(
+            BulkRunner.SavedRun.objects, "get", side_effect=ValueError("boom")
+        ),
+        mock.patch.object(BulkRunner, "capture_exception") as capture,
+    ):
+        past = BulkRunner.eco_costs_for_past_run("run", "uid")
+    assert past == dict(workflows=[], rows=[])
+    capture.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "run_state, expected_workflows",
+    [("running", None), ("completed", ["A", "B"])],
+)
+def test_missing_workflows_are_only_listed_once_the_run_is_done(
+    run_state, expected_workflows
+):
+    from daras_ai_v2.base import RecipeRunState
+    from recipes import BulkRunner
+
+    page = mock.MagicMock()
+    page.get_run_state.return_value = RecipeRunState[run_state]
+    state = dict(run_urls=["a", "b"], eco_costs=[ROWS[0].model_dump()])
+    with (
+        mock.patch.object(BulkRunner.gui, "session_state", state),
+        mock.patch.object(BulkRunner, "bulk_workflows", return_value=["A", "B"]),
+    ):
+        eco_costs, workflows = BulkRunner.BulkRunnerPage._eco_costs(page)
+    assert eco_costs == state["eco_costs"]
+    assert workflows == expected_workflows

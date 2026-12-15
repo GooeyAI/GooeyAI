@@ -267,55 +267,68 @@ def render_bulk_eco_costs(
     estimated = {s.workflow for s in summaries}
     missing = [w for w in workflows or [] if w not in estimated]
 
-    gui.write(
-        "##### 🌱 Eco Cost",
-        help="Estimated environmental cost of each workflow, averaged over the "
+    help_text = (
+        "Estimated environmental cost of each workflow, averaged over the "
         "input rows it ran, from the tokens its language models used. "
-        "Confidence is the least sure row's.",
+        "Confidence is the least sure row's."
     )
-    # one line per cell; the table scrolls sideways instead of wrapping
-    with gui.div(className="table-responsive", style=dict(whiteSpace="nowrap")):
-        gui.table(bulk_eco_cost_table(summaries, missing))
     if missing:
-        gui.caption(
-            "No estimate for "
-            + ", ".join(f"**{w}**" for w in missing)
-            + ": no language model tokens were recorded for "
-            + ("its" if len(missing) == 1 else "their")
-            + " runs (they may have failed)."
+        help_text += (
+            " A workflow showing — has no estimate: no language model tokens "
+            "were recorded for its runs (they may have failed or never run)."
         )
+    gui.write("##### 🌱 Eco Cost", help=help_text)
+    gui.data_table(bulk_eco_cost_table(summaries, missing))
     _render_eco_charts(summaries, rows)
 
 
 def bulk_eco_cost_table(
     summaries: list[BulkEcoCostSummary], missing: list[str] = ()
-) -> pd.DataFrame:
+) -> list[list]:
+    """Cells for `gui.data_table`, the header row first."""
     import html
-
-    import pandas as pd
 
     lowest = min((s.co2e_grams for s in summaries if s.co2e_grams), default=None)
     compare = len(summaries) > 1 and lowest
-    records = [
-        {
-            "Workflow": html.escape(s.workflow),
-            "Runs": s.runs,
-            "Tokens In": f"{s.input_tokens:,.0f}",
-            "Tokens Out": f"{s.output_tokens:,.0f}",
-            "Carbon (g CO₂e)": _fmt(s.co2e_grams),
-            "Water (mL)": _fmt(s.water_ml),
-            "Energy (Wh)": _fmt(s.energy_wh),
-            "Confidence": _fmt_confidence(s),
-        }
-        | ({"Carbon vs Lowest": f"×{s.co2e_grams / lowest:.1f}"} if compare else {})
-        for s in summaries
+    header = [
+        "Workflow",
+        "Runs",
+        "Tokens In",
+        "Tokens Out",
+        "Carbon (g CO₂e)",
+        "Water (mL)",
+        "Energy (Wh)",
+        "Confidence",
     ]
-    records += [
-        {"Workflow": html.escape(w), "Runs": 0}
-        | {k: "—" for k in records[0] if k not in ("Workflow", "Runs")}
-        for w in missing
-    ]
-    return pd.DataFrame(records)
+    if compare:
+        header.append("Carbon vs Lowest")
+
+    cells = [header]
+    for s in summaries:
+        row = [
+            html.escape(s.workflow),
+            s.runs,
+            round(s.input_tokens),
+            round(s.output_tokens),
+            _round(s.co2e_grams),
+            _round(s.water_ml),
+            _round(s.energy_wh),
+            _fmt_confidence(s),
+        ]
+        if compare:
+            row.append(f"×{s.co2e_grams / lowest:.1f}")
+        cells.append(row)
+    for w in missing:
+        # the data table shows a falsy 0 as blank
+        cells.append([html.escape(w), "0"] + ["—"] * (len(header) - 2))
+    return cells
+
+
+def _round(value: float) -> float:
+    """As `_fmt` rounds, but a number, so that the data table can sort it."""
+    if value >= 100:
+        return round(value)
+    return float(f"{value:.3g}")
 
 
 # Categorical hues in a fixed order, checked for colour-blind separation as
