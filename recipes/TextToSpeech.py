@@ -48,8 +48,7 @@ from daras_ai_v2.text_to_speech_settings_widgets import (
 )
 from managed_secrets.models import ManagedSecret
 from workspaces.models import Workspace
-from ai_models.models import AIModelSpec
-from usage_costs.models import ModelSku
+from usage_costs.models import ModelPricing, ModelSku
 
 BULBUL_V3_MAX_INPUT_CHARS = 2_500
 INTRON_TTS_MAX_INPUT_CHARS = 4_096
@@ -188,8 +187,16 @@ class TextToSpeechPage(BasePage):
             else:
                 return "*4 credits per 10 words*"
         tts_provider = self._get_tts_provider(gui.session_state)
-        tts_model = get_tts_model(tts_provider, gui.session_state)
-        pricing = tts_model and tts_model.pricing
+        # on our AKS GPUs, billed by GPU time in call_celery_task
+        if tts_provider == TextToSpeechProviders.BARK:
+            return "Billed by the GPU time of the speech"
+        pricing_key = get_tts_pricing_key(tts_provider, gui.session_state)
+        pricing = (
+            pricing_key
+            and ModelPricing.objects.filter(
+                model_id=pricing_key[0], sku=pricing_key[1]
+            ).first()
+        )
         if not pricing:
             return ""
         if pricing.sku == ModelSku.gpu_ms:
@@ -211,7 +218,6 @@ class TextToSpeechPage(BasePage):
 
         import sentry_sdk
 
-        from ai_models.models import ModelProvider
         from usage_costs.cost_utils import record_cost_auto
 
         text = state["text_prompt"].strip()
@@ -220,7 +226,7 @@ class TextToSpeechPage(BasePage):
         text = unmarkdown(text)
 
         provider = self._get_tts_provider(state)
-        tts_model = get_tts_model(provider, state)
+        pricing_key = get_tts_pricing_key(provider, state)
         yield f"Generating audio using {provider.value} ..."
         started_at = time.monotonic()
         match provider:
@@ -633,19 +639,20 @@ class TextToSpeechPage(BasePage):
 
         # bill by what the provider charges us: GPU time on Modal, characters
         # for an API. call_celery_task bills the GPU time of our AKS queues.
-        if tts_model and tts_model.provider != ModelProvider.aks:
-            if tts_model.provider == ModelProvider.modal:
-                sku = ModelSku.gpu_ms
-                quantity = int((time.monotonic() - started_at) * 1000)
-            else:
-                sku, quantity = ModelSku.tts_characters, len(text)
-            if not record_cost_auto(tts_model.model_id, sku, quantity):
-                # the run keeps the flat price
-                sentry_sdk.capture_message(
-                    f"No pricing for TTS model {tts_model.name}: "
-                    f"model_id={tts_model.model_id}, sku={sku.label}",
-                    level="warning",
-                )
+        if not pricing_key:
+            return
+        model_id, sku = pricing_key
+        if sku == ModelSku.gpu_ms:
+            quantity = int((time.monotonic() - started_at) * 1000)
+        else:
+            quantity = len(text)
+        if not record_cost_auto(model_id, sku, quantity):
+            # the run keeps the flat price
+            sentry_sdk.capture_message(
+                f"No pricing for TTS provider {provider.name}: "
+                f"model_id={model_id}, sku={sku.label}",
+                level="warning",
+            )
 
     def _get_elevenlabs_voice_model(self, state: dict[str, str]):
         default_voice_model = next(iter(ELEVEN_LABS_MODELS))
@@ -757,67 +764,61 @@ def _generate_intron_tts(*, json: dict) -> requests.Response:
     return response
 
 
-def get_tts_model(
-    tts_provider: TextToSpeechProviders, state: dict
-) -> AIModelSpec | None:
-    """The AIModelSpec of the run's TTS model, with its pricing row. None for
-    ElevenLabs, which keeps its own price, and for a voice with no price of its
-    own: those runs keep the flat price."""
-    lookup = tts_model_lookup(tts_provider, state)
-    if not lookup:
-        return None
-    return (
-        AIModelSpec.objects.filter(category=AIModelSpec.Categories.tts, **lookup)
-        .select_related("pricing")
-        .first()
-    )
-
-
-def tts_model_lookup(provider: TextToSpeechProviders, state: dict) -> dict | None:
-    """How to find the run's TTS AIModelSpec from the provider settings, since
-    the TTS request has no AIModelSpec name of its own: the name for a provider
-    with one model, the model_id where the provider has several (e.g.
-    "tts-1-hd") or the price depends on the voice type (e.g. Google "Neural2").
-    """
+def get_tts_pricing_key(
+    provider: TextToSpeechProviders, state: dict
+) -> tuple[str, ModelSku] | None:
+    """The price row the run is billed against, as (model_id, sku), from the
+    provider settings: GPU time on Modal, characters for an API. None for a run
+    that is not billed here: ElevenLabs keeps its own price, call_celery_task
+    bills Bark's GPU time on AKS, and a Google voice type with no price of its
+    own keeps the flat price."""
     match provider:
+        case TextToSpeechProviders.MMS_TTS:
+            return "mms-tts", ModelSku.gpu_ms
         case TextToSpeechProviders.OPEN_AI:
             model = (
                 OpenAI_TTS_Models.get(state.get("openai_tts_model"))
                 or DEFAULT_OPENAI_TTS_MODEL
             )
-            return dict(model_id=model.value)
+            model_id = model.value
         case TextToSpeechProviders.GOOGLE_TTS:
             voice_name = (
                 state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME
             ).lower()
-            for voice_type, model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items():
-                if voice_type in voice_name:
-                    return dict(model_id=model_id)
-            # a voice type with no price of its own keeps the flat price
-            return None
+            model_id = next(
+                (
+                    model_id
+                    for voice_type, model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items()
+                    if voice_type in voice_name
+                ),
+                None,
+            )
         case TextToSpeechProviders.AZURE_TTS:
             voice = azure_tts_voices().get(
                 state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME, {}
             )
             hd = "HD" in voice.get("ShortName", "")
-            return dict(model_id="neural-hd" if hd else "neural")
+            model_id = "neural-hd" if hd else "neural"
         case TextToSpeechProviders.GEMINI_TTS:
             model = (
                 GeminiTTSModels.get(state.get("gemini_tts_model"))
                 or DEFAULT_GEMINI_TTS_MODEL
             )
-            return dict(model_id=model.value)
-    name = TTS_PROVIDER_MODEL_NAMES.get(provider)
-    return name and dict(name=name)
+            model_id = model.value
+        case _:
+            model_id = TTS_PROVIDER_MODEL_IDS.get(provider)
+    if not model_id:
+        return None
+    return model_id, ModelSku.tts_characters
 
 
-# providers with one model: the AIModelSpec name of each
-TTS_PROVIDER_MODEL_NAMES = {
-    TextToSpeechProviders.SARVAM: "bulbul_v3",
-    TextToSpeechProviders.INTRON: "sahara_v2_5",
-    TextToSpeechProviders.BARK: "bark",
-    TextToSpeechProviders.MMS_TTS: "mms_tts",
-    TextToSpeechProviders.GHANA_NLP: "ghana_nlp_tts",
+# providers with one model billed by characters: the model_id of its price row
+TTS_PROVIDER_MODEL_IDS = {
+    TextToSpeechProviders.SARVAM: "bulbul:v3",
+    TextToSpeechProviders.INTRON: "sahara-v2.5",
+    # no published price: these have no price row, so the run keeps the flat
+    # price and Sentry hears of it
+    TextToSpeechProviders.GHANA_NLP: "ghana-nlp-tts",
     TextToSpeechProviders.UBERDUCK: "uberduck",
 }
 
@@ -835,7 +836,7 @@ GOOGLE_VOICE_TYPE_MODEL_IDS = {
     "standard": "Standard",
 }
 
-# the defaults of the run's settings; tts_model_lookup prices the same ones
+# the defaults of the run's settings; get_tts_pricing_key prices the same ones
 DEFAULT_OPENAI_TTS_MODEL = OpenAI_TTS_Models.tts_1
 DEFAULT_GEMINI_TTS_MODEL = GeminiTTSModels.gemini_3_8_flash_tts
 DEFAULT_GOOGLE_VOICE_NAME = "en-US-Neural2-F"
