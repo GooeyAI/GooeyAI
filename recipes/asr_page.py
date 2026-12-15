@@ -10,6 +10,7 @@ from daras_ai_v2.asr import (
     AKS_ASR_MODELS,
     asr_language_selector,
     get_asr_pricing_key,
+    get_translation_pricing_key,
     AsrModels,
     AsrOutputFormat,
     AsrOutputJson,
@@ -289,8 +290,9 @@ class AsrPage(BasePage):
 
     def get_cost_note(self) -> str | None:
         model = AsrModels.get(gui.session_state.get("selected_model"))
+        translation_note = self._get_translation_note()
         if model in AKS_ASR_MODELS:
-            return "Billed by the GPU time of the transcription"
+            return "Billed by the GPU time of the transcription" + translation_note
         pricing_key = model and get_asr_pricing_key(model)
         pricing = (
             pricing_key
@@ -299,9 +301,10 @@ class AsrPage(BasePage):
             ).first()
         )
         if not pricing:
+            # the price per word includes the translation
             return f"1 credit for {1 / CREDITS_PER_WORD:g} words ≈ {CREDITS_PER_WORD:g} per word"
         if pricing.sku == ModelSku.gpu_ms:
-            return "Billed by the GPU time of the transcription"
+            return "Billed by the GPU time of the transcription" + translation_note
         multiplier = self.workflow.get_or_create_metadata().price_multiplier
         credits_per_minute = (
             float(pricing.unit_cost)
@@ -310,18 +313,46 @@ class AsrPage(BasePage):
             * settings.ADDON_CREDITS_PER_DOLLAR
             * multiplier
         )
-        return f"{credits_per_minute:.3g} credits per minute of audio ({pricing.model_name})"
+        return (
+            f"{credits_per_minute:.3g} credits per minute of audio ({pricing.model_name})"
+            + translation_note
+        )
 
     def get_raw_price(self, state: dict):
-        """What the run cost us: the audio minutes or GPU time it recorded.
-        A model with no published price records nothing and is billed by the
-        output's words."""
-        usage = self.get_total_linked_usage_cost_in_credits(default=None)
-        if usage is not None:
-            return usage
+        """What the run cost us: the audio minutes or GPU time it recorded, and
+        its translation. An ASR model with no published price records nothing and
+        is billed by the output's words, which includes the translation."""
+        asr_recorded = self.current_sr.usage_costs.exclude(
+            pricing__sku=ModelSku.characters
+        ).exists()
+        if asr_recorded:
+            usage = self.get_total_linked_usage_cost_in_credits(default=None)
+            if usage is not None:
+                return usage
         texts = state.get("output_text", [])
         total_words = sum(len(whitespace_re.split(str(out))) for out in texts)
         return CREDITS_PER_WORD * total_words
+
+    def _get_translation_note(self) -> str:
+        model = TranslationModels.get(gui.session_state.get("translation_model"))
+        pricing_key = model and get_translation_pricing_key(model)
+        pricing = (
+            pricing_key
+            and ModelPricing.objects.filter(
+                model_id=pricing_key[0], sku=pricing_key[1]
+            ).first()
+        )
+        if not pricing:
+            return ""
+        multiplier = self.workflow.get_or_create_metadata().price_multiplier
+        credits_per_1k = (
+            float(pricing.unit_cost)
+            * 1000
+            / pricing.unit_quantity
+            * settings.ADDON_CREDITS_PER_DOLLAR
+            * multiplier
+        )
+        return f" + {credits_per_1k:.3g} credits per 1,000 characters ({pricing.model_name})"
 
 
 # the price of a model with no published price
