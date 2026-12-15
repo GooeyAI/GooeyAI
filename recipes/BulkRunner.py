@@ -38,7 +38,6 @@ from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
     bulk_eco_cost_row,
     bulk_eco_cost_rows_for_past_run,
-    bulk_workflow_labels,
     make_unique_workflow_label,
     render_bulk_eco_costs,
 )
@@ -270,7 +269,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
         )
-        render_bulk_eco_costs(*self._eco_costs())
+        render_bulk_eco_costs(self._eco_costs())
 
         eval_runs = gui.session_state.get("eval_runs")
 
@@ -305,33 +304,29 @@ To understand what each field represents, check out our [API docs](https://api.g
                 )
                 gui.data_table(file)
 
-    def _eco_costs(self) -> tuple[list[dict] | None, list[str] | None]:
-        run_urls = gui.session_state.get("run_urls") or []
+    def _eco_costs(self) -> list[dict] | None:
         eco_costs = gui.session_state.get("eco_costs")
-        if self.get_run_state(gui.session_state) in {
+        if eco_costs is not None or self.get_run_state(gui.session_state) in {
             RecipeRunState.starting,
             RecipeRunState.running,
         }:
-            # a workflow without an estimate yet may just not have run yet
-            return eco_costs, None
-        if eco_costs is not None:
-            return eco_costs, bulk_workflows(run_urls)
-        # runs from before eco costs were recorded: find their sub-runs
+            return eco_costs
         sr = self.current_sr
-        if not (sr and run_urls):
-            return None, None
-        # this can read spreadsheets and many sub-runs, so don't hold up the page
-        past = gui.run_in_thread(
+        if (
+            not sr
+            or not sr.state.get("output_documents")
+            or not sr.state.get("run_urls")
+            or not (sr.state.get("output_columns") or {}).get("run_url")
+        ):
+            return None
+        return gui.run_in_thread(
             eco_costs_for_past_run,
-            args=[sr.run_id, sr.uid],
+            args=[sr],
             placeholder="##### 🌱 Eco Cost\n\nCalculating eco cost...",
             cache=True,
             key=f"eco_costs_for_past_run/{sr.uid}/{sr.run_id}",
             ex=600,
         )
-        if not past:
-            return None, None
-        return past["rows"], past["workflows"]
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -589,29 +584,16 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
 
 
-def eco_costs_for_past_run(run_id: str, uid: str) -> dict:
-    """Runs in a thread: always returns, or the page would wait on it forever."""
+def eco_costs_for_past_run(bulk_sr: SavedRun) -> list[dict]:
+    """Read legacy output off the UI thread and cache even an empty result."""
     try:
-        bulk_sr = SavedRun.objects.get(run_id=run_id, uid=uid)
-        dfs = None
-        if (bulk_sr.state.get("output_columns") or {}).get("run_url"):
-            try:
-                dfs = map_parallel(
-                    read_df_any, bulk_sr.state.get("output_documents") or []
-                )
-            except Exception as e:
-                # the sub-runs can still be found without the spreadsheets
-                capture_exception(e)
-        workflows, rows = bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
-        return dict(workflows=workflows, rows=[row.model_dump() for row in rows])
+        dfs = map_parallel(read_df_any, bulk_sr.state["output_documents"])
+        return [
+            row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
+        ]
     except Exception as e:
         capture_exception(e)
-        return dict(workflows=[], rows=[])
-
-
-@gui.cache_in_session_state
-def bulk_workflows(run_urls: list[str]) -> list[str]:
-    return [label for label, _ in bulk_workflow_labels(run_urls)]
+        return []
 
 
 def build_requests_for_df(df, request, df_ix, arr_len, array_columns):

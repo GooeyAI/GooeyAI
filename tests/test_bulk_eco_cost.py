@@ -113,7 +113,11 @@ def test_render_draws_table_and_charts():
     # carbon, water, energy, tokens in, tokens out, then the carbon spread
     assert chart.call_count == 6
     (carbon,) = chart.call_args_list[0].args[0].data
-    # a bar per workflow, its average per row
+    for call in chart.call_args_list[:5]:
+        figure = call.args[0]
+        assert "per run" in figure.layout.title.text
+        assert "Average per run" in figure.data[0].hovertemplate
+    assert list(carbon.customdata) == [2, 1]
     assert list(carbon.x) == ["A", "B"]
     assert list(carbon.y) == pytest.approx([2.0, 4.0])
     assert list(carbon.marker.color) == bulk_eco_cost.WORKFLOW_COLORS[:2]
@@ -131,125 +135,96 @@ def test_render_nothing_without_rows():
     write.assert_not_called()
 
 
-def test_run_urls_come_from_each_workflows_run_url_column():
+def test_past_run_only_counts_valid_linked_runs_once():
     import pandas as pd
 
+    from bots.models import SavedRun
+    from daras_ai_v2 import workflow_url_input
+
+    bulk = mock.Mock(
+        state=dict(run_urls=["workflow"], output_columns={"run_url": "Link"}),
+        uid="u",
+        workspace_id=12,
+    )
+    url = "https://gooey.ai/a?run_id=r1&uid=u"
     df = pd.DataFrame(
         {
-            "Input": ["q1", "q2", ""],
-            "(Copilot v1) Run URL": ["https://gooey.ai/a?run_id=r1&uid=u", "", ""],
-            "(Copilot (eco)) Run URL": ["https://gooey.ai/a?run_id=r2&uid=u"] * 2
-            + [""],
-            "(Copilot v1) Output Text": ["x", "y", ""],
+            "Link": [url.replace("r1", "input")] * 5,
+            "(Copilot (eco)) Link": [
+                url,
+                url,
+                url.replace("uid=u", "uid=other"),
+                url.replace("gooey.ai", "example.org").replace("r1", "r2"),
+                url.replace("r1", "missing"),
+            ],
         }
     )
-    assert bulk_eco_cost.bulk_run_urls_from_output(
-        [df], "Run URL", default_workflow="1"
-    ) == [
-        ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u", 1),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 1),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 2),
-    ]
-
-
-def test_eco_rows_from_run_urls_look_up_each_saved_run_once():
-    from bots.models import SavedRun
-
-    srs = [mock.Mock(run_id="r1", uid="u"), mock.Mock(run_id="r2", uid=None)]
-    run_urls = [
-        ("A", "https://gooey.ai/a?run_id=r1&uid=u", 1),
-        ("B", "https://gooey.ai/a?run_id=r2", 1),
-        ("B", "https://gooey.ai/a?run_id=missing&uid=u", 2),
-        ("B", "not a url", 3),
-    ]
+    sr = mock.Mock(pk=31, run_id="r1", get_app_url=lambda: url)
+    other = mock.Mock(run_id="r2", get_app_url=lambda: url.replace("r1", "r2"))
     with (
-        mock.patch.object(SavedRun.objects, "filter", return_value=srs) as filt,
         mock.patch.object(
-            bulk_eco_cost,
-            "bulk_eco_cost_row",
-            side_effect=lambda workflow, sr, row: _row(workflow, 1.0),
+            workflow_url_input,
+            "url_to_runs",
+            return_value=(None, mock.Mock(id=7), None),
+        ),
+        mock.patch.object(SavedRun.objects, "filter", return_value=[sr, other]) as filt,
+        mock.patch.object(
+            bulk_eco_cost, "bulk_eco_cost_row", return_value=ROWS[0]
         ) as row,
     ):
-        rows = bulk_eco_cost.bulk_eco_cost_rows_from_run_urls(run_urls)
-    filt.assert_called_once()
-    assert filt.call_args.kwargs["run_id__in"] == {"r1", "r2", "missing"}
-    assert [r.workflow for r in rows] == ["A", "B"]
-    assert [c.kwargs["sr"] for c in row.call_args_list] == srs
-
-
-def test_a_bare_run_url_column_is_the_first_workflows():
-    import pandas as pd
-
-    df = pd.DataFrame({"Run URL": ["https://gooey.ai/a?run_id=r1", ""]})
-    assert bulk_eco_cost.bulk_run_urls_from_output(
-        [df], "Run URL", default_workflow="My Copilot"
-    ) == [("My Copilot", "https://gooey.ai/a?run_id=r1", 1)]
-
-
-def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
-    import pandas as pd
-
-    bulk_sr = mock.Mock(
-        state=dict(run_urls=["u1"], output_columns={"run_url": "Run URL"})
+        assert bulk_eco_cost.bulk_eco_cost_rows_for_past_run(bulk, [df]) == [ROWS[0]]
+    filt.assert_called_once_with(
+        run_id__in={"r1", "r2", "missing"},
+        uid="u",
+        workspace_id=12,
+        parent_id__in={7},
+        surface=SavedRun.Surface.bulk,
+        created_at__gte=bulk.created_at,
+        created_at__lte=bulk.updated_at,
     )
-    workflows = [("Copilot", mock.Mock(id=1))]
-    with (
-        mock.patch.object(
-            bulk_eco_cost, "bulk_workflow_labels", return_value=workflows
-        ),
-        mock.patch.object(
-            bulk_eco_cost, "bulk_eco_cost_rows_from_run_urls", return_value=[]
-        ),
-        mock.patch.object(
-            bulk_eco_cost,
-            "bulk_eco_cost_rows_from_sub_runs",
-            return_value=[_row("Copilot", 1.0)],
-        ) as sub_runs,
-    ):
-        labels, rows = bulk_eco_cost.bulk_eco_cost_rows_for_past_run(
-            bulk_sr, [pd.DataFrame({"Run URL": ["x"]})]
-        )
-    sub_runs.assert_called_once_with(bulk_sr, workflows)
-    assert labels == ["Copilot"]
-    assert [r.workflow for r in rows] == ["Copilot"]
+    row.assert_called_once_with(workflow="Copilot (eco)", sr=sr, row=1)
 
 
-def test_table_compares_carbon_and_lists_workflows_without_estimates():
-    a, b = summarize_bulk_eco_costs(ROWS)
-    header, *rows = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
+def test_bare_run_url_is_only_used_for_a_single_legacy_workflow():
+    import pandas as pd
+
+    df = pd.DataFrame({"Run URL": ["https://gooey.ai/a?run_id=r1&uid=u", ""]})
+    assert list(
+        bulk_eco_cost.bulk_run_urls_from_output([df], "Run URL", allow_bare=True)
+    ) == [("1", "https://gooey.ai/a?run_id=r1&uid=u", 1)]
+    assert not list(
+        bulk_eco_cost.bulk_run_urls_from_output([df], "Run URL", allow_bare=False)
+    )
+
+
+@pytest.mark.parametrize("column", ["Run URL", "Missing", None])
+def test_no_usable_links_never_triggers_sub_run_discovery(column):
+    import pandas as pd
+    from bots.models import SavedRun
+
+    bulk = mock.Mock(
+        state=dict(run_urls=["workflow"], output_columns={"run_url": column}), uid="u"
+    )
+    df = pd.DataFrame(
+        {"Run URL": ["", None, "invalid", "https://gooey.ai/?run_id=x&uid=other"]}
+    )
+    with mock.patch.object(SavedRun.objects, "filter") as filt:
+        assert bulk_eco_cost.bulk_eco_cost_rows_for_past_run(bulk, [df]) == []
+    filt.assert_not_called()
+
+
+def test_table_compares_carbon_for_estimated_workflows():
+    _, *rows = bulk_eco_cost.bulk_eco_cost_table(summarize_bulk_eco_costs(ROWS))
     assert [row[1:3] for row in rows] == [
         ["2 (1–6)", "×1.0"],
         ["4 (2–12)", "×2.0"],
-        ["—", "—"],
     ]
-    missing = dict(zip(header, rows[-1]))
-    assert (missing["Workflow"], missing["Runs"]) == ("C", "0")
 
 
 def test_table_of_one_workflow_has_nothing_to_compare():
     a, _ = summarize_bulk_eco_costs(ROWS)
     header, _ = bulk_eco_cost.bulk_eco_cost_table([a])
     assert "Carbon vs Lowest" not in header
-
-
-def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
-    with (
-        mock.patch.object(bulk_eco_cost.gui, "write") as write,
-        mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
-        mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
-        mock.patch.object(
-            bulk_eco_cost.gui,
-            "columns",
-            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
-        ),
-        mock.patch.object(bulk_eco_cost.gui, "plotly_chart"),
-    ):
-        bulk_eco_cost.render_bulk_eco_costs(
-            [r.model_dump() for r in ROWS], workflows=["B", "C", "A"]
-        )
-    assert [row[0] for row in table.call_args.args[0][1:]] == ["B", "A", "C"]
-    assert "Not available" in write.call_args_list[0].kwargs["help"]
 
 
 def test_workflows_past_the_palette_share_grey_instead_of_repeating_a_hue():
@@ -262,33 +237,37 @@ def test_past_run_lookup_returns_no_rows_when_it_fails():
     from recipes import BulkRunner
 
     with (
-        mock.patch.object(
-            BulkRunner.SavedRun.objects, "get", side_effect=ValueError("boom")
-        ),
+        mock.patch.object(BulkRunner, "map_parallel", side_effect=ValueError("boom")),
         mock.patch.object(BulkRunner, "capture_exception") as capture,
     ):
-        past = BulkRunner.eco_costs_for_past_run("run", "uid")
-    assert past == dict(workflows=[], rows=[])
+        past = BulkRunner.eco_costs_for_past_run(
+            mock.Mock(state={"output_documents": ["file"]})
+        )
+    assert past == []
     capture.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    "run_state, expected_workflows",
-    [("running", None), ("completed", ["A", "B"])],
-)
-def test_missing_workflows_are_only_listed_once_the_run_is_done(
-    run_state, expected_workflows
-):
-    from daras_ai_v2.base import RecipeRunState
+@pytest.mark.parametrize("stored", [[], [ROWS[0].model_dump()]])
+def test_completed_run_uses_stored_estimates_even_after_form_edits(stored):
     from recipes import BulkRunner
 
-    page = mock.MagicMock()
-    page.get_run_state.return_value = RecipeRunState[run_state]
-    state = dict(run_urls=["a", "b"], eco_costs=[ROWS[0].model_dump()])
+    state = dict(run_urls=["new-workflow"], eco_costs=stored)
+    with mock.patch.object(BulkRunner.gui, "session_state", state):
+        assert BulkRunner.BulkRunnerPage._eco_costs(mock.Mock()) == stored
+
+
+def test_legacy_run_without_url_column_skips_spreadsheet_download():
+    from recipes import BulkRunner
+
+    page = mock.Mock()
+    page.current_sr.state = {
+        "output_columns": {"text": "Answer"},
+        "output_documents": ["file"],
+        "run_urls": ["workflow"],
+    }
     with (
-        mock.patch.object(BulkRunner.gui, "session_state", state),
-        mock.patch.object(BulkRunner, "bulk_workflows", return_value=["A", "B"]),
+        mock.patch.object(BulkRunner.gui, "session_state", {}),
+        mock.patch.object(BulkRunner.gui, "run_in_thread") as lookup,
     ):
-        eco_costs, workflows = BulkRunner.BulkRunnerPage._eco_costs(page)
-    assert eco_costs == state["eco_costs"]
-    assert workflows == expected_workflows
+        assert BulkRunner.BulkRunnerPage._eco_costs(page) is None
+    lookup.assert_not_called()
