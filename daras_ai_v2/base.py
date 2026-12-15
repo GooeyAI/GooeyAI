@@ -1700,6 +1700,8 @@ class BasePage:
                 marginLeft="-0.5rem",
                 marginRight="-0.5rem",
                 zIndex=10,
+                # the run cost's "…more" button covers the text under it with this color
+                **{"--line-clamp-bg": "rgb(249, 249, 249)"},
             ),
         ):
             col1, col2 = gui.columns([2, 1], responsive=False)
@@ -1707,13 +1709,7 @@ class BasePage:
                 " d-flex justify-content-end align-items-center"
             )
             col1.node.props["className"] += " d-flex flex-column justify-content-center"
-            with (
-                col1,
-                # make lineclamp button transparent
-                gui.styled(
-                    "& + span button { background-color: transparent !important; }"
-                ),
-            ):
+            with col1:
                 self.render_run_cost()
             with col2:
                 return self.render_submit_button()
