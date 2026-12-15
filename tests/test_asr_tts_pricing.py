@@ -22,9 +22,11 @@ from daras_ai_v2.asr import (
     run_asr,
     wav_duration_seconds,
 )
+from daras_ai_v2.base import BasePage
 from daras_ai_v2.base_v2 import format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
+from recipes.Lipsync import LipsyncPage
 from recipes.LipsyncTTS import LipsyncTTSPage
 from recipes.TextToSpeech import TextToSpeechPage, get_tts_pricing_key
 from recipes.VideoBots import VideoBotsPage
@@ -335,6 +337,38 @@ def test_lipsync_notes_show_only_a_tts_price_it_charges(
     notes = page.additional_notes()
     assert "Lipsync cost:" in notes
     assert ("TTS cost:" in notes) == expected
+
+
+@pytest.mark.parametrize("api_key, tts_credits", [("test-key", 0), (None, 79)])
+def test_lipsync_charges_tts_only_without_the_users_own_key(user, api_key, tts_credits):
+    import gooey_gui as gui
+    from managed_secrets.models import ManagedSecret
+
+    page, _ = make_page(LipsyncTTSPage, user)
+    set_session_state(
+        dict(
+            tts_provider="ELEVEN_LABS",
+            elevenlabs_api_key=api_key,
+            elevenlabs_voice_id="voice",
+            text_prompt="x" * 1000,
+        )
+    )
+    with (
+        patch.object(
+            ManagedSecret.objects, "get", side_effect=ManagedSecret.DoesNotExist
+        ),
+        patch.object(BasePage, "is_current_user_paying", return_value=True),
+        patch("recipes.LipsyncTTS.safety_checker"),
+        patch("recipes.TextToSpeech.settings.ELEVEN_LABS_API_KEY", "our-key"),
+        patch("recipes.TextToSpeech.requests.post") as post,
+        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+        patch.object(LipsyncPage, "run", return_value=iter(())),
+    ):
+        post.return_value.status_code = 200
+        list(page.run(gui.session_state))
+    assert post.call_args.kwargs["headers"]["xi-api-key"] == (api_key or "our-key")
+    lipsync = LipsyncPage.get_raw_price(page, gui.session_state)
+    assert page.get_raw_price(gui.session_state) - lipsync == pytest.approx(tts_credits)
 
 
 # Agent
