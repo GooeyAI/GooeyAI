@@ -135,10 +135,11 @@ class LipsyncTTSPage(LipsyncPage, TextToSpeechPage):
         return "Lipsync cost + TTS cost"
 
     def additional_notes(self):
-        cost_notes = {
-            "Lipsync": LipsyncPage.get_cost_note(self),
-            "TTS": TextToSpeechPage.get_cost_note(self),
-        }
+        cost_notes = {"Lipsync": LipsyncPage.get_cost_note(self)}
+        # get_raw_price charges no other TTS provider
+        tts_provider = self._get_tts_provider(gui.session_state)
+        if tts_provider == TextToSpeechProviders.ELEVEN_LABS:
+            cost_notes["TTS"] = TextToSpeechPage.get_cost_note(self)
         notes = "\n".join(
             [f"- *{k} cost: {v.strip()}*" if v else "" for k, v in cost_notes.items()]
         )

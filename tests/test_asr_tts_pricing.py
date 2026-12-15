@@ -22,6 +22,7 @@ from daras_ai_v2.asr import (
 from daras_ai_v2.base_v2 import format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
+from recipes.LipsyncTTS import LipsyncTTSPage
 from recipes.TextToSpeech import TextToSpeechPage, get_tts_pricing_key
 from recipes.VideoBots import VideoBotsPage
 from recipes.asr_page import AsrPage
@@ -43,7 +44,7 @@ def asr_tts_pricing(transactional_db):
 
 @pytest.fixture
 def user(transactional_db):
-    return AppUser.objects.create(uid="test_user", is_anonymous=False)
+    return AppUser.objects.create(uid="test_user", is_anonymous=False, balance=0)
 
 
 # ASR
@@ -307,6 +308,28 @@ def test_charge_rounds_away_float_noise(asr_tts_pricing, user):
     page, _ = make_page(TextToSpeechPage, user)
     with patch.object(TextToSpeechPage, "get_raw_price", return_value=3.0000000001):
         assert page.get_price_roundoff({}) == 3
+
+
+# Lipsync
+
+
+@pytest.mark.parametrize(
+    "state, expected",
+    [
+        ({"tts_provider": "ELEVEN_LABS"}, True),
+        # Lipsync doesn't charge for these
+        ({"tts_provider": "GOOGLE_TTS"}, False),
+        ({}, False),
+    ],
+)
+def test_lipsync_notes_show_only_a_tts_price_it_charges(
+    asr_tts_pricing, user, state, expected
+):
+    page, _ = make_page(LipsyncTTSPage, user)
+    set_session_state(state)
+    notes = page.additional_notes()
+    assert "Lipsync cost:" in notes
+    assert ("TTS cost:" in notes) == expected
 
 
 # Agent
