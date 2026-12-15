@@ -43,10 +43,19 @@ def get_current_workspace(user: AppUser, session: dict) -> Workspace:
             if w.id == session[SESSION_SELECTED_WORKSPACE]
         )
     except (KeyError, StopIteration):
-        workspace = user.get_or_create_personal_workspace()[0]
+        workspace = get_default_workspace(user)
         set_current_workspace(session, workspace.id)
 
     return workspace
+
+
+def get_default_workspace(user: AppUser) -> Workspace:
+    """A fresh sign-in lands in the newest team workspace the user belongs to,
+    falling back to their personal workspace when they have none."""
+    for workspace in user.cached_workspaces:
+        if not workspace.is_personal:
+            return workspace
+    return user.get_or_create_personal_workspace()[0]
 
 
 def set_current_workspace(session: dict, workspace_id: int):

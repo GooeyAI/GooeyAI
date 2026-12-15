@@ -106,6 +106,28 @@ def test_get_current_workspace_reuses_cached_memberships(
         assert get_current_workspace(user, session) == workspace
 
 
+def test_new_session_defaults_to_team_workspace(transactional_db, force_authentication):
+    user = force_authentication
+    user.get_or_create_personal_workspace()
+    team_workspace = Workspace(name="Team", created_by=user)
+    team_workspace.create_with_owner()
+    session = {}
+
+    assert get_current_workspace(user, session) == team_workspace
+    assert session[SESSION_SELECTED_WORKSPACE] == team_workspace.id
+
+
+def test_new_session_defaults_to_personal_workspace_without_team(
+    transactional_db, force_authentication
+):
+    user = force_authentication
+    personal_workspace = user.get_or_create_personal_workspace()[0]
+    session = {}
+
+    assert get_current_workspace(user, session) == personal_workspace
+    assert session[SESSION_SELECTED_WORKSPACE] == personal_workspace.id
+
+
 def test_handle_workspace_switch_ignores_invalid_workspace_id():
     session = {}
     set_session_state({SWITCH_WORKSPACE_KEY: "not-a-workspace"})
@@ -122,3 +144,32 @@ def test_handle_workspace_switch_stores_parsed_workspace_id():
     handle_workspace_switch(session)
 
     assert session[SESSION_SELECTED_WORKSPACE] == 42
+
+
+def test_login_resets_selected_workspace(transactional_db, monkeypatch):
+    """Firebase login (Google, email and SSO all go through here) upgrades anonymous
+    users in place, so a workspace picked while anonymous would otherwise stick."""
+    from routers import firebase_auth
+
+    monkeypatch.setattr(
+        firebase_auth.auth,
+        "create_session_cookie",
+        lambda token, expires_in: "session-cookie",
+    )
+    session = {SESSION_SELECTED_WORKSPACE: 42}
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/login/",
+            "query_string": b"",
+            "headers": [],
+            "session": session,
+        }
+    )
+
+    firebase_auth.start_login_session(
+        request, b"token", SimpleNamespace(uid="new-sso-user")
+    )
+
+    assert SESSION_SELECTED_WORKSPACE not in session

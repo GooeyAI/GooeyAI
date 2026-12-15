@@ -19,6 +19,7 @@ from routers.base_auth import (
 )
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import sidebar_page_wrapper, get_og_url_path
+from workspaces.widgets import SESSION_SELECTED_WORKSPACE
 
 # mirrors django.contrib.auth
 SESSION_KEY = "_auth_user_id"
@@ -167,6 +168,8 @@ def login_user(request: fastapi.Request, user: AppUser):
         # session if the existing session corresponds to a different
         # authenticated user.
         request.session.clear()
+    # let the first page load pick the default workspace for this user
+    request.session.pop(SESSION_SELECTED_WORKSPACE, None)
     request.session[SESSION_KEY] = str(user.pk)
     request.session[HASH_SESSION_KEY] = session_auth_hash
 
