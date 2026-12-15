@@ -19,6 +19,7 @@ from collections import Counter
 import gooey_gui as gui
 from pydantic import BaseModel, Field
 
+from daras_ai_v2 import settings
 from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
 from widgets.plotly_theme import apply_consistent_styling
 
@@ -274,20 +275,27 @@ def render_bulk_eco_costs(
     estimated = {s.workflow for s in summaries}
     missing = [w for w in workflows or [] if w not in estimated]
 
-    help_text = (
-        "Estimated environmental cost of each workflow, averaged over the "
-        "input rows it ran, from the tokens its language models used. "
-        "The range in brackets is where the real figure likely lies. "
-        "Confidence is the least sure row's."
-    )
+    help_text = """
+Estimated environmental impact of each workflow, averaged per input row. **Lower values are better.**
+
+- **Range (in brackets):** The actual value is likely to fall within this range.
+- **Confidence:** Reliability of the estimate.
+"""
     if missing:
         help_text += (
-            " A workflow showing — has no estimate: no language model tokens "
-            "were recorded for its runs (they may have failed or never run)."
+            "- **Not available (—):** No language model usage was recorded "
+            "for this workflow.\n"
         )
+    help_text += (
+        "\nEstimates are based on language model usage only. "
+        f'<a target="_blank" href="{settings.ECO_COST_METHODOLOGY_URL}">'
+        "View the EcoCost methodology</a>."
+    )
     gui.write("##### 🌱 Eco Cost", help=help_text)
     gui.data_table(bulk_eco_cost_table(summaries, missing))
     _render_eco_charts(summaries, rows)
+    # separates it from the bulk run's results below
+    gui.write("---")
 
 
 def summarize_bulk_eco_costs(
@@ -392,7 +400,10 @@ def _render_eco_charts(
     others.append(_carbon_spread_chart(rows, colors))
 
     gui.plotly_chart(carbon)
-    with gui.expander("More charts", key="eco-cost-more-charts"):
+    with (
+        gui.div(className="my-3"),
+        gui.expander("More charts", key="eco-cost-more-charts"),
+    ):
         for ix in range(0, len(others), 2):
             for col, chart in zip(gui.columns(2), others[ix : ix + 2]):
                 with col:

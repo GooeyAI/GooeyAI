@@ -94,6 +94,7 @@ def test_render_draws_table_and_charts():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write"),
         mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
         mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
@@ -235,6 +236,7 @@ def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
     with (
         mock.patch.object(bulk_eco_cost.gui, "write") as write,
         mock.patch.object(bulk_eco_cost.gui, "data_table") as table,
+        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
         mock.patch.object(bulk_eco_cost.gui, "expander", return_value=mock.MagicMock()),
         mock.patch.object(
             bulk_eco_cost.gui,
@@ -247,7 +249,7 @@ def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
             [r.model_dump() for r in ROWS], workflows=["B", "C", "A"]
         )
     assert [row[0] for row in table.call_args.args[0][1:]] == ["B", "A", "C"]
-    assert "has no estimate" in write.call_args_list[0].kwargs["help"]
+    assert "Not available" in write.call_args_list[0].kwargs["help"]
 
 
 def test_workflows_past_the_palette_share_grey_instead_of_repeating_a_hue():
