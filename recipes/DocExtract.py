@@ -473,7 +473,7 @@ def process_source(
     if not content_url:
         yield "Downloading"
         if is_yt or is_video:
-            content_url, _ = audio_url_to_wav_url(webpage_url)
+            content_url, _, _ = audio_url_to_wav_url(webpage_url)
         elif is_pdf:
             content_url = entry.get("content_url") or webpage_url
         else:

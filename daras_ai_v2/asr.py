@@ -1245,11 +1245,12 @@ def run_asr(
         raise UserError(f"Model {selected_model} is deprecated.")
     asr_model = get_asr_model(selected_model)
     output_format = AsrOutputFormat[output_format]
-    audio_url, size = audio_url_to_wav_url(audio_url)
+    audio_url, size, duration = audio_url_to_wav_url(audio_url)
     started_at = time.monotonic()
     ret = _run_asr_model(
         audio_url=audio_url,
         size=size,
+        duration=duration,
         selected_model=selected_model,
         language=language,
         output_format=output_format,
@@ -1264,7 +1265,7 @@ def run_asr(
             quantity = int((time.monotonic() - started_at) * 1000)
         else:
             sku = ModelSku.asr_audio_seconds
-            quantity = wav_duration_seconds(audio_url, size)
+            quantity = duration
         if not record_cost_auto(asr_model.model_id, sku, quantity):
             # the run keeps its old price
             sentry_sdk.capture_message(
@@ -1279,6 +1280,7 @@ def _run_asr_model(
     *,
     audio_url: str,
     size: int,
+    duration: float,
     selected_model: AsrModels,
     language: str | None,
     output_format: AsrOutputFormat,
@@ -1539,9 +1541,7 @@ def _run_asr_model(
                 "language": MANSA_ASR_SUPPORTED[language],
                 "mimeType": "audio/wav",
                 "filename": "audio.wav",
-                "durationSeconds": max(
-                    wav_duration_seconds(audio_url, len(audio_r.content)), 1
-                ),
+                "durationSeconds": max(duration, 1),
             },
         )
 
@@ -1685,20 +1685,6 @@ ASR_SELECTED_MODELS = {
 }
 
 
-def wav_duration_seconds(wav_url: str, size: int) -> float:
-    """The length of the audio in a wav from audio_url_to_wav_url. ffprobe
-    reads it from the data chunk, so other chunks (e.g. metadata) don't count.
-    If ffprobe fails, the size of a 16 kHz mono 16-bit wav (32,000 bytes a
-    second) after a 44-byte header, so billing never fails the run."""
-    import sentry_sdk
-
-    try:
-        return float(ffprobe(wav_url)["streams"][0]["duration"])
-    except (UserError, KeyError, IndexError, ValueError) as e:
-        sentry_sdk.capture_exception(e)
-        return max(size - 44, 0) / 32_000
-
-
 @aifail.retry_if(aifail.http_should_retry)
 def _call_mansa_transcribe(*, json: dict) -> requests.Response:
     response = requests.post(
@@ -1749,21 +1735,23 @@ def _get_or_create_recognizer(
 FFMPEG_WAV_ARGS = ["-vn", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000"]
 
 
-def download_youtube_to_wav_url(youtube_url: str) -> tuple[str, int]:
+def download_youtube_to_wav_url(youtube_url: str) -> tuple[str, int, float]:
     """
     Convert a youtube video to wav audio file.
     Returns:
-        str: url of the wav audio file.
+        the url of the wav audio file, its size in bytes and its duration in seconds.
     """
-    wavdata = download_youtube_to_wav(youtube_url)
+    wavdata, duration = download_youtube_to_wav(youtube_url)
     # upload the wav file
-    return upload_file_from_bytes("yt_audio.wav", wavdata, "audio/wav"), len(wavdata)
+    wav_url = upload_file_from_bytes("yt_audio.wav", wavdata, "audio/wav")
+    return wav_url, len(wavdata), duration
 
 
 _yt_dlp_lock = multiprocessing.Semaphore(1)
 
 
-def download_youtube_to_wav(youtube_url: str) -> bytes:
+def download_youtube_to_wav(youtube_url: str) -> tuple[bytes, float]:
+    """The audio of a youtube video as a wav, and its duration in seconds."""
     with _yt_dlp_lock, tempfile.TemporaryDirectory() as tmpdir:
         infile = os.path.join(tmpdir, "infile")
         outfile = os.path.join(tmpdir, "outfile.wav")
@@ -1789,15 +1777,17 @@ def download_youtube_to_wav(youtube_url: str) -> bytes:
         # read wav file into memory
         with open(outfile, "rb") as f:
             wavdata = f.read()
-    return wavdata
+        duration = wav_duration_seconds(outfile)
+    return wavdata, duration
 
 
-def audio_url_to_wav(audio_url: str) -> tuple[bytes, int]:
+def audio_url_to_wav(audio_url: str) -> tuple[bytes, int, float]:
+    """The audio as a wav, its size in bytes and its duration in seconds."""
     from daras_ai_v2.vector_search import is_yt_dlp_able_url
 
     if is_yt_dlp_able_url(audio_url):
-        wavdata = download_youtube_to_wav(audio_url)
-        return wavdata, len(wavdata)
+        wavdata, duration = download_youtube_to_wav(audio_url)
+        return wavdata, len(wavdata), duration
 
     if is_gdrive_url(furl(audio_url)):
         meta: dict[str, str] = gdrive_metadata(url_to_gdrive_file_id(furl(audio_url)))
@@ -1811,7 +1801,8 @@ def audio_url_to_wav(audio_url: str) -> tuple[bytes, int]:
     return audio_bytes_to_wav(r.content)
 
 
-def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
+def audio_url_to_wav_url(audio_url: str) -> tuple[str, int, float]:
+    """The url of the audio as a wav, its size in bytes and its duration in seconds."""
     from daras_ai_v2.vector_search import is_yt_dlp_able_url
 
     if is_gdrive_url(furl(audio_url)):
@@ -1819,13 +1810,13 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
         anybytes, _ = gdrive_download(
             furl(audio_url), meta.get("mimeType", "audio/wav")
         )
-        wavbytes, size = audio_bytes_to_wav(anybytes)
+        wavbytes, size, duration = audio_bytes_to_wav(anybytes)
         audio_url = upload_file_from_bytes(
             filename=meta.get("name", "gdrive_audio") + ".wav",
             data=wavbytes,
             content_type="audio/wav",
         )
-        return audio_url, size
+        return audio_url, size, duration
 
     if is_yt_dlp_able_url(audio_url):
         return download_youtube_to_wav_url(audio_url)
@@ -1833,27 +1824,31 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
     r = requests.get(audio_url)
     raise_for_status(r, is_user_url=True)
     audio_bytes = r.content
-    wavdata, size = audio_bytes_to_wav(audio_bytes)
+    wavdata, size, duration = audio_bytes_to_wav(audio_bytes)
     if wavdata is audio_bytes:  # no change, don't re-upload
-        return audio_url, size
+        return audio_url, size, duration
     else:
         filename = furl(audio_url.strip("/")).path.segments[-1] + ".wav"
-        return upload_file_from_bytes(filename, wavdata, "audio/wav"), len(wavdata)
+        wav_url = upload_file_from_bytes(filename, wavdata, "audio/wav")
+        return wav_url, len(wavdata), duration
 
 
-def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int]:
+def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int, float]:
+    """The audio as a wav, its size in bytes and its duration in seconds."""
     with tempfile.NamedTemporaryFile() as infile:
         infile.write(audio_bytes)
         infile.flush()
 
         if check_wav_audio_format(infile.name):
             # already a wav file
-            return audio_bytes, os.path.getsize(infile.name)
+            size = os.path.getsize(infile.name)
+            return audio_bytes, size, wav_duration_seconds(infile.name)
 
         with tempfile.NamedTemporaryFile(suffix=".wav") as outfile:
             # convert audio to single channel wav
             ffmpeg("-i", infile.name, *FFMPEG_WAV_ARGS, outfile.name)
-            return outfile.read(), os.path.getsize(outfile.name)
+            size = os.path.getsize(outfile.name)
+            return outfile.read(), size, wav_duration_seconds(outfile.name)
 
 
 def check_wav_audio_format(filename: str) -> bool:
@@ -1864,6 +1859,13 @@ def check_wav_audio_format(filename: str) -> bool:
         and data["streams"][0]["channels"] == 1
         and data["streams"][0]["sample_rate"] == "16000"
     )
+
+
+def wav_duration_seconds(filename: str) -> float:
+    """The length of the audio in a local wav file. ffprobe reads it from the
+    data chunk, so other chunks (e.g. metadata) don't count. ffprobe leaves out
+    the duration of a wav with no audio."""
+    return float(ffprobe(filename)["streams"][0].get("duration", 0))
 
 
 # code stolen from https://github.com/openai/whisper/blob/248b6cb124225dd263bb9bd32d060b6517e067f8/whisper/utils.py#L239

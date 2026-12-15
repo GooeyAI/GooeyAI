@@ -966,7 +966,7 @@ def download_content_bytes(
     if export_links is None:
         export_links = {}
     if is_yt_dlp_able_url(f_url):
-        return download_youtube_to_wav(f_url), "audio/wav"
+        return download_youtube_to_wav(f_url)[0], "audio/wav"
     f = furl(f_url)
     if is_gdrive_url(f):
         return gdrive_download(f, mime_type, export_links)

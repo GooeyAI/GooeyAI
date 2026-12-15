@@ -11,7 +11,13 @@ from django.apps import apps
 
 from ai_models.models import AIModelSpec
 from bots.models import AppUser, SavedRun
-from daras_ai_v2.asr import AsrModels, get_asr_model, run_asr, wav_duration_seconds
+from daras_ai_v2.asr import (
+    AsrModels,
+    audio_bytes_to_wav,
+    get_asr_model,
+    run_asr,
+    wav_duration_seconds,
+)
 from daras_ai_v2.base_v2 import format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
@@ -49,7 +55,7 @@ def test_wav_duration_is_read_by_ffprobe(tmp_path, metadata_bytes):
     """Metadata chunks don't count as audio."""
     path = tmp_path / "audio.wav"
     path.write_bytes(wav_bytes(10, metadata_bytes))
-    assert wav_duration_seconds(str(path), size=0) == pytest.approx(10)
+    assert wav_duration_seconds(str(path)) == pytest.approx(10)
 
 
 def wav_bytes(seconds: float, metadata_bytes: int) -> bytes:
@@ -68,12 +74,10 @@ def wav_bytes(seconds: float, metadata_bytes: int) -> bytes:
     return data[:4] + struct.pack("<I", len(data) - 8) + data[8:]
 
 
-def test_wav_duration_falls_back_to_the_size(tmp_path):
-    path = tmp_path / "audio.wav"
-    path.write_bytes(b"not a wav")
-    with patch("sentry_sdk.capture_exception") as capture_exception:
-        assert wav_duration_seconds(str(path), 44 + 32_000 * 90) == 90
-    assert capture_exception.called
+def test_a_wav_with_no_audio_has_no_duration():
+    """An empty voice message converts without an error."""
+    data = wav_bytes(0, 0)
+    assert audio_bytes_to_wav(data) == (data, len(data), 0)
 
 
 def test_api_asr_records_and_charges_audio_seconds(asr_tts_pricing, user):
@@ -142,12 +146,11 @@ def test_asr_without_a_minute_price_records_nothing(
     assert capture_message.called == reported
 
 
-def test_mansa_is_sent_the_ffprobe_duration(asr_tts_pricing, user):
+def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
     _, sr = make_page(AsrPage, user)
     mansa = MagicMock()
     mansa.return_value.json.return_value = {"data": {"transcript": "hi"}}
-    # 6 seconds of audio and 1 MB of metadata
-    audio = MagicMock(content=b"\0" * (32_000 * 6 + 1_000_000), status_code=200)
+    audio = MagicMock(content=b"\0", status_code=200)
     with patch("daras_ai_v2.asr.requests.get", return_value=audio):
         assert asr_run(sr, "mansa", 6, "en", _call_mansa_transcribe=mansa) == "hi"
     assert mansa.call_args.kwargs["json"]["durationSeconds"] == 6
@@ -339,12 +342,10 @@ def make_page(page_cls, user, state=None):
 def asr_run(sr, selected_model: str, seconds: float, language=None, **patches):
     """Run ASR on a wav of `seconds`, with the provider calls in `patches`
     mocked, as the running saved run `sr`."""
-    wav = ("gs://bucket/audio.wav", 44 + int(32_000 * seconds))
-    probe = {"streams": [{"duration": str(seconds)}]}
+    wav = ("gs://bucket/audio.wav", 44 + int(32_000 * seconds), seconds)
     with (
         patch("celeryapp.tasks.get_running_saved_run", return_value=sr),
         patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=wav),
-        patch("daras_ai_v2.asr.ffprobe", return_value=probe),
         patch.multiple("daras_ai_v2.asr", **patches) if patches else nullcontext(),
     ):
         return run_asr("https://example.com/a.mp3", selected_model, language=language)
