@@ -115,10 +115,10 @@ ASR_PER_MINUTE = [
     (
         "lelapa-vulavula",
         "Vulavula",
-        "0.005",
+        "0.01",
         LELAPA,
         "https://lelapa.ai/pricing",
-        "estimate: $0.005 for each call",
+        "estimate: Lelapa sells API calls, not minutes; one call is about $0.01",
     ),
     (
         "intron-voice",
