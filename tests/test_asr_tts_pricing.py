@@ -51,6 +51,10 @@ def asr_tts_pricing(transactional_db):
         "usage_costs.migrations.0049_saaras_v4_scribe_v3_sarvam_translate_pricing"
     )
     pricing.add_pricing(apps, schema_editor)
+    pricing = importlib.import_module(
+        "usage_costs.migrations.0051_openrouter_gemini_bulbul_v4_pricing"
+    )
+    pricing.add_pricing(apps, schema_editor)
 
 
 @pytest.fixture
@@ -167,7 +171,11 @@ def test_every_asr_model_is_billed():
 
 
 def test_asr_models_have_a_price_row(asr_tts_pricing):
-    no_published_price = {AsrModels.ghana_nlp_asr_v2, AsrModels.mansa}
+    no_published_price = {
+        AsrModels.ghana_nlp_asr_v2,
+        AsrModels.mansa,
+        AsrModels.sunflower_asr,
+    }
     for model in ASR_PRICING_MODEL_IDS:
         model_id, sku = get_asr_pricing_key(model)
         has_price = ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
@@ -207,6 +215,17 @@ def test_asr_cost_note(asr_tts_pricing, user, selected_model, expected):
         ),
         (TextToSpeechProviders.GEMINI_TTS, {}, ("gemini-3.8-flash-tts", CHARACTERS)),
         (TextToSpeechProviders.SARVAM, {}, ("bulbul:v3", CHARACTERS)),
+        (
+            TextToSpeechProviders.SARVAM,
+            {"sarvam_tts_model": "bulbul_v4_flash"},
+            ("bulbul:v4-flash", CHARACTERS),
+        ),
+        (TextToSpeechProviders.OPENROUTER, {}, ("elevenlabs/eleven-v4", CHARACTERS)),
+        (
+            TextToSpeechProviders.OPENROUTER,
+            {"openrouter_tts_model": "eleven_v4_turbo"},
+            ("elevenlabs/eleven-v4-turbo", CHARACTERS),
+        ),
         (TextToSpeechProviders.INTRON, {}, ("sahara-v2.5", CHARACTERS)),
         # on Modal
         (TextToSpeechProviders.MMS_TTS, {}, ("mms-tts", ModelSku.gpu_ms)),
@@ -229,6 +248,7 @@ def test_tts_pricing_key(asr_tts_pricing, provider, state, expected):
         # no published price: no price row
         (TextToSpeechProviders.GHANA_NLP, {}, ("ghana-nlp-tts", CHARACTERS)),
         (TextToSpeechProviders.UBERDUCK, {}, ("uberduck", CHARACTERS)),
+        (TextToSpeechProviders.SUNBIRD, {}, ("sunflower-tts", CHARACTERS)),
         # keeps its own price
         (TextToSpeechProviders.ELEVEN_LABS, {}, None),
         # call_celery_task bills its GPU time
@@ -496,6 +516,7 @@ def test_translation_models_have_a_price_row(asr_tts_pricing):
     }
     assert priced == {
         TranslationModels.google,
+        TranslationModels.google_llm,
         TranslationModels.sarvam_mayura_v1,
         TranslationModels.sarvam_translate_v1,
         TranslationModels.lelapa,

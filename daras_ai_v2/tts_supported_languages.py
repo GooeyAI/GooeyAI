@@ -81,6 +81,16 @@ ELEVEN_LABS_TTS_SUPPORTED_LANGUAGES = [
 ]  # fmt: skip
 
 # https://platform.openai.com/docs/guides/text-to-speech
+# https://elevenlabs.io/docs/overview/models#supported-languages
+ELEVEN_V4_TTS_SUPPORTED_LANGUAGES: list[str] = [
+    "af", "am", "ar", "as", "ast", "az", "be", "bg", "bn", "bs", "ca", "ceb", "ckb", "cs", "cy", "da", "de",
+    "el", "en", "es", "et", "fa", "ff", "fi", "fil", "fr", "gl", "gu", "ha", "he", "hi", "hr", "hu", "hy", "id",
+    "is", "it", "ja", "jv", "ka", "kam", "kk", "kn", "ko", "ky", "lb", "lg", "ln", "lo", "lt", "lv", "mi", "mk",
+    "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "no", "oc", "or", "pa", "pl", "ps", "pt", "ro", "ru", "sd",
+    "sk", "sl", "sn", "so", "sr", "sv", "sw", "ta", "te", "tg", "th", "tr", "uk", "ur", "uz", "vi", "wo", "yue",
+    "zh", "zu",
+]  # fmt: skip
+
 OPENAI_TTS_SUPPORTED_LANGUAGES: list[str] = [
     "af", "ar", "hy", "az", "be", "bs", "bg", "ca", "zh", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "gl", "de",
     "el", "he", "hi", "hu", "is", "id", "it", "ja", "kn", "kk", "ko", "lv", "lt", "mk", "ms", "mr", "mi", "ne", "no",
