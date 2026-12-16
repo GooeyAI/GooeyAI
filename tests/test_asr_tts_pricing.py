@@ -14,7 +14,7 @@ from daras_ai_v2.asr import (
     TranslationModels,
     run_translate,
     AKS_ASR_MODELS,
-    ASR_PRICING_MODEL_IDS,
+    asr_model_ids,
     AsrModels,
     audio_bytes_to_wav,
     get_asr_pricing_key,
@@ -157,18 +157,18 @@ def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
 def test_every_asr_model_is_billed():
     """A model is billed by run_asr, or on our AKS GPUs by call_celery_task."""
     models = set(AsrModels) - AsrModels._deprecated()
-    assert set(ASR_PRICING_MODEL_IDS) | AKS_ASR_MODELS == models
-    assert not set(ASR_PRICING_MODEL_IDS) & AKS_ASR_MODELS
+    assert models <= asr_model_ids.keys()
+    assert {
+        model for model in models if not get_asr_pricing_key(model)
+    } == AKS_ASR_MODELS
 
 
 def test_asr_models_have_a_price_row(asr_tts_pricing):
     no_published_price = {AsrModels.ghana_nlp_asr_v2, AsrModels.mansa}
-    for model in ASR_PRICING_MODEL_IDS:
+    for model in set(AsrModels) - AsrModels._deprecated() - AKS_ASR_MODELS:
         model_id, sku = get_asr_pricing_key(model)
         has_price = ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
         assert has_price == (model not in no_published_price), model
-    for model in AKS_ASR_MODELS:
-        assert get_asr_pricing_key(model) is None
 
 
 @pytest.mark.parametrize(
