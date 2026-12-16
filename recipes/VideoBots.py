@@ -7,7 +7,8 @@ from decimal import Decimal
 import sentry_sdk
 import typing_extensions
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import OuterRef, Sum, TextField
+from django.db.models.functions import Coalesce
 from pydantic import BaseModel, Field
 
 import gooey_gui as gui
@@ -111,10 +112,10 @@ from recipes.Lipsync import LipsyncPage
 from recipes.TextToSpeech import TextToSpeechPage, TextToSpeechSettings
 from routers.root import tool_page
 from url_shortener.models import ShortenedURL
-from usage_costs.models import ModelCategory
 from usage_costs.twilio_usage_cost import (
     get_ivr_price_credits_and_seconds,
     get_non_ivr_price_credits,
+    get_non_ivr_usage_costs,
 )
 from widgets.demo_button import render_demo_buttons_header
 from widgets.switch_with_section import switch_with_section
@@ -1291,9 +1292,6 @@ Translation Glossary for LLM Language (English) -> User Language
             # a float; total is a Decimal when the run recorded usage
             total += Decimal(str(TextToSpeechPage().get_raw_price(tts_state)))
 
-        if state.get("selected_model") == "agrillm_qwen3_30b":
-            total += 100
-
         if is_realtime_audio_url(state.get("input_audio")):
             total += get_ivr_price_credits_and_seconds(self.current_sr)[0]
 
@@ -1317,20 +1315,18 @@ Translation Glossary for LLM Language (English) -> User Language
 
     def get_cost_parts(self) -> list[tuple[str, float]]:
         """The run cost item by item, in credits, for the cost note."""
-        # a Decimal when the run recorded usage, an int when it did not
-        llm_cost = float(get_non_ivr_price_credits(self.current_sr))
-        speech_credits = self.get_speech_credits()
-        llm_cost = max(llm_cost - float(sum(speech_credits.values())), 0)
-        try:
-            model = AIModelSpec.objects.get(
-                name=gui.session_state.get("selected_model")
-            )
-            if model.name == "agrillm_qwen3_30b":
-                llm_cost += 100
-            label = model.label
-        except AIModelSpec.DoesNotExist:
-            label = "LLM"
-        parts = [(label, llm_cost), *speech_credits.items()]
+        model_label = AIModelSpec.objects.filter(
+            name=OuterRef("pricing__model_name")
+        ).values("label")
+        usage_costs = get_non_ivr_usage_costs(self.current_sr).annotate(
+            label=Coalesce(model_label, "pricing__model_name", output_field=TextField())
+        )
+        grouped_costs = self.get_grouped_linked_usage_cost_in_credits(
+            usage_costs, group_by="label"
+        )
+        if not sum(grouped_costs.values()):
+            grouped_costs = {"LLM": 1}
+        parts = list(grouped_costs.items())
 
         if is_realtime_audio_url(gui.session_state.get("input_audio")):
             credits, duration_sec = get_ivr_price_credits_and_seconds(self.current_sr)
@@ -1347,20 +1343,6 @@ Translation Glossary for LLM Language (English) -> User Language
 
         parts.append(("Per run", self.PROFIT_CREDITS))
         return parts
-
-    def get_speech_credits(self) -> dict[str, Decimal]:
-        """The ASR, TTS and translation costs this run recorded, in credits, by model."""
-        qs = self.current_sr.usage_costs.filter(
-            pricing__category__in=[
-                ModelCategory.SPEECH_RECOGNITION,
-                ModelCategory.TEXT_TO_SPEECH,
-                ModelCategory.TRANSLATION,
-            ]
-        )
-        rows = qs.values("pricing__model_name").annotate(
-            credits=Sum("dollar_amount") * settings.ADDON_CREDITS_PER_DOLLAR
-        )
-        return {row["pricing__model_name"]: row["credits"] for row in rows}
 
     def get_workflow_tools_credits(self) -> int:
         """What the workflows this run called as tools debited, for display only."""

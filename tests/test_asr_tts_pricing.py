@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.apps import apps
 
+from ai_models.models import AIModelSpec
 from bots.models import AppUser, SavedRun
 from daras_ai_v2.asr import (
     TranslationModels,
@@ -31,7 +32,8 @@ from recipes.TextToSpeech import TextToSpeechPage, get_tts_pricing_key
 from recipes.VideoBots import VideoBotsPage
 from recipes.asr_page import AsrPage
 from usage_costs.cost_utils import record_cost_auto
-from usage_costs.models import ModelPricing, ModelSku, UsageCost
+from usage_costs.models import ModelCategory, ModelPricing, ModelSku, UsageCost
+from usage_costs.twilio_usage_cost import IVRPlatformMedium
 
 GOOGLE = TextToSpeechProviders.GOOGLE_TTS
 CHARACTERS = ModelSku.characters
@@ -374,17 +376,58 @@ def test_lipsync_charges_tts_only_without_the_users_own_key(user, api_key, tts_c
 # Agent
 
 
-def test_agent_notes_list_speech_costs_apart_from_the_llm(asr_tts_pricing, user):
+def test_agent_notes_group_usage_by_label(asr_tts_pricing, user):
     page, sr = make_page(VideoBotsPage, user, {"tts_provider": "GOOGLE_TTS"})
     with patch("celeryapp.tasks.get_running_saved_run", return_value=sr):
+        for name, tokens in [("claude_sonnet_5", 100), ("claude_sonnet_5_eu", 200)]:
+            AIModelSpec.objects.create(
+                name=name,
+                model_id=name,
+                label="Claude Sonnet 5",
+                category=AIModelSpec.Categories.llm,
+            )
+            ModelPricing.objects.create(
+                model_id=name,
+                model_name=name,
+                sku=ModelSku.llm_prompt,
+                category=ModelCategory.LLM,
+                provider=1,
+                unit_cost="0.01",
+                unit_quantity=100,
+            )
+            record_cost_auto(name, ModelSku.llm_prompt, tokens)
         record_cost_auto("chirp_3", ModelSku.audio_seconds, 600)
         record_cost_auto("Studio", ModelSku.characters, 100_000)
     # 10 minutes at $0.016, and 100K characters at $160 / 1M
-    expected = {"Chirp 3": 16, "Google Studio": 1600}
-    assert page.get_speech_credits() == pytest.approx(expected)
-    set_session_state({"selected_model": "gpt_4_o"})
+    expected = {"Claude Sonnet 5": 3, "Chirp 3": 16, "Google Studio": 1600}
+    set_session_state({"selected_model": "claude_sonnet_5"})
     parts = dict(page.get_cost_parts())
-    assert {name: parts[name] for name in expected} == expected
+    assert parts == {**expected, "Per run": page.PROFIT_CREDITS}
+
+
+def test_agent_ivr_only_keeps_base_credit_without_agrillm_surcharge(user):
+    state = {"selected_model": "agrillm_qwen3_30b", "input_audio": "wss://example.com"}
+    page, sr = make_page(VideoBotsPage, user, state)
+    set_session_state(state)
+    pricing = ModelPricing.objects.create(
+        model_id=IVRPlatformMedium.twilio_voice.value,
+        model_name="Twilio",
+        sku=ModelSku.ivr_call,
+        category=ModelCategory.IVR,
+        provider=1,
+        unit_cost="0.01",
+        unit_quantity=60,
+    )
+    with patch("celeryapp.tasks.get_running_saved_run", return_value=sr):
+        for _ in range(2):
+            record_cost_auto(pricing.model_id, pricing.sku, 60)
+    # Each minute costs 1.5 credits, rounded up separately.
+    assert dict(page.get_cost_parts()) == {
+        "LLM": 1,
+        "2 min call": 4,
+        "Per run": page.PROFIT_CREDITS,
+    }
+    assert page.get_raw_price(state) == 5 + page.PROFIT_CREDITS
 
 
 @pytest.mark.parametrize(

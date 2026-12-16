@@ -2612,12 +2612,16 @@ class BasePage:
             return default
         return total * settings.ADDON_CREDITS_PER_DOLLAR
 
-    def get_grouped_linked_usage_cost_in_credits(self):
-        """Return the linked usage costs grouped by model name in gooey credits."""
-        qs = self.current_sr.usage_costs.values("pricing__model_name").annotate(
+    def get_grouped_linked_usage_cost_in_credits(
+        self, usage_costs=None, *, group_by="pricing__model_name"
+    ):
+        """Return linked usage costs in credits, grouped by the requested field."""
+        if usage_costs is None:
+            usage_costs = self.current_sr.usage_costs
+        qs = usage_costs.values(group_by).annotate(
             total=Sum("dollar_amount") * settings.ADDON_CREDITS_PER_DOLLAR
         )
-        return {item["pricing__model_name"]: item["total"] for item in qs}
+        return {item[group_by]: item["total"] for item in qs}
 
     @classmethod
     def get_example_preferred_fields(cls, state: dict) -> list[str]:
