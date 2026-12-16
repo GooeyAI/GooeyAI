@@ -14,6 +14,7 @@ import type { CustomComponentProps } from "~/components";
 export function BulkProgressCard({
   snapshot,
   rerun_all_key,
+  resume_key,
 }: CustomComponentProps & BulkProgressCardProps) {
   const liveElapsedSeconds = useLiveElapsedSeconds(
     snapshot.elapsed_seconds,
@@ -36,7 +37,7 @@ export function BulkProgressCard({
         </div>
         <div className="bulk-progress-summary-grid">
           <SummaryStat label="Total runs" value={model.totalRuns}>
-            all completed
+            {model.runsCaption}
           </SummaryStat>
           <SummaryStat label="Rows" value={model.totalRows}>
             {model.rowsCaption}
@@ -51,6 +52,8 @@ export function BulkProgressCard({
         <RerunAllActions
           rerunAllKey={rerun_all_key}
           showRerun={model.showRerun}
+          resumeKey={resume_key}
+          resumeLabel={model.resumeLabel}
         />
       </div>
     );
@@ -90,6 +93,8 @@ export function BulkProgressCard({
       <RerunAllActions
         rerunAllKey={rerun_all_key}
         showRerun={model.showRerun}
+        resumeKey={resume_key}
+        resumeLabel={model.resumeLabel}
       />
     </div>
   );
@@ -98,9 +103,13 @@ export function BulkProgressCard({
 function RerunAllActions({
   rerunAllKey,
   showRerun,
+  resumeKey,
+  resumeLabel,
 }: {
   rerunAllKey?: string | null;
   showRerun: boolean;
+  resumeKey?: string | null;
+  resumeLabel: string | null;
 }) {
   if (!rerunAllKey || !showRerun) {
     return null;
@@ -108,6 +117,17 @@ function RerunAllActions({
 
   return (
     <div className="bulk-progress-actions">
+      {resumeKey && resumeLabel ? (
+        <button
+          className="btn btn-theme btn-tertiary bulk-progress-action"
+          name={resumeKey}
+          type="submit"
+          value="1"
+        >
+          <i aria-hidden="true" className="fa-solid fa-play" />
+          {resumeLabel}
+        </button>
+      ) : null}
       <button
         className="btn btn-theme btn-tertiary bulk-progress-action"
         name={rerunAllKey}
