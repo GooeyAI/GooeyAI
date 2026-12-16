@@ -630,8 +630,6 @@ class SavedRunAdmin(GooeyModelAdmin):
                 user=AppUser.objects.get(uid=sr.uid),
                 query_params=dict(run_id=sr.run_id, uid=sr.uid),
             )
-            # otherwise a bulk run would reuse its sub runs instead of running them again
-            sr.bulk_sub_runs.all().delete()
             page.call_runner_task(sr, deduct_credits=False)
         self.message_user(
             request,

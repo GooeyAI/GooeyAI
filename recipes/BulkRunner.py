@@ -334,6 +334,12 @@ To understand what each field represents, check out our [API docs](https://api.g
             unsaved_state={RESUME_FROM_KEY: self.current_sr.get_app_url()},
         )
 
+    def call_runner_task(self, sr: SavedRun, **kwargs):
+        # Ask Gooey and the admin can run the same saved run again, which starts from
+        # scratch. A job re-sent by celery doesn't come through here, so it continues.
+        sr.bulk_sub_runs.all().delete()
+        return super().call_runner_task(sr, **kwargs)
+
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
             return

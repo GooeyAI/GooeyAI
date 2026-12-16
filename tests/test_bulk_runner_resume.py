@@ -8,6 +8,7 @@ from app_users.models import AppUser
 from bots.models import BulkSubRun, SavedRun
 from daras_ai_v2.base import STARTING_STATE, BasePage
 from daras_ai_v2.crypto import get_random_doc_id
+from functions.gooey_builder_workflow_tools import RunWorkflowLLMTool
 from recipes.BulkEval import BulkEvalPage
 from recipes.BulkRunner import (
     RESUME_FROM_KEY,
@@ -101,6 +102,26 @@ def test_retrying_a_failed_row_evaluates_again(bulk_run):
     _, submitted = bulk_run(with_eval=True, resume_from=prev_sr)
 
     assert submitted == ["second", "eval"]
+
+
+def test_ask_gooey_rerunning_a_bulk_run_starts_from_scratch(bulk_run):
+    sr, _ = bulk_run()
+    # ask gooey edits and runs the same saved run again within one builder run
+    builder_sr = _create_sub_run(sr)
+    sr.parent_builder_saved_run = builder_sr
+    sr.save()
+    tool = RunWorkflowLLMTool(BulkRunnerPage, sr, None, builder_sr)
+    with (
+        patch("celeryapp.tasks.runner_task.delay") as delay,
+        patch.object(SavedRun, "wait_for_celery_result"),
+        patch.object(tool, "handle_redirect"),
+    ):
+        delay.return_value.id = get_random_doc_id()
+        tool.call()
+
+    _, submitted = bulk_run(restart=sr, rows=["edited", "second", "third"])
+
+    assert submitted == ["edited", "second", "third"]
 
 
 def test_two_copies_of_a_job_share_the_same_sub_run(bulk_run):
