@@ -13,6 +13,7 @@ SARVAM_ASR_BASE_URL = yarl.URL("https://api.sarvam.ai/speech-to-text")
 
 def sarvam_saaras_v3_asr(
     *,
+    model_id: str,
     audio_url: str,
     language_code: str,
     mode: str,
@@ -25,6 +26,7 @@ def sarvam_saaras_v3_asr(
     raise_for_status(audio_response, is_user_url=True)
 
     result = _sarvam_saaras_v3_batch_asr(
+        model_id=model_id,
         audio=audio_response.content,
         language_code=language_code,
         mode=mode,
@@ -38,6 +40,7 @@ def sarvam_saaras_v3_asr(
 
 def _sarvam_saaras_v3_batch_asr(
     *,
+    model_id: str,
     audio: bytes,
     language_code: str,
     mode: str,
@@ -52,7 +55,7 @@ def _sarvam_saaras_v3_batch_asr(
         headers=headers,
         json={
             "job_parameters": {
-                "model": "saaras:v3",
+                "model": model_id,
                 "mode": mode,
                 "language_code": language_code,
                 "with_timestamps": with_timestamps,

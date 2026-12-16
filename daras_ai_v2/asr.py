@@ -10,12 +10,12 @@ from enum import Enum
 from functools import lru_cache
 
 import aifail
-import gooey_gui as gui
 import requests
 import typing_extensions
 from django.db.models import F
 from furl import furl
 
+import gooey_gui as gui
 from daras_ai.image_input import (
     gs_url_to_uri,
     is_gs_upload_url,
@@ -25,17 +25,17 @@ from daras_ai_v2 import settings
 from daras_ai_v2.azure_asr import azure_asr
 from daras_ai_v2.enum_selector_widget import enum_selector
 from daras_ai_v2.exceptions import (
-    raise_for_status,
     UserError,
-    ffmpeg,
     call_cmd,
+    ffmpeg,
     ffprobe,
+    raise_for_status,
 )
-from daras_ai_v2.functional import map_parallel, flatten
+from daras_ai_v2.functional import flatten, map_parallel
 from daras_ai_v2.gdrive_downloader import (
-    is_gdrive_url,
     gdrive_download,
     gdrive_metadata,
+    is_gdrive_url,
     url_to_gdrive_file_id,
 )
 from daras_ai_v2.google_asr import gcp_asr_v1
@@ -54,9 +54,9 @@ from daras_ai_v2.text_splitter import text_splitter
 
 if typing.TYPE_CHECKING:
     import google.cloud.speech_v2
+    from google.auth.transport.requests import AuthorizedSession
 
     from usage_costs.models import ModelSku
-    from google.auth.transport.requests import AuthorizedSession
 
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
@@ -426,29 +426,36 @@ class AsrModels(Enum):
 
 
 asr_model_ids = {
-    AsrModels.whisper_akera_large_v3: "akera/whisper-large-v3-kik-full_v2",
+    AsrModels.whisper_large_v2: "openai/whisper-large-v2",
+    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper",
     AsrModels.gpt_transcribe: "gpt-transcribe",
     AsrModels.gpt_4_o_audio: "gpt-4o-transcribe",
     AsrModels.gpt_4_o_mini_audio: "gpt-4o-mini-transcribe",
-    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7",
-    AsrModels.whisper_large_v2: "openai/whisper-large-v2",
-    AsrModels.whisper_hindi_large_v2: "vasista22/whisper-hindi-large-v2",
-    AsrModels.whisper_telugu_large_v2: "vasista22/whisper-telugu-large-v2",
-    AsrModels.whisper_chichewa_large_v3: "dmatekenya/whisper-large-v3-chichewa",
-    AsrModels.vakyansh_bhojpuri: "Harveenchadha/vakyansh-wav2vec2-bhojpuri-bhom-60",
-    AsrModels.nemo_english: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/english_large_data_fixed.nemo",
-    AsrModels.nemo_hindi: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/stt_hi_conformer_ctc_large_v2.nemo",
+    AsrModels.gcp_v1: "speech-v1",
+    AsrModels.chirp_3: "chirp_3",
+    AsrModels.deepgram: "nova",
+    AsrModels.azure: "azure-speech",
+    AsrModels.elevenlabs: "scribe_v1",
+    AsrModels.saaras_v3: "saaras:v3",
+    AsrModels.intron: "intron-voice",
     AsrModels.seamless_m4t_v2: "facebook/seamless-m4t-v2-large",
     AsrModels.mms_1b_all: "facebook/mms-1b-all",
     AsrModels.meta_omnilingual_asr_llm_7b: "omniASR_LLM_7B",
     AsrModels.sravaani_v1: "ARTPARK-IISc/SraVaani-1.0",
     AsrModels.voxtral_mini: "voxtral-mini-2602",
+    AsrModels.ghana_nlp_asr_v2: "ghana-nlp-asr-v2",
     AsrModels.lelapa: "lelapa-vulavula",
     AsrModels.mansa: "mansa-transcribe",
-    AsrModels.elevenlabs: "elevenlabs-scribe-v1",
     AsrModels.whisper_sunbird_large_v3: "Sunbird/asr-whisper-large-v3-salt",
+    AsrModels.whisper_akera_large_v3: "akera/whisper-large-v3-kik-full_v2",
     AsrModels.whisper_swahili_medium_v3: "Jacaranda-Health/ASR-STT",
     AsrModels.mbaza_ctc_large: "mbazaNLP/stt_rw_sw_lg_conformer_ctc_large",
+    AsrModels.whisper_chichewa_large_v3: "dmatekenya/whisper-large-v3-chichewa",
+    AsrModels.nemo_english: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/english_large_data_fixed.nemo",
+    AsrModels.nemo_hindi: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/stt_hi_conformer_ctc_large_v2.nemo",
+    AsrModels.whisper_hindi_large_v2: "vasista22/whisper-hindi-large-v2",
+    AsrModels.whisper_telugu_large_v2: "vasista22/whisper-telugu-large-v2",
+    AsrModels.vakyansh_bhojpuri: "Harveenchadha/vakyansh-wav2vec2-bhojpuri-bhom-60",
 }
 
 forced_asr_languages = {
@@ -532,14 +539,18 @@ class TranslationModels(TranslationModel, Enum):
     ghana_nlp = TranslationModel(
         label="Ghana NLP Translate", model_id="ghana-nlp-translate-v1"
     )
-    lelapa = TranslationModel(label="Vulavula (Lelapa AI)", model_id="lelapa-vulavula")
+    lelapa = TranslationModel(
+        label="Vulavula (Lelapa AI)", model_id=asr_model_ids[AsrModels.lelapa]
+    )
     sarvam_mayura_v1 = TranslationModel(
         label="Mayura v1 (Sarvam AI)",
         model_id="mayura:v1",
         supports_auto_detect=True,
     )
     saaras_v3 = TranslationModel(
-        label="Saaras v3 (Sarvam AI)", model_id="saaras:v3", is_asr_model=True
+        label="Saaras v3 (Sarvam AI)",
+        model_id=asr_model_ids[AsrModels.saaras_v3],
+        is_asr_model=True,
     )
     whisper_large_v2 = TranslationModel(
         label="Whisper Large v2 (inbuilt)",
@@ -1164,7 +1175,7 @@ def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
 
     # Set up the files and form data for the multipart request
     files = {"file": audio_r.content}
-    data = {"model_id": "scribe_v1"}
+    data = {"model_id": asr_model_ids[AsrModels.elevenlabs]}
     headers = {"xi-api-key": settings.ELEVEN_LABS_API_KEY}
 
     # Language parameter is sent in the form data
@@ -1318,11 +1329,11 @@ def _run_asr_model(
     input_prompt: str | None,
 ) -> str | AsrOutputJson:
     import google.cloud.speech_v2 as cloud_speech
+    import langcodes
     from google.api_core import exceptions as google_exceptions
     from google.api_core import retry as google_retry
     from google.api_core.client_options import ClientOptions
     from google.cloud.texttospeech_v1 import AudioEncoding
-    import langcodes
 
     is_short = size < SHORT_FILE_CUTOFF
 
@@ -1340,6 +1351,7 @@ def _run_asr_model(
         else:
             mode = "transcribe"
         data = sarvam_saaras_v3_asr(
+            model_id=asr_model_ids[selected_model],
             audio_url=audio_url,
             language_code=language_code,
             mode=mode,
@@ -1375,8 +1387,9 @@ def _run_asr_model(
             config["language"] = WHISPER_LARGE_V3_SUPPORTED[
                 normalised_lang_in_collection(language, WHISPER_LARGE_V3_SUPPORTED)
             ]
+        version = "c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7"
         data = replicate.run(
-            asr_model_ids[AsrModels.whisper_large_v3],
+            f"{asr_model_ids[selected_model]}:{version}",
             input=config,
         )
     elif selected_model == AsrModels.deepgram:
@@ -1386,7 +1399,7 @@ def _run_asr_model(
                 "Authorization": f"Token {settings.DEEPGRAM_API_KEY}",
             },
             params={
-                "tier": "nova",
+                "tier": asr_model_ids[selected_model],
                 "model": "general",  # "phonecall"
                 "diarize": "true",
                 "language": language,
@@ -1460,7 +1473,7 @@ def _run_asr_model(
             config.language_codes = [language]
         else:
             config.language_codes = ["auto"]
-            config.model = "chirp_3"
+            config.model = asr_model_ids[selected_model]
         config.explicit_decoding_config = cloud_speech.ExplicitDecodingConfig(
             encoding=AudioEncoding.LINEAR16,
             sample_rate_hertz=16000,
@@ -1578,6 +1591,7 @@ def _run_asr_model(
         return r.json()["data"]["transcript"]
     elif selected_model == AsrModels.meta_omnilingual_asr_llm_7b:
         import modal
+
         from modal_functions.meta_omnilingual_asr import app as modal_app
 
         # Ensure language is in the correct format (e.g., "eng_Latn")
@@ -1592,6 +1606,7 @@ def _run_asr_model(
         return transcription
     elif selected_model == AsrModels.sravaani_v1:
         import modal
+
         from modal_functions.sravaani_asr import app as modal_app
 
         # SraVaani identifies the spoken language automatically, so the
@@ -1698,36 +1713,17 @@ def get_asr_pricing_key(model: AsrModels) -> tuple[str, ModelSku] | None:
     call_celery_task bills its GPU time."""
     from usage_costs.models import ModelSku
 
-    model_id = ASR_PRICING_MODEL_IDS.get(model)
-    if not model_id:
+    if model in AKS_ASR_MODELS:
+        return None
+    try:
+        model_id = asr_model_ids[model]
+    except KeyError:
         return None
     if model in MODAL_ASR_MODELS:
         return model_id, ModelSku.gpu_ms
-    return model_id, ModelSku.audio_seconds
+    else:
+        return model_id, ModelSku.audio_seconds
 
-
-# the model_id of the price row of each model that run_asr bills
-ASR_PRICING_MODEL_IDS = {
-    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper",
-    AsrModels.gpt_transcribe: "gpt-transcribe",
-    AsrModels.gpt_4_o_audio: "gpt-4o-transcribe",
-    AsrModels.gpt_4_o_mini_audio: "gpt-4o-mini-transcribe",
-    AsrModels.gcp_v1: "speech-v1",
-    AsrModels.chirp_3: "chirp_3",
-    AsrModels.deepgram: "nova",
-    AsrModels.azure: "azure-speech",
-    AsrModels.elevenlabs: "scribe_v1",
-    AsrModels.saaras_v3: "saaras:v3",
-    AsrModels.voxtral_mini: "voxtral-mini-2602",
-    AsrModels.lelapa: "lelapa-vulavula",
-    AsrModels.intron: "intron-voice",
-    AsrModels.meta_omnilingual_asr_llm_7b: "omniASR_LLM_7B",
-    AsrModels.sravaani_v1: "ARTPARK-IISc/SraVaani-1.0",
-    # no published price: these have no price row, so the run keeps its old
-    # price and Sentry hears of it
-    AsrModels.ghana_nlp_asr_v2: "ghana-nlp-asr-v2",
-    AsrModels.mansa: "mansa-transcribe",
-}
 
 # on Modal, billed by GPU time
 MODAL_ASR_MODELS = {AsrModels.meta_omnilingual_asr_llm_7b, AsrModels.sravaani_v1}
@@ -1778,7 +1774,8 @@ def _get_or_create_recognizer(
                     parent=f"projects/{project}/locations/{location}",
                     recognizer_id=recognizer_id,
                     recognizer=cloud_speech.Recognizer(
-                        language_codes=[language], model="chirp_3"
+                        language_codes=[language],
+                        model=asr_model_ids[AsrModels.chirp_3],
                     ),
                 )
                 .result()
