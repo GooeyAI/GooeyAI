@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import aifail
 import requests
 
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
+from daras_ai_v2.language_filters import normalised_lang_in_collection
+from daras_ai_v2.speech.audio import download_audio_within
+from daras_ai_v2.speech.types import AsrRequest
 
 SUNBIRD_MAX_UPLOAD_BYTES = 25_000_000
 SUNBIRD_TTS_MAX_INPUT_CHARS = 2_000
@@ -37,14 +42,21 @@ SUNBIRD_TTS_VOICES = {
 }  # fmt: skip
 
 
-def sunbird_asr(
-    *, filename: str, audio: bytes, language: str, with_timestamps: bool
-) -> dict:
-    """Transcribe the audio, as {text, chunks}."""
+def sunbird_asr(request: AsrRequest) -> dict:
+    language = request.get_supported_language()
+    if not language:
+        raise UserError("Sunflower ASR (Sunbird AI) requires a language.")
     result = _sunbird_post(
         "/tasks/audio/transcriptions",
-        data={"language": language, "timestamps": str(with_timestamps).lower()},
-        files={"audio": (filename, audio)},
+        data={
+            "language": language,
+            "timestamps": str(request.with_timestamps).lower(),
+        },
+        files={
+            "audio": download_audio_within(
+                request.audio_url, request.size, SUNBIRD_MAX_UPLOAD_BYTES
+            )
+        },
     )
     if result.get("was_audio_trimmed"):
         raise UserError("The audio is too long for Sunflower ASR (Sunbird AI).")
@@ -59,8 +71,24 @@ def sunbird_asr(
     return {"text": result.get("audio_transcription") or "", "chunks": chunks}
 
 
-def sunbird_tts(*, text: str, language: str, voice: str) -> bytes:
+def sunbird_tts(text: str, tts_settings: dict) -> bytes:
     """The speech as a wav."""
+    if len(text) > SUNBIRD_TTS_MAX_INPUT_CHARS:
+        raise UserError(
+            f"Sunflower TTS accepts at most {SUNBIRD_TTS_MAX_INPUT_CHARS:,} "
+            "characters per request."
+        )
+
+    language = normalised_lang_in_collection(
+        tts_settings.get("sunbird_tts_language") or "eng", SUNBIRD_TTS_VOICES
+    )
+    voices = SUNBIRD_TTS_VOICES[language]
+    voice = tts_settings.get("sunbird_tts_voice") or voices[0]
+    if voice not in voices:
+        raise UserError(
+            f"Unsupported Sunbird voice {voice!r} for language {language!r}"
+        )
+
     result = _sunbird_post(
         "/tasks/audio/speech",
         json={

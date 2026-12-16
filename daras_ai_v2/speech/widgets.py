@@ -1,234 +1,64 @@
+from __future__ import annotations
+
 import typing
 
 import gooey_gui as gui
 import requests
-from furl import furl
 
 from daras_ai_v2 import icons, settings
-from daras_ai_v2.azure_asr import azure_auth_header
-from daras_ai_v2.bulbul_v4_speakers import BULBUL_V4_SPEAKERS
-from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.enum_selector_widget import enum_selector
-from daras_ai_v2.exceptions import raise_for_status
+from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.language_filters import (
     filter_languages,
     filter_models_by_language,
     lang_format_func,
+    normalised_lang_in_collection,
+    sort_language_options,
 )
-from daras_ai_v2.openrouter import OPENROUTER_TTS_VOICES
 from daras_ai_v2.redis_cache import redis_cache_decorator
-from daras_ai_v2.sunbird import SUNBIRD_TTS_VOICES
-from daras_ai_v2.tts_supported_languages import (
-    BARK_TTS_SUPPORTED_LANGUAGES,
+from daras_ai_v2.speech.asr import AsrModels, asr_supported_languages
+from daras_ai_v2.speech.azure import azure_tts_voices
+from daras_ai_v2.speech.elevenlabs import (
+    ELEVEN_LABS_MODELS,
     ELEVEN_LABS_TTS_SUPPORTED_LANGUAGES,
-    ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
-    GEMINI_TTS_SUPPORTED_LANGUAGES,
-    MMS_TTS_SUPPORTED_LANGUAGES,
-    OPENAI_TTS_SUPPORTED_LANGUAGES,
+    OLD_ELEVEN_LABS_VOICES,
 )
+from daras_ai_v2.speech.ghana_nlp import GHANA_NLP_TTS_LANGUAGES
+from daras_ai_v2.speech.google import (
+    GEMINI_TTS_SUPPORTED_LANGUAGES,
+    GEMINI_TTS_VOICES,
+    GeminiTTSModels,
+    google_tts_voices,
+)
+from daras_ai_v2.speech.intron import (
+    INTRON_TTS_ACCENTS,
+    INTRON_TTS_GENDERS,
+    INTRON_TTS_LANGUAGES,
+)
+from daras_ai_v2.speech.openai import OpenAI_TTS_Models, OpenAI_TTS_Voices
+from daras_ai_v2.speech.openrouter import OPENROUTER_TTS_VOICES, OpenRouterTTSModels
+from daras_ai_v2.speech.sarvam import (
+    SARVAM_TTS_LANGUAGES_BY_MODEL,
+    SARVAM_TTS_SPEAKERS_BY_MODEL,
+    SarvamTTSModels,
+)
+from daras_ai_v2.speech.self_hosted import (
+    BARK_TTS_SUPPORTED_LANGUAGES,
+    MMS_TTS_SUPPORTED_LANGUAGES,
+)
+from daras_ai_v2.speech.sunbird import SUNBIRD_TTS_VOICES
+from daras_ai_v2.speech.translation import TranslationModels
+from daras_ai_v2.speech.tts import (
+    TextToSpeechProviders,
+    tts_supported_languages_by_provider,
+)
+from daras_ai_v2.speech.uberduck import UBERDUCK_VOICES
 from managed_secrets.models import ManagedSecret
 from managed_secrets.widgets import edit_secret_button_with_dialog
 from workspaces.models import Workspace
 
 if typing.TYPE_CHECKING:
-    from google.cloud import texttospeech
     from daras_ai_v2.base import BasePage
-
-
-class TTSProvider(typing.NamedTuple):
-    value: str
-    sample_rate: int
-
-
-class TextToSpeechProviders(TTSProvider, GooeyEnum):
-    GOOGLE_TTS = TTSProvider(value="Google Text-to-Speech", sample_rate=24000)
-    ELEVEN_LABS = TTSProvider(value="Eleven Labs", sample_rate=44100)
-    UBERDUCK = TTSProvider(value="Uberduck.ai", sample_rate=22050)
-    BARK = TTSProvider(value="Bark (suno-ai)", sample_rate=24000)
-    AZURE_TTS = TTSProvider(value="Azure Text-to-Speech", sample_rate=16000)
-    OPEN_AI = TTSProvider(value="OpenAI", sample_rate=24000)
-    GHANA_NLP = TTSProvider(value="GhanaNLP Text-To-Speech", sample_rate=16000)
-    MMS_TTS = TTSProvider(value="MMS TTS (Meta)", sample_rate=16000)
-    SARVAM = TTSProvider(value="Bulbul (Sarvam AI)", sample_rate=24000)
-    GEMINI_TTS = TTSProvider(value="Gemini TTS", sample_rate=24000)
-    INTRON = TTSProvider(value="Sahara v2.5 (Intron)", sample_rate=22050)
-    SUNBIRD = TTSProvider(value="Sunflower TTS (Sunbird AI)", sample_rate=24000)
-    OPENROUTER = TTSProvider(value="OpenRouter", sample_rate=44100)
-
-
-class GeminiTTSModels(GooeyEnum):
-    gemini_3_8_flash_tts = "gemini-3.8-flash-tts"
-    gemini_3_8_flash_lite_tts = "gemini-3.8-flash-lite-tts"
-
-
-class SarvamTTSModels(GooeyEnum):
-    bulbul_v3 = "bulbul:v3"
-    bulbul_v4_flash = "bulbul:v4-flash"
-
-
-class OpenRouterTTSModels(GooeyEnum):
-    eleven_v4 = "elevenlabs/eleven-v4"
-    eleven_v4_turbo = "elevenlabs/eleven-v4-turbo"
-
-
-GEMINI_TTS_VOICES = {
-    "Zephyr": "Bright", "Puck": "Upbeat", "Charon": "Informative", "Kore": "Firm", "Fenrir": "Excitable",
-    "Leda": "Youthful", "Orus": "Firm", "Aoede": "Breezy", "Callirrhoe": "Easy-going", "Autonoe": "Bright",
-    "Enceladus": "Breathy", "Iapetus": "Clear", "Umbriel": "Easy-going", "Algieba": "Smooth", "Despina": "Smooth",
-    "Erinome": "Clear", "Algenib": "Gravelly", "Rasalgethi": "Informative", "Laomedeia": "Upbeat", "Achernar": "Soft",
-    "Alnilam": "Firm", "Schedar": "Even", "Gacrux": "Mature", "Pulcherrima": "Forward", "Achird": "Friendly",
-    "Zubenelgenubi": "Casual", "Vindemiatrix": "Gentle", "Sadachbia": "Lively", "Sadaltager": "Knowledgeable",
-    "Sulafat": "Warm",
-}  # fmt: skip
-
-
-SARVAM_TTS_LANGUAGES = {
-    "en-IN": "English",
-    "bn-IN": "Bengali",
-    "gu-IN": "Gujarati",
-    "hi-IN": "Hindi",
-    "kn-IN": "Kannada",
-    "ml-IN": "Malayalam",
-    "mr-IN": "Marathi",
-    "od-IN": "Odia",
-    "pa-IN": "Punjabi",
-    "ta-IN": "Tamil",
-    "te-IN": "Telugu",
-}
-
-SARVAM_TTS_SPEAKERS = {
-    "shubh": "Shubh", "aditya": "Aditya", "ritu": "Ritu", "priya": "Priya", "neha": "Neha", "rahul": "Rahul",
-    "pooja": "Pooja", "rohan": "Rohan", "simran": "Simran", "kavya": "Kavya", "amit": "Amit", "dev": "Dev",
-    "ishita": "Ishita", "shreya": "Shreya", "ratan": "Ratan", "varun": "Varun", "manan": "Manan", "sumit": "Sumit",
-    "roopa": "Roopa", "kabir": "Kabir", "aayan": "Aayan", "ashutosh": "Ashutosh", "advait": "Advait", "anand": "Anand",
-    "tanya": "Tanya", "tarun": "Tarun", "sunny": "Sunny", "mani": "Mani", "gokul": "Gokul", "vijay": "Vijay",
-    "shruti": "Shruti", "suhani": "Suhani", "mohit": "Mohit", "kavitha": "Kavitha", "rehan": "Rehan", "soham": "Soham",
-    "rupali": "Rupali",
-}  # fmt: skip
-
-BULBUL_V4_LANGUAGES = {
-    code: language
-    for code, language in SARVAM_TTS_LANGUAGES.items()
-    if code not in {"ml-IN", "od-IN"}
-}
-
-SARVAM_TTS_LANGUAGES_BY_MODEL = {
-    SarvamTTSModels.bulbul_v3: SARVAM_TTS_LANGUAGES,
-    SarvamTTSModels.bulbul_v4_flash: BULBUL_V4_LANGUAGES,
-}
-
-SARVAM_TTS_SPEAKERS_BY_MODEL = {
-    SarvamTTSModels.bulbul_v3: SARVAM_TTS_SPEAKERS,
-    SarvamTTSModels.bulbul_v4_flash: {
-        speaker: speaker.replace("_", " ").title() for speaker in BULBUL_V4_SPEAKERS
-    },
-}
-
-
-INTRON_TTS_LANGUAGES = {
-    "af": "Afrikaans",
-    "am": "Amharic",
-    "en": "English",
-    "ha": "Hausa",
-    "ig": "Igbo",
-    "rw": "Kinyarwanda",
-    "lg": "Luganda",
-    "om": "Oromo",
-    "pcm": "Pidgin",
-    "sn": "Shona",
-    "sw": "Swahili",
-    "wo": "Wolof",
-    "yo": "Yoruba",
-}
-
-# https://docs.voice.intron.io/docs/tts/supported-languages-and-accents
-INTRON_TTS_ACCENTS = {
-    "af": ["afrikaans"],
-    "am": ["amharic"],
-    "en": ["afrikaans", "hausa", "igbo", "luganda", "sepedi", "swahili", "setswana", "xhosa", "yoruba", "zulu"],
-    "ha": ["hausa"],
-    "ig": ["igbo"],
-    "rw": ["kinyarwanda"],
-    "lg": ["luganda"],
-    "om": ["oromo"],
-    "pcm": ["pidgin"],
-    "sn": ["shona"],
-    "sw": ["swahili"],
-    "wo": ["wolof"],
-    "yo": ["yoruba"],
-}  # fmt: skip
-
-INTRON_TTS_GENDERS = {"female": "Female", "male": "Male"}
-
-
-UBERDUCK_VOICES = {
-    "Aiden Botha": "b01cf18d-0f10-46dd-adc6-562b599fdae4",
-    "Angus": "7d29a280-8a3e-4c4b-9df4-cbe77e8f4a63",
-    "Damon Edwards Deep": "df71a60f-1294-4cf1-bd5d-a7e6d7350178",
-    "General Herring": "818bc1dd-1d34-4205-81a8-5e32dfec3e2b",
-    "Zeus": "92022a27-75fb-4e15-90ca-95095a82f5ee",
-    "Rose": "e76808ae-e81d-46a1-97cd-29bc3783d25b",
-    "Davo": "23fb3c48-4115-4525-84c8-90dba2c290d6",
-    "Kiwi": "769bdb7a-2763-4e2a-a4e5-d237727e033e",
-    "Bertie": "080e856b-6fcd-4010-bd3a-3bc0712037a3",
-    "Jake Turner": "13c0b24a-abff-4c30-9729-7250844ef314",
-    "Carolyn Samuelson": "60c910d0-d924-4f74-a47c-6c9e44e2bb8b",
-}
-
-
-class OpenAI_TTS_Models(GooeyEnum):
-    gpt_4_o_mini = "gpt-4o-mini-tts"
-    tts_1 = "tts-1"
-    tts_1_hd = "tts-1-hd"
-
-
-class OpenAI_Voice(typing.NamedTuple):
-    label: str
-    voice_id: str
-
-
-class OpenAI_TTS_Voices(OpenAI_Voice, GooeyEnum):
-    alloy = OpenAI_Voice(label="Alloy", voice_id="alloy")
-    ash = OpenAI_Voice(label="Ash", voice_id="ash")
-    coral = OpenAI_Voice(label="Coral", voice_id="coral")
-    echo = OpenAI_Voice(label="Echo", voice_id="echo")
-    sage = OpenAI_Voice(label="Sage", voice_id="sage")
-    shimmer = OpenAI_Voice(label="Shimmer", voice_id="shimmer")
-
-    nova = OpenAI_Voice(label="Nova (TTS only)", voice_id="nova")
-    onyx = OpenAI_Voice(label="Onyx (TTS only)", voice_id="onyx")
-    fable = OpenAI_Voice(label="Fable (TTS only)", voice_id="fable")
-
-    ballad = OpenAI_Voice(label="Ballad (GPT-4o only)", voice_id="ballad")
-    verse = OpenAI_Voice(label="Verse (GPT-4o only)", voice_id="verse")
-    marin = OpenAI_Voice(label="Marin (GPT-4o only)", voice_id="marin")
-    cedar = OpenAI_Voice(label="Cedar (GPT-4o only)", voice_id="cedar")
-
-    @classmethod
-    def supported_voices(cls, model_name: str | None = None):
-        model = OpenAI_TTS_Models.get(model_name)
-        match model:
-            case OpenAI_TTS_Models.gpt_4_o_mini | None:
-                return list(cls)
-            case _:
-                return list(set(cls) - {cls.ballad, cls.verse, cls.marin, cls.cedar})
-
-
-class GHANA_NLP_TTS_LANGUAGES(GooeyEnum):
-    tw = "Twi"
-
-
-# This exists only for backwards compatiblity
-OLD_ELEVEN_LABS_VOICES = { "Rachel": "21m00Tcm4TlvDq8ikWAM", "Clyde": "2EiwWnXFnvU5JabPnv8n", "Domi": "AZnzlk1XvdvUeBnXmlld", "Dave": "CYw3kZ02Hs0563khs1Fj", "Fin": "D38z5RcWu1voky8WS1ja", "Bella": "EXAVITQu4vr4xnSDxMaL", "Antoni": "ErXwobaYiN019PkySvjV", "Thomas": "GBv7mTt0atIp3Br8iCZE", "Charlie": "IKne3meq5aSn9XLyUdCD", "Emily": "LcfcDJNUP1GQjkzn1xUU", "Elli": "MF3mGyEYCl7XYWbV9V6O", "Callum": "N2lVS1w4EtoT3dr4eOWO", "Patrick": "ODq5zmih8GrVes37Dizd", "Harry": "SOYHLrjzK2X1ezoPC6cr", "Liam": "TX3LPaxmHKxFdv7VOQHJ", "Dorothy": "ThT5KcBeYPX3keUQqHPh", "Josh": "TxGEqnHWrfWFTfGW9XjX", "Arnold": "VR6AewLTigWG4xSOukaG", "Charlotte": "XB0fDUnXU5powFXDhCwa", "Matilda": "XrExE9yKIg1WjnnlVkGX", "Matthew": "Yko7PKHZNXotIFUBG7I9", "James": "ZQe5CZNOzWyzPSCn5a3c", "Joseph": "Zlb1dXrM653N07WRdFW3", "Jeremy": "bVMeCyTHy58xNoL34h3p", "Michael": "flq6f7yk4E4fJM5XTYuZ", "Ethan": "g5CIjZEefAph4nQFvHAz", "Gigi": "jBpfuIE2acCO8z3wKNLl", "Freya": "jsCqWAovK2LkecY7zXl4", "Grace": "oWAxZDx7w5VEj9dCyTzz", "Daniel": "onwK4e9ZLuTAKqWW03F9", "Serena": "pMsXgVXv3BLzUgSXRplE", "Adam": "pNInz6obpgDQGcFmaJgB", "Nicole": "piTKgcLEGmPE4e6mEKli", "Jessie": "t0jbNlBVZ17f02VDIeMI", "Ryan": "wViXBPUzp2ZZixB1xQuM", "Sam": "yoZ06aMxZJJ28mfd3POQ", "Glinda": "z9fAnlkpzviPz146aGWa", "Giovanni": "zcAOhNBS3c14rBihAFp1", "Mimi": "zrHiDhphv9ZnVXBqCLjz" }  # fmt:skip
-
-
-ELEVEN_LABS_MODELS = {
-    "eleven_multilingual_v2": "Multilingual V2 - High quality speech in 29 languages",
-    "eleven_turbo_v2": "English V2 - Very low latency text-to-speech",
-    "eleven_monolingual_v1": "English V1 - Low latency text-to-speech",
-    "eleven_multilingual_v1": "Multilingual V1",
-    "eleven_v4": "Eleven V4 - Most expressive speech in 90+ languages",
-}
 
 BARK_ALLOWED_PROMPTS = {
     None: "———",
@@ -240,23 +70,159 @@ BARK_ALLOWED_PROMPTS = {
 }
 
 
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY, version=4)
-def tts_supported_languages_by_provider() -> dict[TextToSpeechProviders, list[str]]:
-    return {
-        TextToSpeechProviders.GOOGLE_TTS: google_tts_language_codes(),
-        TextToSpeechProviders.AZURE_TTS: azure_tts_language_codes(),
-        TextToSpeechProviders.MMS_TTS: MMS_TTS_SUPPORTED_LANGUAGES,
-        TextToSpeechProviders.BARK: [code for _, code in BARK_TTS_SUPPORTED_LANGUAGES],
-        TextToSpeechProviders.ELEVEN_LABS: ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
-        TextToSpeechProviders.OPEN_AI: OPENAI_TTS_SUPPORTED_LANGUAGES,
-        TextToSpeechProviders.UBERDUCK: ["en"],
-        TextToSpeechProviders.GHANA_NLP: ["tw"],
-        TextToSpeechProviders.SARVAM: list(SARVAM_TTS_LANGUAGES),
-        TextToSpeechProviders.GEMINI_TTS: GEMINI_TTS_SUPPORTED_LANGUAGES,
-        TextToSpeechProviders.INTRON: list(INTRON_TTS_LANGUAGES),
-        TextToSpeechProviders.SUNBIRD: list(SUNBIRD_TTS_VOICES),
-        TextToSpeechProviders.OPENROUTER: ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
-    }
+def asr_model_selector(
+    key: str = "asr_model",
+    *,
+    language_filter: str = "",
+    label: str = "###### Speech Recognition Model",
+    use_selectbox: bool = True,
+    **kwargs,
+) -> AsrModels | None:
+    if language_filter:
+        supported_models = [
+            model
+            for model in filter_models_by_language(
+                language_filter, asr_supported_languages
+            )
+            if model not in AsrModels._deprecated()
+        ]
+    else:
+        supported_models = AsrModels
+    model = enum_selector(
+        supported_models,
+        label=label,
+        key=key,
+        use_selectbox=use_selectbox,
+        **kwargs,
+    )
+    if model:
+        return AsrModels[model]
+    else:
+        return None
+
+
+def asr_language_selector(
+    selected_model: AsrModels,
+    label: str = "###### Spoken Language",
+    key: str = "language",
+    *,
+    language_filter: str = "",
+    sort_by: str | None = None,
+):
+    # don't show language selector for models with forced language
+    forced_lang = selected_model and selected_model.value.forced_language
+    if forced_lang:
+        gui.session_state[key] = forced_lang
+        return forced_lang
+
+    allow_none = (
+        selected_model and selected_model.supports_auto_detect() and not language_filter
+    )
+
+    options = list(asr_supported_languages.get(selected_model, []))
+    if language_filter:
+        # filter the languages to show dialects only from selected languages
+        options = filter_languages(language_filter, options)
+    else:
+        sort_language_options(options, sort_by)
+
+    # handle non-canonical language codes
+    old_lang = gui.session_state.get(key)
+    if old_lang:
+        try:
+            gui.session_state[key] = normalised_lang_in_collection(old_lang, options)
+        except UserError:
+            gui.session_state[key] = None
+
+    return gui.selectbox(
+        label=label,
+        key=key,
+        format_func=lang_format_func,
+        options=options,
+        allow_none=allow_none,
+    )
+
+
+def translation_model_selector(
+    key: str = "translation_model",
+    allow_none: bool = True,
+    *,
+    language_filter: str = "",
+    asr_model: AsrModels | None = None,
+) -> TranslationModels | None:
+    from daras_ai_v2.enum_selector_widget import enum_selector
+
+    if language_filter:
+        supported_models = filter_models_by_language(
+            language_filter, TranslationModels.target_languages_by_model()
+        )
+    else:
+        supported_models = [
+            model for model in TranslationModels if not model.is_asr_model
+        ]
+
+    # insert in-built model if available
+    in_built_option = TranslationModels.get(asr_model.name) if asr_model else None
+    if in_built_option and in_built_option not in supported_models:
+        supported_models.append(in_built_option)
+
+    # @TODO set state to inbuilt model if some other value is set
+    # prev_model = gui.session_state.get(key)
+    # if in_built_option and prev_model != in_built_option:
+    #     gui.session_state[key] = in_built_option
+
+    if not supported_models:
+        gui.session_state[key] = None
+        gui.error("No translation model available for the selected language.", icon="⚠️")
+        return
+
+    # Select the model using enum_selector
+    model = enum_selector(
+        supported_models,
+        "###### Translation Model",
+        allow_none=allow_none,
+        use_selectbox=True,
+        key=key,
+    )
+    if model:
+        return TranslationModels[model]
+    else:
+        return None
+
+
+def translation_language_selector(
+    *,
+    model: TranslationModels | None,
+    label: str,
+    key: str,
+    language_filter: str = "",
+    sort_by: str | None = None,
+    **kwargs,
+) -> str | None:
+    if not model:
+        gui.session_state[key] = None
+        return
+
+    allow_none = (
+        kwargs.pop("allow_none", None)
+        and model.supports_auto_detect
+        and not language_filter
+    )
+
+    options = list(model.supported_target_languages())
+    if language_filter:
+        options = filter_languages(language_filter, options)
+    else:
+        sort_language_options(options, sort_by)
+
+    return gui.selectbox(
+        label=label,
+        key=key,
+        format_func=lang_format_func,
+        options=options,
+        allow_none=allow_none,
+        **kwargs,
+    )
 
 
 def text_to_speech_provider_selector(page, *, language_filter: str | None = None):
@@ -596,35 +562,6 @@ def azure_tts_settings():
     )
 
 
-def azure_tts_language_codes() -> list[str]:
-    if not settings.AZURE_SPEECH_KEY:
-        return []
-    return sorted({voice["Locale"] for voice in azure_tts_voices().values()})
-
-
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
-def azure_tts_voices() -> dict[str, dict[str, str]]:
-    # E.g., {"af-ZA-AdriNeural": {
-    #     "Name": "Microsoft Server Speech Text to Speech Voice (af-ZA, AdriNeural)",
-    #     "DisplayName": "Adri",
-    #     "LocalName": "Adri",
-    #     "ShortName": "af-ZA-AdriNeural",
-    #     "Gender": "Female",
-    #     "Locale": "af-ZA",
-    #     "LocaleName": "Afrikaans (South Africa)",
-    #     "SampleRateHertz": "48000",
-    #     "VoiceType": "Neural",
-    #     "Status": "GA",
-    #     "WordsPerMinute": "147",
-    # }}
-    res = requests.get(
-        str(furl(settings.AZURE_TTS_ENDPOINT) / "/cognitiveservices/voices/list"),
-        headers=azure_auth_header(),
-    )
-    raise_for_status(res)
-    return {voice.get("ShortName", "Unknown"): voice for voice in res.json()}
-
-
 def bark_selector(*, language_filter: str = ""):
     voice_options = list(BARK_ALLOWED_PROMPTS)
     if language_filter:
@@ -908,48 +845,8 @@ def elevenlabs_settings():
         )
 
 
-def google_tts_language_codes() -> list[str]:
-    import google.auth.exceptions
-
-    try:
-        return sorted(
-            {voice.language_codes[0] for voice in google_tts_voices().values()}
-        )
-    except google.auth.exceptions.DefaultCredentialsError:
-        return []
-
-
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY, version=2)
-def google_tts_voices() -> dict[str, "texttospeech.Voice"]:
-    from google.cloud import texttospeech
-
-    voices: list[texttospeech.Voice] = list(
-        texttospeech.TextToSpeechClient().list_voices().voices
-    )
-    voices.sort(key=_voice_sort_key)
-    return {voice.name: voice for voice in voices}
-
-
 def _pretty_voice(voice) -> str:
     return f"{voice.name} ({voice.ssml_gender.name.capitalize()})"
-
-
-_lang_code_sort = ["en-US", "en-IN", "en-GB", "en-AU"]
-
-
-def _voice_sort_key(voice: "texttospeech.Voice"):
-    try:
-        lang_index = _lang_code_sort.index(voice.language_codes[0])
-    except ValueError:
-        lang_index = len(_lang_code_sort)
-    return (
-        # sort by lang code
-        lang_index,
-        # put wavenet first
-        1 - ("Wavenet" in voice.name),
-        # sort alphabetically
-        voice.name,
-    )
 
 
 _elevenlabs_category_order = {
