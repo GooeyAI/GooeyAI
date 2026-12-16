@@ -19,7 +19,6 @@ from routers.base_auth import (
 )
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import sidebar_page_wrapper, get_og_url_path
-from workspaces.widgets import SESSION_SELECTED_WORKSPACE
 
 # mirrors django.contrib.auth
 SESSION_KEY = "_auth_user_id"
@@ -159,19 +158,12 @@ def authenticate_or_signup(*, email: str, password: str) -> AppUser | None:
 
 def login_user(request: fastapi.Request, user: AppUser):
     """Mirrors django.contrib.auth.login() on top of starlette's cookie sessions"""
-    session_auth_hash = user.get_session_auth_hash()
-    if SESSION_KEY in request.session and (
-        request.session[SESSION_KEY] != str(user.pk)
-        or not session_hash_compare(request.session, session_auth_hash)
-    ):
-        # To avoid reusing another user's session, create a new, empty
-        # session if the existing session corresponds to a different
-        # authenticated user.
-        request.session.clear()
-    # let the first page load pick the default workspace for this user
-    request.session.pop(SESSION_SELECTED_WORKSPACE, None)
+    # start from an empty session, like logout leaves it: nothing from the
+    # anonymous or previous user carries over, and the first page load picks
+    # the default workspace for this user
+    request.session.clear()
     request.session[SESSION_KEY] = str(user.pk)
-    request.session[HASH_SESSION_KEY] = session_auth_hash
+    request.session[HASH_SESSION_KEY] = user.get_session_auth_hash()
 
     user.last_login_at = timezone.now()
     user.save(update_fields=["last_login_at"])

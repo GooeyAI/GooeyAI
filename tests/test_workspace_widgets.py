@@ -146,7 +146,7 @@ def test_handle_workspace_switch_stores_parsed_workspace_id():
     assert session[SESSION_SELECTED_WORKSPACE] == 42
 
 
-def test_login_resets_selected_workspace(transactional_db, monkeypatch):
+def test_firebase_login_starts_a_fresh_session(transactional_db, monkeypatch):
     """Firebase login (Google, email and SSO all go through here) upgrades anonymous
     users in place, so a workspace picked while anonymous would otherwise stick."""
     from routers import firebase_auth
@@ -156,8 +156,41 @@ def test_login_resets_selected_workspace(transactional_db, monkeypatch):
         "create_session_cookie",
         lambda token, expires_in: "session-cookie",
     )
-    session = {SESSION_SELECTED_WORKSPACE: 42}
-    request = Request(
+    session = _stale_session()
+
+    firebase_auth.start_login_session(
+        _login_request(session), b"token", SimpleNamespace(uid="new-sso-user")
+    )
+
+    assert session == {firebase_auth.FIREBASE_SESSION_COOKIE: "session-cookie"}
+
+
+def test_local_login_starts_a_fresh_session(transactional_db, force_authentication):
+    from routers import local_auth
+
+    user = force_authentication
+    session = _stale_session()
+
+    local_auth.login_user(_login_request(session), user)
+
+    assert session == {
+        local_auth.SESSION_KEY: str(user.pk),
+        local_auth.HASH_SESSION_KEY: user.get_session_auth_hash(),
+    }
+
+
+def _stale_session() -> dict:
+    """What a browser can carry into sign-in: an anonymous user's pick of workspace,
+    and state left by whoever used it before."""
+    return {
+        SESSION_SELECTED_WORKSPACE: 42,
+        "anonymous_user": {"uid": "anon"},
+        "__user__elevenlabs_api_key": "someone-elses-key",
+    }
+
+
+def _login_request(session: dict) -> Request:
+    return Request(
         {
             "type": "http",
             "method": "POST",
@@ -167,9 +200,3 @@ def test_login_resets_selected_workspace(transactional_db, monkeypatch):
             "session": session,
         }
     )
-
-    firebase_auth.start_login_session(
-        request, b"token", SimpleNamespace(uid="new-sso-user")
-    )
-
-    assert SESSION_SELECTED_WORKSPACE not in session
