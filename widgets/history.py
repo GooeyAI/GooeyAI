@@ -26,7 +26,7 @@ from routers.root import get_og_url_path, sidebar_page_wrapper
 from widgets.surface_filters import (
     DEFAULT_SURFACE,
     SURFACE_ICONS,
-    can_list_workspace_runs,
+    WORKSPACE_SHARED_SURFACES,
     parse_surface,
     surface_label,
     visible_surfaces,
@@ -75,7 +75,7 @@ def render(
         raise gui.RedirectException(_surface_href(DEFAULT_SURFACE, workflow))
 
     workspace = get_current_workspace(user, request.session)
-    mine_only = _is_mine_only(user, workspace, surface, request)
+    mine_only = _is_mine_only(workspace, surface, request)
     cards, load_more_href = _load_history(
         user=user,
         workspace=workspace,
@@ -100,13 +100,12 @@ def render(
 
 
 def _is_mine_only(
-    user: AppUser,
     workspace: Workspace,
     surface: SavedRun.Surface,
     request: Request,
 ) -> bool:
     # ?for=all is ignored wherever the toggle isn't offered
-    if not _can_list_teammates_runs(user, workspace, surface):
+    if not _can_list_teammates_runs(workspace, surface):
         return True
     return request.query_params.get(OWNER_PARAM, OWNER_ME) != OWNER_ALL
 
@@ -118,7 +117,7 @@ def _build_owner_options(
     workflow: Workflow | None,
     mine_only: bool,
 ) -> list[SurfaceTabData]:
-    if not _can_list_teammates_runs(user, workspace, surface):
+    if not _can_list_teammates_runs(workspace, surface):
         return []
     photo_url = escape_html(user.get_photo())
     return [
@@ -144,11 +143,9 @@ def _build_owner_options(
     ]
 
 
-def _can_list_teammates_runs(
-    user: AppUser, workspace: Workspace, surface: SavedRun.Surface
-) -> bool:
+def _can_list_teammates_runs(workspace: Workspace, surface: SavedRun.Surface) -> bool:
     # a personal workspace holds nobody else's runs, so there is nothing to choose between
-    return not workspace.is_personal and can_list_workspace_runs(user, surface)
+    return not workspace.is_personal and surface in WORKSPACE_SHARED_SURFACES
 
 
 def parse_workflow(slug: str) -> Workflow | None:
