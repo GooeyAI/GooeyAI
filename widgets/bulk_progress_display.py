@@ -45,8 +45,7 @@ def render_bulk_runner_progress(
         BulkProgressCardProps(
             snapshot=snapshot,
             rerun_all_key="-submit-workflow",
-            # older runs didn't save their sub runs, so they can only be re-run in full
-            resume_key=resume_key if session.get("sub_run_urls") else None,
+            resume_key=resume_key,
         )
     )
 
