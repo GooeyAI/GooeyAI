@@ -70,11 +70,35 @@ def test_restarted_job_keeps_finished_evaluation(bulk_run):
     assert submitted == [*ROWS, "eval"]
 
     _, submitted = bulk_run(with_eval=True, restart=sr)
-    assert submitted == []
 
-    # the outputs might have changed, so a resumed run evaluates again
-    _, submitted = bulk_run(with_eval=True, resume_from=sr)
+    assert submitted == []
+    assert sr.state["bulk_progress"]["credits_used"] == 40
+
+
+def test_retry_runs_only_the_failed_evaluation(bulk_run):
+    prev_sr, _ = bulk_run(with_eval=True, failing={"eval"})
+    assert prev_sr.state["bulk_progress"]["failed_eval_runs"] == 1
+
+    sr, submitted = bulk_run(with_eval=True, resume_from=prev_sr)
+
     assert submitted == ["eval"]
+    assert sr.state["bulk_progress"].get("failed_eval_runs", 0) == 0
+    assert sr.state["bulk_progress"]["credits_used"] == 10
+
+    # nothing failed, so there is nothing left to run or pay for
+    sr, submitted = bulk_run(with_eval=True, resume_from=sr)
+    assert submitted == []
+    assert sr.state["bulk_progress"]["credits_used"] == 0
+
+
+def test_retrying_a_failed_row_evaluates_again(bulk_run):
+    prev_sr, _ = bulk_run(with_eval=True, failing={"second"})
+    assert prev_sr.state["bulk_progress"].get("failed_eval_runs", 0) == 0
+
+    # the finished evaluation scored the old outputs
+    _, submitted = bulk_run(with_eval=True, resume_from=prev_sr)
+
+    assert submitted == ["second", "eval"]
 
 
 def test_two_copies_of_a_job_share_the_same_sub_run(bulk_run):

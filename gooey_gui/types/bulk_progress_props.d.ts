@@ -31,6 +31,7 @@ export interface BulkProgressCounts {
 export interface BulkProgressCompletionInfo {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;
@@ -44,6 +45,7 @@ export interface BulkProgressCompletionInfo {
 export interface BulkProgress {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;
@@ -70,6 +72,7 @@ export interface BulkProgress {
 export interface BulkProgressSnapshot {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;

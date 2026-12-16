@@ -11,6 +11,19 @@ describe("the resume button", () => {
     expect(resumeLabel({ run_state: "complete" })).toBeNull();
   });
 
+  it("retries failed evals once all the runs have succeeded", () => {
+    expect(resumeLabel({ run_state: "complete", failed_eval_runs: 1 })).toBe(
+      "Retry 1 evaluation"
+    );
+    expect(
+      resumeLabel({
+        run_state: "complete",
+        failed_unit_runs: 2,
+        failed_eval_runs: 1,
+      })
+    ).toBe("Retry 2 failed");
+  });
+
   it("resumes a stopped run, even if only its evals were left", () => {
     expect(resumeLabel({ run_state: "stopped" })).toBe("Resume");
   });

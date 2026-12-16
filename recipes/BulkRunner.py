@@ -484,12 +484,7 @@ To understand what each field represents, check out our [API docs](https://api.g
                         request_body=request_body,
                         arr_len=arr_len,
                         workflow_run_time_seconds=state["run_time"],
-                        # sub runs from the bulk run being resumed were already paid for
-                        workflow_credits=(
-                            sr.price
-                            if sr.created_at >= self.current_sr.created_at
-                            else 0
-                        ),
+                        workflow_credits=self.get_sub_run_credits(sr),
                         error_msg=sr.error_msg,
                     )
 
@@ -521,7 +516,11 @@ To understand what each field represents, check out our [API docs](https://api.g
             )
             self.wait_for_sub_run(sr)
             response.eval_runs.append(sr.get_app_url())
-            yield progress.eval_completed(response, eval_credits=sr.price)
+            yield progress.eval_completed(
+                response,
+                eval_credits=self.get_sub_run_credits(sr),
+                failed=bool(sr.error_msg or sr.is_cancelled),
+            )
 
         progress.evals_completed(response)
 
@@ -574,6 +573,12 @@ To understand what each field represents, check out our [API docs](https://api.g
 
         if sr.run_status:
             sr.wait_for_celery_result(app.AsyncResult(sr.celery_task_id))
+
+    def get_sub_run_credits(self, sr: SavedRun) -> int:
+        # sub runs from the bulk run being resumed were already paid for
+        if sr.created_at < self.current_sr.created_at:
+            return 0
+        return sr.price
 
     def render_run_url_inputs(self, key: str, del_key: str, d: dict):
         from daras_ai_v2.all_pages import all_home_pages
@@ -665,13 +670,15 @@ def link_successful_sub_runs(
     if prev_progress.get("total_unit_runs") != total_unit_runs:
         return
     prev_links = prev_sr.bulk_sub_runs.filter(
-        # evaluations have to run again on the new outputs
-        position__lt=total_unit_runs,
         sub_run__error_msg="",
         sub_run__run_status="",
         # a cancelled run has neither an error nor a status
         sub_run__is_cancelled=False,
     )
+    workflow_links = prev_links.filter(position__lt=total_unit_runs)
+    if workflow_links.count() < total_unit_runs:
+        # some outputs will change, so the evaluations have to run again
+        prev_links = workflow_links
     BulkSubRun.objects.bulk_create(
         [
             BulkSubRun(

@@ -42,6 +42,7 @@ class BulkProgressCounts(BulkProgressUnitCounts):
 class BulkProgressCompletionInfo(BaseModel):
     credits_used: int | None = None
     total_eval_runs: int | None = None
+    failed_eval_runs: int = 0
     last_completed_workflow_title: str | None = None
     last_completed_workflow_url: str | None = None
     last_completed_run_time_seconds: float | None = None

@@ -117,11 +117,14 @@ class BulkProgressTracker:
         response,
         *,
         eval_credits: int | None,
+        failed: bool,
     ) -> str | None:
         self.credits_used += eval_credits or 0
         if not self.snapshot:
             return None
 
+        if failed:
+            self.snapshot.failed_eval_runs += 1
         self.snapshot.credits_used = self.credits_used
         response.bulk_progress = self.snapshot
         return f"{bulk_progress_percent(self.snapshot)}% Completed"

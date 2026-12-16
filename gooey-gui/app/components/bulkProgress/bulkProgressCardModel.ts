@@ -98,12 +98,11 @@ export function snapshotTicksElapsed(snapshot: BulkProgressSnapshot): boolean {
 }
 
 function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
-  const failedRuns = snapshot.failed_unit_runs;
   return {
     kind: "complete",
     title: "Bulk run complete",
     totalRuns: snapshot.total_unit_runs,
-    runsCaption: failedRuns ? `${failedRuns} failed` : "all completed",
+    runsCaption: failureCaption(snapshot) ?? "all completed",
     totalRows: snapshot.total_rows,
     rowsCaption: `× ${snapshot.total_workflows} workflows`,
     totalTime:
@@ -115,8 +114,33 @@ function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
       snapshot.credits_used != null ? String(snapshot.credits_used) : "-",
     averageCredits: formatAverageCredits(snapshot),
     showRerun: true,
-    resumeLabel: failedRuns ? `Retry ${failedRuns} failed` : null,
+    resumeLabel: retryLabel(snapshot),
   };
+}
+
+function failureCaption(snapshot: BulkProgressSnapshot): string | null {
+  if (snapshot.failed_unit_runs) {
+    return `${snapshot.failed_unit_runs} failed`;
+  }
+  if (snapshot.failed_eval_runs) {
+    return `${pluralizeEvals(snapshot.failed_eval_runs)} failed`;
+  }
+  return null;
+}
+
+function retryLabel(snapshot: BulkProgressSnapshot): string | null {
+  // retrying failed runs also runs all the evals again
+  if (snapshot.failed_unit_runs) {
+    return `Retry ${snapshot.failed_unit_runs} failed`;
+  }
+  if (snapshot.failed_eval_runs) {
+    return `Retry ${pluralizeEvals(snapshot.failed_eval_runs)}`;
+  }
+  return null;
+}
+
+function pluralizeEvals(count: number): string {
+  return count === 1 ? "1 evaluation" : `${count} evaluations`;
 }
 
 function buildEvaluatingModel(
