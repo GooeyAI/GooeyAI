@@ -10,7 +10,7 @@ from bots.models import Workflow, SavedRun
 from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import icons
 from daras_ai_v2 import breadcrumbs
-from daras_ai_v2.base import BasePage, RecipeRunState, StateKeys
+from daras_ai_v2.base import BasePage, StateKeys
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.doc_search_settings_widgets import (
     bulk_documents_uploader,
@@ -19,7 +19,6 @@ from daras_ai_v2.doc_search_settings_widgets import (
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import HttpUrlStr
-from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.vector_search import (
     download_content_bytes,
     doc_url_to_file_metadata,
@@ -38,8 +37,6 @@ from recipes.DocSearch import render_documents
 from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
     bulk_eco_cost_row,
-    bulk_eco_cost_rows_for_past_run,
-    make_unique_workflow_label,
     render_bulk_eco_costs,
 )
 from widgets.bulk_progress_display import render_bulk_runner_progress
@@ -270,7 +267,11 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
         )
-        render_bulk_eco_costs(self._eco_costs())
+        try:
+            render_bulk_eco_costs(gui.session_state.get("eco_costs"))
+        except Exception as e:
+            # an extra on this page, so it must not hide the run's results
+            capture_exception(e)
 
         eval_runs = gui.session_state.get("eval_runs")
 
@@ -304,30 +305,6 @@ To understand what each field represents, check out our [API docs](https://api.g
                     "</span><br>"
                 )
                 gui.data_table(file)
-
-    def _eco_costs(self) -> list[dict] | None:
-        eco_costs = gui.session_state.get("eco_costs")
-        if eco_costs is not None or self.get_run_state(gui.session_state) in {
-            RecipeRunState.starting,
-            RecipeRunState.running,
-        }:
-            return eco_costs
-        sr = self.current_sr
-        if (
-            not sr
-            or not sr.state.get("output_documents")
-            or not sr.state.get("run_urls")
-            or not (sr.state.get("output_columns") or {}).get("run_url")
-        ):
-            return None
-        return gui.run_in_thread(
-            eco_costs_for_past_run,
-            args=[sr],
-            placeholder="##### 🌱 Eco Cost\n\nCalculating eco cost...",
-            cache=True,
-            key=f"eco_costs_for_past_run/{sr.uid}/{sr.run_id}",
-            ex=600,
-        )
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -412,7 +389,7 @@ To understand what each field represents, check out our [API docs](https://api.g
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
 
-                    workflow_label = make_unique_workflow_label(
+                    workflow_label = _make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),
                         used_workflow_labels,
                     )
@@ -585,20 +562,14 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
 
 
-def eco_costs_for_past_run(bulk_sr: SavedRun) -> list[dict]:
-    """Runs off the UI thread. Errors are caught here so they are never cached."""
-    try:
-        return _cached_eco_costs_for_past_run(bulk_sr.pk)
-    except Exception as e:
-        capture_exception(e)
-        return []
-
-
-@redis_cache_decorator(ex=60 * 60)
-def _cached_eco_costs_for_past_run(bulk_sr_id: int) -> list[dict]:
-    bulk_sr = SavedRun.objects.get(pk=bulk_sr_id)
-    dfs = map_parallel(read_df_any, bulk_sr.state["output_documents"])
-    return [row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)]
+def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
+    label = title
+    suffix = 2
+    while label in used_labels:
+        label = f"{title} - {suffix}"
+        suffix += 1
+    used_labels.add(label)
+    return label
 
 
 def build_requests_for_df(df, request, df_ix, arr_len, array_columns):

@@ -3,7 +3,7 @@ as a table and as charts that compare the workflows side by side.
 
 Each sub-run's estimate is recorded on the response as it finishes, so the
 summary fills in live and survives without recomputing every sub-run on read.
-For older bulk runs, only count validated sub-run links in the output CSV.
+Bulk runs from before this was recorded don't show an eco cost.
 """
 
 from __future__ import annotations
@@ -15,14 +15,14 @@ from collections import Counter
 
 import gooey_gui as gui
 from pydantic import BaseModel, Field
+from sentry_sdk import capture_exception
 
 from daras_ai_v2 import settings
 from gooey_gui.types.eco_label_props import EcoCostProps
-from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost, run_eco_costs
+from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
 from widgets.plotly_theme import apply_consistent_styling
 
 if typing.TYPE_CHECKING:
-    import pandas as pd
     import plotly.graph_objects as go
 
     from bots.models import SavedRun
@@ -90,58 +90,12 @@ def bulk_eco_cost_row(
     eco = run_eco_cost(sr)
     if not eco:
         return None
-    return _eco_row(eco, workflow, sr.get_app_url(), row, workflow_url)
-
-
-def bulk_eco_cost_rows_for_past_run(
-    bulk_sr: SavedRun, dfs: typing.Iterable[pd.DataFrame]
-) -> list[BulkEcoCostRow]:
-    """Only consider linked runs. Concurrent bulk jobs can share a workflow."""
-    import yarl
-
-    from bots.models import SavedRun
-    from daras_ai_v2.workflow_url_input import url_to_runs
-
-    column = (bulk_sr.state.get("output_columns") or {}).get("run_url")
-    workflows = bulk_sr.state.get("run_urls") or []
-    if not column or not workflows:
-        return []
-
-    links = {}
-    for label, url, row in bulk_run_urls_from_output(
-        dfs, column, allow_bare=len(workflows) == 1
-    ):
-        try:
-            query = yarl.URL(url).query
-        except ValueError:
-            continue
-        run_id = query.get("run_id")
-        if run_id and query.get("uid") == bulk_sr.uid:
-            links.setdefault(run_id, (label, url, row))
-    if not links:
-        return []
-
-    parent_ids = {url_to_runs(url)[1].id for url in workflows}
-    saved_runs = {
-        sr.run_id: sr.pk
-        for sr in SavedRun.objects.filter(
-            run_id__in=links.keys(),
-            uid=bulk_sr.uid,
-            workspace_id=bulk_sr.workspace_id,
-            parent_id__in=parent_ids,
-            surface=SavedRun.Surface.bulk,
-            # Reject links carried over from a previous bulk output.
-            created_at__gte=bulk_sr.created_at,
-            created_at__lte=bulk_sr.updated_at,
-        )
-        if sr.get_app_url() == links[sr.run_id][1]
-    }
-    estimates = run_eco_costs(list(saved_runs.values()))
-    rows = []
-    for run_id, (label, url, row) in links.items():
-        if run_id in saved_runs and (eco := estimates.get(saved_runs[run_id])):
-            rows.append(_eco_row(eco, label, url, row))
-    return rows
+    try:
+        return _eco_row(eco, workflow, sr.get_app_url(), row, workflow_url)
+    except Exception as e:
+        # a missing estimate must not stop the bulk run
+        capture_exception(e)
+        return None
 
 
 def _eco_row(
@@ -171,51 +125,22 @@ def _eco_row(
     )
 
 
-def bulk_run_urls_from_output(
-    dfs: typing.Iterable[pd.DataFrame], column: str, *, allow_bare: bool
-) -> typing.Iterator[tuple[str, str, int]]:
-    """Prefer generated columns over a Run URL copied from the input."""
-    suffix = f") {column}"
-    offset = 0
-    for df in dfs:
-        columns = {
-            col: col[1 : -len(suffix)]
-            for col in df.columns
-            if col.startswith("(") and col.endswith(suffix)
-        }
-        if not columns and allow_bare and column in df.columns:
-            columns = {column: "1"}
-        for col, label in columns.items():
-            for row, url in enumerate(df[col], start=offset + 1):
-                if isinstance(url, str) and url:
-                    yield label, url, row
-        offset += len(df)
-
-
-def make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
-    label = title
-    suffix = 2
-    while label in used_labels:
-        label = f"{title} - {suffix}"
-        suffix += 1
-    used_labels.add(label)
-    return label
-
-
 def render_bulk_eco_costs(rows: list[dict] | None) -> None:
     if not rows:
         return
     rows = [BulkEcoCostRow.model_validate(r) for r in rows]
     summaries = summarize_bulk_eco_costs(rows)
     help_text = f"""
-Each workflow's average includes only runs with estimates. A run can cover multiple input rows. **Lower values are better.**
+Estimated environmental impact of each workflow, shown as the mean per run. **Lower values are better.**
+
+The mean includes only runs with estimates. A run can cover multiple input rows.
 
 - **Range (in brackets):** The actual value is likely to fall within this range.
 - **Confidence:** Reliability of the estimate.
 
 Estimates are based on language model usage only. <a target="_blank" href="{settings.ECO_COST_METHODOLOGY_URL}">View the EcoCost methodology</a>.
 """
-    gui.write("##### 🌱 Eco Cost · Average per run", help=help_text)
+    gui.write("##### 🌱 Eco Cost · Aggregate: Mean", help=help_text)
     gui.data_table(bulk_eco_cost_table(summaries))
     _render_eco_charts(summaries, rows)
     # separates it from the bulk run's results below
