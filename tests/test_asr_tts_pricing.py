@@ -176,8 +176,9 @@ def test_asr_models_have_a_price_row(asr_tts_pricing):
     [
         # $0.17 a minute
         ("intron", "17 credits per minute of audio (Intron Voice)"),
-        ("sravaani_v1", "Billed by the GPU time of the transcription"),
-        ("whisper_large_v2", "Billed by the GPU time of the transcription"),
+        ("sravaani_v1", "1.83 credits per minute of GPU time (SraVaani 1.0)"),
+        ("mms_1b_all", "6.12 credits per minute of GPU time (MMS 1B)"),
+        ("whisper_large_v2", "Billed by GPU time"),
         # no published price
         ("ghana_nlp_asr_v2", "1 credit for 25 words ≈ 0.04 per word"),
     ],
