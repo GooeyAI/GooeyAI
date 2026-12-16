@@ -46,7 +46,24 @@ describe("the resume button", () => {
   });
 });
 
+describe("a completed run", () => {
+  it("doesn't look successful when runs or evals failed", () => {
+    expect(title({})).toBe("Bulk run complete");
+    for (const failures of [{ failed_unit_runs: 4 }, { failed_eval_runs: 1 }]) {
+      expect(title(failures)).toBe("Bulk run completed with errors");
+    }
+  });
+});
+
+function title(snapshot: Partial<BulkProgressSnapshot>) {
+  return cardModel({ run_state: "complete", ...snapshot }).title;
+}
+
 function resumeLabel(snapshot: Partial<BulkProgressSnapshot>) {
+  return cardModel(snapshot).resumeLabel;
+}
+
+function cardModel(snapshot: Partial<BulkProgressSnapshot>) {
   return buildCardModel(
     {
       completed_unit_runs: 3,
@@ -60,5 +77,5 @@ function resumeLabel(snapshot: Partial<BulkProgressSnapshot>) {
       ...snapshot,
     } as BulkProgressSnapshot,
     null
-  ).resumeLabel;
+  );
 }

@@ -29,6 +29,7 @@ export type DetailDisplay = {
 export type CompleteCardModel = {
   kind: "complete";
   title: string;
+  hasFailures: boolean;
   totalRuns: number;
   runsCaption: string;
   totalRows: number;

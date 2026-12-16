@@ -24,10 +24,19 @@ export function BulkProgressCard({
 
   if (model.kind === "complete") {
     return (
-      <div className="bulk-progress-card bulk-progress-card-complete">
+      <div
+        className={`bulk-progress-card bulk-progress-card-complete${
+          model.hasFailures ? " bulk-progress-card-complete-warning" : ""
+        }`}
+      >
         <div className="bulk-progress-complete-header">
           <span className="bulk-progress-status-icon">
-            <i className="fa-solid fa-check" />
+            <i
+              aria-hidden="true"
+              className={`fa-solid ${
+                model.hasFailures ? "fa-exclamation" : "fa-check"
+              }`}
+            />
           </span>
           <div>
             <div className="bulk-progress-kicker">

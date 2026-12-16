@@ -33,8 +33,15 @@
 }
 
 .bulk-progress-card-complete {
+  --bulk-progress-accent: #3f9438;
   background: #edf7e9;
   border-color: #bdddb8;
+}
+
+.bulk-progress-card-complete-warning {
+  --bulk-progress-accent: #9d7b1f;
+  background: #fff7d8;
+  border-color: #f0dc92;
 }
 
 .bulk-progress-main {
@@ -408,7 +415,7 @@
 }
 
 .bulk-progress-status-icon {
-  background: #3f9438;
+  background: var(--bulk-progress-accent);
   border-radius: 50%;
   color: #fff;
   display: grid;

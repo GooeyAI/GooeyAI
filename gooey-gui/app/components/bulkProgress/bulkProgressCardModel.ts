@@ -98,11 +98,13 @@ export function snapshotTicksElapsed(snapshot: BulkProgressSnapshot): boolean {
 }
 
 function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
+  const failures = failureCaption(snapshot);
   return {
     kind: "complete",
-    title: "Bulk run complete",
+    title: failures ? "Bulk run completed with errors" : "Bulk run complete",
+    hasFailures: !!failures,
     totalRuns: snapshot.total_unit_runs,
-    runsCaption: failureCaption(snapshot) ?? "all completed",
+    runsCaption: failures ?? "all completed",
     totalRows: snapshot.total_rows,
     rowsCaption: `× ${snapshot.total_workflows} workflows`,
     totalTime:
