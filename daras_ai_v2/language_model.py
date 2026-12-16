@@ -961,6 +961,11 @@ def chat_completion_msg_to_responses_input_msg(msg: dict) -> list[dict]:
                 case "image_url":
                     part["type"] = "input_image"
                     part["image_url"] = part["image_url"]["url"]
+                case "input_audio":
+                    audio = part.pop("input_audio")
+                    part["audio_url"] = (
+                        f"data:audio/{audio['format']};base64,{audio['data']}"
+                    )
                 case "text":
                     part["type"] = "input_text"
 
