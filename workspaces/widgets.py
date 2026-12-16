@@ -36,26 +36,22 @@ def handle_workspace_switch(session: dict):
 
 
 def get_current_workspace(user: AppUser, session: dict) -> Workspace:
-    try:
-        workspace = next(
-            w
-            for w in user.cached_workspaces
-            if w.id == session[SESSION_SELECTED_WORKSPACE]
-        )
-    except (KeyError, StopIteration):
-        workspace = get_default_workspace(user)
-        set_current_workspace(session, workspace.id)
+    selected_id = session.get(SESSION_SELECTED_WORKSPACE)
+    # a fresh sign-in lands in the newest team workspace the user belongs to,
+    # falling back to their personal workspace when they have none
+    default_workspace = None
 
-    return workspace
-
-
-def get_default_workspace(user: AppUser) -> Workspace:
-    """A fresh sign-in lands in the newest team workspace the user belongs to,
-    falling back to their personal workspace when they have none."""
     for workspace in user.cached_workspaces:
-        if not workspace.is_personal:
+        if workspace.id == selected_id:
             return workspace
-    return user.get_or_create_personal_workspace()[0]
+        if default_workspace is None and not workspace.is_personal:
+            default_workspace = workspace
+
+    if default_workspace is None:
+        default_workspace = user.get_or_create_personal_workspace()[0]
+
+    set_current_workspace(session, default_workspace.id)
+    return default_workspace
 
 
 def set_current_workspace(session: dict, workspace_id: int):
