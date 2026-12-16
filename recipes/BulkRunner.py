@@ -115,6 +115,14 @@ List of URLs to the evaluation runs that you requested.
             """,
         )
 
+        failed_rows: list[list[int]] | None = Field(
+            None,
+            title="Failed Rows",
+            description="""
+For each output document, the (0-based) rows that had a workflow run fail.
+            """,
+        )
+
     def render_form_v2(self):
         gui.write(
             f"##### {field_title(self.RequestModel, 'run_urls')}",
@@ -293,14 +301,16 @@ To understand what each field represents, check out our [API docs](https://api.g
             gui.set_session_state(_backup)
         else:
             files = gui.session_state.get("output_documents", [])
-            for file in files:
+            failed_rows = gui.session_state.get("failed_rows") or []
+            for doc_ix, file in enumerate(files):
                 gui.html(
                     '<span class="float-end">'
                     '<i class="fa fa-file-csv"></i>'
                     f' <a href="{file}" target="_blank">Download</a>'
                     "</span><br>"
                 )
-                gui.data_table(file)
+                error_rows = failed_rows[doc_ix] if doc_ix < len(failed_rows) else None
+                gui.data_table(file, errorRows=error_rows)
 
     def can_resume_bulk_run(self) -> bool:
         # logging in would lose track of the run being resumed
@@ -376,6 +386,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         import pandas as pd
 
         response.output_documents = []
+        response.failed_rows = []
         array_columns = set()
         dfs = [read_df_any(doc) for doc in request.documents]
         total_rows = sum(len(df) for df in dfs)
@@ -402,6 +413,8 @@ To understand what each field represents, check out our [API docs](https://api.g
                 content_type="text/csv",
             )
             response.output_documents.append(f)
+            failed_recs = set()
+            response.failed_rows.append([])
 
             for df_ix, arr_len in slice_request_df(df, request):
                 rec_ix = len(out_recs)
@@ -433,6 +446,10 @@ To understand what each field represents, check out our [API docs](https://api.g
                     state["price"] = sr.price
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
+
+                    if sr.error_msg or sr.is_cancelled:
+                        failed_recs.update(range(rec_ix, rec_ix + arr_len))
+                        response.failed_rows[doc_ix] = sorted(failed_recs)
 
                     workflow_label = _make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),

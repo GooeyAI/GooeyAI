@@ -25,6 +25,7 @@ def test_retry_runs_only_failed_sub_runs(bulk_run):
     assert submitted == ROWS
     assert prev_sr.state["bulk_progress"]["failed_unit_runs"] == 1
     assert prev_sr.state["bulk_progress"]["credits_used"] == 30
+    assert prev_sr.state["failed_rows"] == [[1]]
 
     sr, submitted = bulk_run(resume_from=prev_sr)
 
@@ -37,6 +38,7 @@ def test_retry_runs_only_failed_sub_runs(bulk_run):
     progress = sr.state["bulk_progress"]
     assert progress["completed_unit_runs"] == 3
     assert progress["failed_unit_runs"] == 0
+    assert sr.state["failed_rows"] == [[]]
     # only the sub run that ran again is charged for
     assert progress["credits_used"] == 10
 

@@ -11,11 +11,23 @@ import type {
 import "./BulkProgressCard.css";
 import type { CustomComponentProps } from "~/components";
 
-export function BulkProgressCard({
+export function BulkProgressCard(
+  props: CustomComponentProps & BulkProgressCardProps
+) {
+  // the card sizes itself to this wrapper (a CSS container), not the viewport,
+  // so it lays out the same in a narrow desktop column as on a phone
+  return (
+    <div className="bulk-progress-container">
+      <BulkProgressCardBody {...props} />
+    </div>
+  );
+}
+
+function BulkProgressCardBody({
   snapshot,
   rerun_all_key,
   resume_key,
-}: CustomComponentProps & BulkProgressCardProps) {
+}: BulkProgressCardProps) {
   const liveElapsedSeconds = useLiveElapsedSeconds(
     snapshot.elapsed_seconds,
     snapshotTicksElapsed(snapshot)
@@ -30,23 +42,29 @@ export function BulkProgressCard({
         }`}
       >
         <div className="bulk-progress-complete-header">
-          <span className="bulk-progress-status-icon">
-            <i
-              aria-hidden="true"
-              className={`fa-solid ${
-                model.hasFailures ? "fa-exclamation" : "fa-check"
-              }`}
-            />
-          </span>
-          <div>
-            <div className="bulk-progress-kicker">
-              <strong>{model.title}</strong>
-            </div>
+          <i
+            aria-hidden="true"
+            className={`bulk-progress-status-icon fa-solid ${
+              model.hasFailures ? "fa-circle-exclamation" : "fa-circle-check"
+            }`}
+          />
+          <div className="bulk-progress-kicker">
+            <strong>{model.title}</strong>
           </div>
         </div>
         <div className="bulk-progress-summary-grid">
-          <SummaryStat label="Total runs" value={model.totalRuns}>
-            {model.runsCaption}
+          <SummaryStat label="Runs" value={model.totalRuns}>
+            {model.hasFailures ? (
+              <span className="bulk-progress-failed-count">
+                <i
+                  aria-hidden="true"
+                  className="fa-solid fa-triangle-exclamation"
+                />{" "}
+                {model.runsCaption}
+              </span>
+            ) : (
+              model.runsCaption
+            )}
           </SummaryStat>
           <SummaryStat label="Rows" value={model.totalRows}>
             {model.rowsCaption}
@@ -54,7 +72,7 @@ export function BulkProgressCard({
           <SummaryStat label="Credits" value={model.credits}>
             {model.averageCredits}
           </SummaryStat>
-          <SummaryStat label="Total time" value={model.totalTime}>
+          <SummaryStat label="Time" value={model.totalTime}>
             {model.averageRunTime}
           </SummaryStat>
         </div>
@@ -63,6 +81,7 @@ export function BulkProgressCard({
           showRerun={model.showRerun}
           resumeKey={resume_key}
           resumeLabel={model.resumeLabel}
+          resumeIcon="fa-arrows-rotate"
         />
       </div>
     );
@@ -104,6 +123,7 @@ export function BulkProgressCard({
         showRerun={model.showRerun}
         resumeKey={resume_key}
         resumeLabel={model.resumeLabel}
+        resumeIcon="fa-play"
       />
     </div>
   );
@@ -114,11 +134,13 @@ function RerunAllActions({
   showRerun,
   resumeKey,
   resumeLabel,
+  resumeIcon,
 }: {
   rerunAllKey?: string | null;
   showRerun: boolean;
   resumeKey?: string | null;
   resumeLabel: string | null;
+  resumeIcon: string;
 }) {
   if (!rerunAllKey || !showRerun) {
     return null;
@@ -133,7 +155,7 @@ function RerunAllActions({
           type="submit"
           value="1"
         >
-          <i aria-hidden="true" className="fa-solid fa-play" />
+          <i aria-hidden="true" className={`fa-solid ${resumeIcon}`} />
           {resumeLabel}
         </button>
       ) : null}
