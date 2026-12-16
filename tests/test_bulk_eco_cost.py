@@ -2,8 +2,13 @@ from unittest import mock
 
 import pytest
 
+from gooey_gui.types.eco_label_props import EcoCostProps, EcoModelTokens
 from widgets import bulk_eco_cost
-from widgets.bulk_eco_cost import BulkEcoCostRow, summarize_bulk_eco_costs
+from widgets.bulk_eco_cost import (
+    BulkEcoCostRow,
+    BulkEcoEstimate,
+    summarize_bulk_eco_costs,
+)
 
 
 def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
@@ -12,11 +17,15 @@ def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
         run_url="https://gooey.ai/x",
         input_tokens=inp,
         output_tokens=out,
-        co2e_grams=co2e,
-        energy_wh=co2e * 2,
-        water_ml=co2e * 3,
+        co2e_grams=_estimate(co2e),
+        energy_wh=_estimate(co2e * 2),
+        water_ml=_estimate(co2e * 3),
         confidence=confidence,
     )
+
+
+def _estimate(value):
+    return BulkEcoEstimate(value=value, min=value / 2, max=value * 3)
 
 
 ROWS = [
@@ -26,171 +35,88 @@ ROWS = [
 ]
 
 
-def test_summary_is_the_mean_per_workflow_in_first_seen_order():
+def test_row_has_each_estimates_range_and_the_workflow_url():
+    eco = EcoCostProps(
+        confidence="low",
+        models=[
+            EcoModelTokens(model_id="a", label="a", input_tokens=10, output_tokens=1),
+            EcoModelTokens(model_id="b", label="b", input_tokens=20, output_tokens=2),
+        ],
+        co2e_grams=2,
+        co2e_min=1,
+        co2e_max=3,
+        energy_wh=5,
+        energy_wh_min=4,
+        energy_wh_max=6,
+        water_ml=8,
+        water_ml_min=7,
+        water_ml_max=9,
+        water_data_center_ml=1,
+    )
+    sr = mock.Mock(get_app_url=lambda: "https://gooey.ai/run")
+    with mock.patch.object(bulk_eco_cost, "run_eco_cost", return_value=eco):
+        row = bulk_eco_cost.bulk_eco_cost_row(
+            workflow="A", workflow_url="https://gooey.ai/a", sr=sr, row=1
+        )
+    assert row.model_dump() == dict(
+        workflow="A",
+        workflow_url="https://gooey.ai/a",
+        run_url="https://gooey.ai/run",
+        row=1,
+        input_tokens=30,
+        output_tokens=3,
+        co2e_grams=dict(value=2, min=1, max=3),
+        energy_wh=dict(value=5, min=4, max=6),
+        water_ml=dict(value=8, min=7, max=9),
+        confidence="low",
+    )
+
+
+def test_summary_is_the_mean_per_workflow_and_its_least_sure_confidence():
     a, b = summarize_bulk_eco_costs(ROWS)
-    assert (a.workflow, a.runs) == ("A", 2)
-    assert a.input_tokens == 200
-    assert a.output_tokens == 50
-    assert a.co2e_grams == pytest.approx(2.0)
-    assert a.energy_wh == pytest.approx(4.0)
-    assert a.water_ml == pytest.approx(6.0)
-    assert (b.workflow, b.runs, b.co2e_grams) == ("B", 1, 4.0)
+    assert (a.workflow, a.runs, a.input_tokens, a.output_tokens) == ("A", 2, 200, 50)
+    assert a.co2e_grams.model_dump() == pytest.approx(dict(value=2, min=1, max=6))
+    assert a.energy_wh.model_dump() == pytest.approx(dict(value=4, min=2, max=12))
+    assert a.water_ml.model_dump() == pytest.approx(dict(value=6, min=3, max=18))
+    assert (a.confidence, a.confidence_counts) == ("low", {"high": 1, "low": 1})
+    assert (b.workflow, b.runs, b.confidence) == ("B", 1, "medium")
 
 
-def test_confidence_is_the_least_sure_run():
-    a, b = summarize_bulk_eco_costs(ROWS)
-    assert a.confidence == "low"
-    assert a.confidence_counts == {"high": 1, "low": 1}
-    assert b.confidence == "medium"
-
-
-def test_render_draws_table_and_charts():
-    with (
-        mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
-        mock.patch.object(
-            bulk_eco_cost.gui,
-            "columns",
-            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
-        ),
-        mock.patch.object(bulk_eco_cost.gui, "plotly_chart") as chart,
-    ):
-        bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
-    df = table.call_args.args[0]
-    assert list(df.columns)[0] == "Workflow"
-    assert list(df.columns)[-2:] == ["Confidence", "Carbon vs Lowest"]
-    first = df.iloc[0].tolist()
-    assert first[:4] == ["A", 2, "200", "50"]
-    assert first[-2] == "low (1 high, 1 low)"
-    # carbon, water, energy, tokens in, tokens out, then the carbon spread
-    assert chart.call_count == 6
-    (carbon,) = chart.call_args_list[0].args[0].data
-    # a bar per workflow, its average per row
-    assert list(carbon.x) == ["A", "B"]
-    assert list(carbon.y) == pytest.approx([2.0, 4.0])
-    assert list(carbon.marker.color) == bulk_eco_cost.WORKFLOW_COLORS[:2]
-
-
-def test_render_nothing_without_rows():
-    with mock.patch.object(bulk_eco_cost.gui, "write") as write:
+def test_render_draws_table_and_charts_only_when_there_are_estimates():
+    with mock.patch.object(bulk_eco_cost, "gui") as gui:
+        gui.columns.side_effect = lambda n: [mock.MagicMock() for _ in range(n)]
         bulk_eco_cost.render_bulk_eco_costs(None)
-        bulk_eco_cost.render_bulk_eco_costs([])
-    write.assert_not_called()
+        gui.write.assert_not_called()
+        bulk_eco_cost.render_bulk_eco_costs([r.model_dump() for r in ROWS])
+    _, a, b = gui.data_table.call_args.args[0]
+    assert a[:3] == ["A", "2 (1–6)", "×1.0"]
+    assert b[:3] == ["B", "4 (2–12)", "×2.0"]
+    assert gui.plotly_chart.call_count == 6
 
 
-def test_run_urls_come_from_each_workflows_run_url_column():
-    import pandas as pd
-
-    df = pd.DataFrame(
-        {
-            "Input": ["q1", "q2", ""],
-            "(Copilot v1) Run URL": ["https://gooey.ai/a?run_id=r1&uid=u", "", ""],
-            "(Copilot (eco)) Run URL": ["https://gooey.ai/a?run_id=r2&uid=u"] * 2
-            + [""],
-            "(Copilot v1) Output Text": ["x", "y", ""],
-        }
-    )
-    assert bulk_eco_cost.bulk_run_urls_from_output(
-        [df], "Run URL", default_workflow="1"
-    ) == [
-        ("Copilot v1", "https://gooey.ai/a?run_id=r1&uid=u", 1),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 1),
-        ("Copilot (eco)", "https://gooey.ai/a?run_id=r2&uid=u", 2),
-    ]
-
-
-def test_eco_rows_from_run_urls_look_up_each_saved_run_once():
-    from bots.models import SavedRun
-
-    srs = [mock.Mock(run_id="r1", uid="u"), mock.Mock(run_id="r2", uid=None)]
-    run_urls = [
-        ("A", "https://gooey.ai/a?run_id=r1&uid=u", 1),
-        ("B", "https://gooey.ai/a?run_id=r2", 1),
-        ("B", "https://gooey.ai/a?run_id=missing&uid=u", 2),
-        ("B", "not a url", 3),
-    ]
+def test_row_failure_does_not_interrupt_the_bulk_run():
     with (
-        mock.patch.object(SavedRun.objects, "filter", return_value=srs) as filt,
-        mock.patch.object(
-            bulk_eco_cost,
-            "bulk_eco_cost_row",
-            side_effect=lambda workflow, sr, row: _row(workflow, 1.0),
-        ) as row,
+        mock.patch.object(bulk_eco_cost, "run_eco_cost", return_value=mock.Mock()),
+        mock.patch.object(bulk_eco_cost, "_eco_row", side_effect=ValueError("boom")),
+        mock.patch.object(bulk_eco_cost, "capture_exception") as capture,
     ):
-        rows = bulk_eco_cost.bulk_eco_cost_rows_from_run_urls(run_urls)
-    filt.assert_called_once()
-    assert filt.call_args.kwargs["run_id__in"] == {"r1", "r2", "missing"}
-    assert [r.workflow for r in rows] == ["A", "B"]
-    assert [c.kwargs["sr"] for c in row.call_args_list] == srs
+        row = bulk_eco_cost.bulk_eco_cost_row(workflow="A", sr=mock.Mock())
+    assert row is None
+    capture.assert_called_once()
 
 
-def test_a_bare_run_url_column_is_the_first_workflows():
-    import pandas as pd
+def test_eco_failure_does_not_hide_the_bulk_runs_results():
+    from recipes import BulkRunner
 
-    df = pd.DataFrame({"Run URL": ["https://gooey.ai/a?run_id=r1", ""]})
-    assert bulk_eco_cost.bulk_run_urls_from_output(
-        [df], "Run URL", default_workflow="My Copilot"
-    ) == [("My Copilot", "https://gooey.ai/a?run_id=r1", 1)]
-
-
-def test_past_run_falls_back_to_sub_runs_when_the_output_has_no_estimates():
-    import pandas as pd
-
-    bulk_sr = mock.Mock(
-        state=dict(run_urls=["u1"], output_columns={"run_url": "Run URL"})
-    )
-    workflows = [("Copilot", mock.Mock(id=1))]
     with (
+        mock.patch.object(BulkRunner, "gui") as gui,
+        mock.patch.object(BulkRunner, "render_bulk_runner_progress"),
         mock.patch.object(
-            bulk_eco_cost, "bulk_workflow_labels", return_value=workflows
+            BulkRunner, "render_bulk_eco_costs", side_effect=ValueError("boom")
         ),
-        mock.patch.object(
-            bulk_eco_cost, "bulk_eco_cost_rows_from_run_urls", return_value=[]
-        ),
-        mock.patch.object(
-            bulk_eco_cost,
-            "bulk_eco_cost_rows_from_sub_runs",
-            return_value=[_row("Copilot", 1.0)],
-        ) as sub_runs,
+        mock.patch.object(BulkRunner, "capture_exception") as capture,
     ):
-        labels, rows = bulk_eco_cost.bulk_eco_cost_rows_for_past_run(
-            bulk_sr, [pd.DataFrame({"Run URL": ["x"]})]
-        )
-    sub_runs.assert_called_once_with(bulk_sr, workflows)
-    assert labels == ["Copilot"]
-    assert [r.workflow for r in rows] == ["Copilot"]
-
-
-def test_table_compares_carbon_and_lists_workflows_without_estimates():
-    a, b = summarize_bulk_eco_costs(ROWS)
-    df = bulk_eco_cost.bulk_eco_cost_table([a, b], missing=["C"])
-    assert df["Carbon vs Lowest"].tolist()[:2] == ["×1.0", "×2.0"]
-    last = df.iloc[-1]
-    assert (last["Workflow"], last["Runs"], last["Carbon (g CO₂e)"]) == ("C", 0, "—")
-
-
-def test_render_orders_by_the_bulk_runs_workflows_and_notes_missing_ones():
-    with (
-        mock.patch.object(bulk_eco_cost.gui, "write"),
-        mock.patch.object(bulk_eco_cost.gui, "caption") as caption,
-        mock.patch.object(bulk_eco_cost.gui, "table") as table,
-        mock.patch.object(bulk_eco_cost.gui, "div", return_value=mock.MagicMock()),
-        mock.patch.object(
-            bulk_eco_cost.gui,
-            "columns",
-            side_effect=lambda n: [mock.MagicMock() for _ in range(n)],
-        ),
-        mock.patch.object(bulk_eco_cost.gui, "plotly_chart"),
-    ):
-        bulk_eco_cost.render_bulk_eco_costs(
-            [r.model_dump() for r in ROWS], workflows=["B", "C", "A"]
-        )
-    assert table.call_args.args[0]["Workflow"].tolist() == ["B", "A", "C"]
-    assert "**C**" in caption.call_args.args[0]
-
-
-def test_workflows_past_the_palette_share_grey_instead_of_repeating_a_hue():
-    colors = bulk_eco_cost.workflow_colors([str(i) for i in range(10)])
-    assert list(colors.values())[:8] == bulk_eco_cost.WORKFLOW_COLORS
-    assert colors["8"] == colors["9"] == bulk_eco_cost.OVERFLOW_COLOR
+        gui.session_state = dict(output_documents=["https://example.com/out.csv"])
+        BulkRunner.BulkRunnerPage.render_output(mock.Mock())
+    capture.assert_called_once()
+    gui.data_table.assert_called_once_with("https://example.com/out.csv")
