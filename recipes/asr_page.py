@@ -10,7 +10,6 @@ from daras_ai_v2.asr import (
     AKS_ASR_MODELS,
     asr_language_selector,
     get_asr_pricing_key,
-    get_translation_pricing_key,
     AsrModels,
     AsrOutputFormat,
     AsrOutputJson,
@@ -335,13 +334,11 @@ class AsrPage(BasePage):
 
     def _get_translation_note(self) -> str:
         model = TranslationModels.get(gui.session_state.get("translation_model"))
-        pricing_key = model and get_translation_pricing_key(model)
-        pricing = (
-            pricing_key
-            and ModelPricing.objects.filter(
-                model_id=pricing_key[0], sku=pricing_key[1]
-            ).first()
-        )
+        if not model or model.is_asr_model:
+            return ""
+        pricing = ModelPricing.objects.filter(
+            model_id=model.model_id, sku=ModelSku.characters
+        ).first()
         if not pricing:
             return ""
         multiplier = self.workflow.get_or_create_metadata().price_multiplier

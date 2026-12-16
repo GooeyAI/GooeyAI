@@ -516,6 +516,7 @@ class AsrOutputFormat(Enum):
 
 class TranslationModel(typing.NamedTuple):
     label: str
+    model_id: str
     supports_glossary: bool = False
     supports_auto_detect: bool = False
     is_asr_model: bool = False
@@ -524,24 +525,36 @@ class TranslationModel(typing.NamedTuple):
 class TranslationModels(TranslationModel, Enum):
     google = TranslationModel(
         label="Google Translate",
+        model_id="google-translate-nmt",
         supports_glossary=True,
         supports_auto_detect=True,
     )
-    ghana_nlp = TranslationModel(label="Ghana NLP Translate")
-    lelapa = TranslationModel(label="Vulavula (Lelapa AI)")
+    ghana_nlp = TranslationModel(
+        label="Ghana NLP Translate", model_id="ghana-nlp-translate-v1"
+    )
+    lelapa = TranslationModel(label="Vulavula (Lelapa AI)", model_id="lelapa-vulavula")
     sarvam_mayura_v1 = TranslationModel(
         label="Mayura v1 (Sarvam AI)",
+        model_id="mayura:v1",
         supports_auto_detect=True,
     )
-    saaras_v3 = TranslationModel(label="Saaras v3 (Sarvam AI)", is_asr_model=True)
+    saaras_v3 = TranslationModel(
+        label="Saaras v3 (Sarvam AI)", model_id="saaras:v3", is_asr_model=True
+    )
     whisper_large_v2 = TranslationModel(
-        label="Whisper Large v2 (inbuilt)", is_asr_model=True
+        label="Whisper Large v2 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.whisper_large_v2],
+        is_asr_model=True,
     )
     whisper_large_v3 = TranslationModel(
-        label="Whisper Large v3 (inbuilt)", is_asr_model=True
+        label="Whisper Large v3 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.whisper_large_v3],
+        is_asr_model=True,
     )
     seamless_m4t_v2 = TranslationModel(
-        label="Seamless M4T v2 (inbuilt)", is_asr_model=True
+        label="Seamless M4T v2 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.seamless_m4t_v2],
+        is_asr_model=True,
     )
 
     @classmethod
@@ -977,7 +990,7 @@ def _call_sarvam_translate_raw(
             "input": text,
             "source_language_code": source_language,
             "target_language_code": target_language,
-            "model": "mayura:v1",
+            "model": TranslationModels.sarvam_mayura_v1.model_id,
         },
     )
     raise_for_status(r)
@@ -1121,28 +1134,9 @@ def _MinT_translate_one_text(
 def record_translation_cost(model: TranslationModels, text: str):
     """Bill the running saved run for one successful call to the provider."""
     from usage_costs.cost_utils import record_cost_auto
-
-    model_id, sku = get_translation_pricing_key(model)
-    record_cost_auto(model_id, sku, len(text))
-
-
-def get_translation_pricing_key(
-    model: TranslationModels,
-) -> tuple[str, ModelSku] | None:
-    """The price row a translation is billed against, as (model_id, sku). None
-    for GhanaNLP, which publishes no price, and for the models that translate
-    as part of the ASR call."""
     from usage_costs.models import ModelSku
 
-    match model:
-        case TranslationModels.google:
-            return "google-translate-nmt", ModelSku.characters
-        case TranslationModels.sarvam_mayura_v1:
-            return "mayura:v1", ModelSku.characters
-        case TranslationModels.lelapa:
-            return "lelapa-vulavula", ModelSku.characters
-        case _:
-            return None
+    record_cost_auto(model.model_id, ModelSku.characters, len(text))
 
 
 _session_lock = threading.Lock()
