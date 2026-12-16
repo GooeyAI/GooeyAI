@@ -18,7 +18,6 @@ from daras_ai_v2.asr import (
     AsrModels,
     audio_bytes_to_wav,
     get_asr_pricing_key,
-    get_translation_pricing_key,
     run_asr,
     wav_duration_seconds,
 )
@@ -487,17 +486,12 @@ def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
 
 
 def test_translation_models_have_a_price_row(asr_tts_pricing):
-    priced = {
-        model for model in TranslationModels if get_translation_pricing_key(model)
-    }
-    assert priced == {
-        TranslationModels.google,
-        TranslationModels.sarvam_mayura_v1,
-        TranslationModels.lelapa,
-    }
-    for model in priced:
-        model_id, sku = get_translation_pricing_key(model)
-        assert ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
+    for model in TranslationModels:
+        if model.is_asr_model or model == TranslationModels.ghana_nlp:
+            continue
+        assert ModelPricing.objects.filter(
+            model_id=model.model_id, sku=CHARACTERS
+        ).exists()
 
 
 @pytest.mark.parametrize(
