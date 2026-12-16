@@ -3,8 +3,8 @@ from decimal import Decimal
 from django.db import migrations
 
 # values of ModelSku, ModelCategory and ModelProvider, frozen for this migration
-AUDIO_SECONDS, CHARACTERS = 13, 12
-SPEECH_RECOGNITION, TRANSLATION = 7, 9
+AUDIO_SECONDS = 13
+SPEECH_RECOGNITION = 7
 SARVAM, ELEVENLABS = 10, 22
 
 # model_id, sku, model_name, USD, unit_quantity, category, provider, pricing_url, notes
@@ -30,17 +30,6 @@ PRICES = [
         ELEVENLABS,
         "https://elevenlabs.io/pricing/api",
         "$0.20 / hour",
-    ),
-    (
-        "sarvam-translate:v1",
-        CHARACTERS,
-        "Sarvam Translate v1",
-        "22.73",
-        1_000_000,
-        TRANSLATION,
-        SARVAM,
-        "https://docs.sarvam.ai/api/getting-started/pricing",
-        "INR 2.00 / 1K chars at INR 88 / USD",
     ),
 ]
 

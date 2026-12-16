@@ -4,7 +4,7 @@ from django.db import migrations
 
 # values of ModelSku, ModelCategory and ModelProvider, frozen for this migration
 CHARACTERS, AUDIO_SECONDS = 12, 13
-SPEECH_RECOGNITION, TEXT_TO_SPEECH, TRANSLATION = 7, 8, 9
+SPEECH_RECOGNITION, TEXT_TO_SPEECH = 7, 8
 GOOGLE, SARVAM, OPENROUTER = 2, 10, 29
 
 # model_id, sku, model_name, USD, unit_quantity, category, provider, pricing_url, notes
@@ -85,17 +85,6 @@ PRICES = [
         OPENROUTER,
         "https://openrouter.ai/elevenlabs/eleven-v4-turbo",
         "",
-    ),
-    (
-        "google-translate-llm",
-        CHARACTERS,
-        "Google Translation LLM",
-        "10",
-        1_000_000,
-        TRANSLATION,
-        GOOGLE,
-        "https://cloud.google.com/translate/pricing",
-        "Charged for both the input and the output characters",
     ),
 ]
 

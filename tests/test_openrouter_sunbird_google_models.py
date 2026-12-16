@@ -7,12 +7,10 @@ from daras_ai_v2.asr import (
     GEMINI_TRANSCRIBE_SUPPORTED,
     download_audio_within,
     run_asr,
-    run_translate,
 )
 from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from recipes.TextToSpeech import TextToSpeechPage
-from usage_costs.models import ModelSku
 
 WAV_PATH = f"{settings.GS_BUCKET_NAME}/{settings.GS_MEDIA_PATH}/a.wav"
 WAV_URL = f"https://storage.googleapis.com/{WAV_PATH}"
@@ -146,29 +144,6 @@ def test_big_audio_is_sent_as_mp3():
         assert not ffmpeg.called
         assert download_audio_within(WAV_URL, 2_000_000, 1_000_000)[0] == "audio.mp3"
         assert ffmpeg.called
-
-
-# translation
-
-
-def test_google_llm_translate_bills_input_and_output():
-    session = google_session({"translations": [{"translatedText": "habari"}]})
-    with google_auth(session), patch("usage_costs.cost_utils.record_cost_auto") as cost:
-        assert run_translate(["hello"], "sw", "en-US", model="google_llm") == ["habari"]
-    body = session.post.call_args.kwargs["json"]
-    assert body["model"].endswith("us-central1/models/general/translation-llm")
-    assert body["source_language_code"] == "en"
-    cost.assert_called_once_with("google-translate-llm", ModelSku.characters, 11)
-
-
-@pytest.mark.parametrize("source, sent", [("en", "eng"), ("auto", None), (None, None)])
-def test_sunflower_translate(source, sent):
-    post = mock_post({"output": {"translated_text": "gyebale"}})
-    with patch("daras_ai_v2.sunbird.requests.post", post):
-        assert run_translate(["hello"], "lg", source, model="sunflower") == ["gyebale"]
-    body = post.call_args.kwargs["json"]
-    assert body["target_language"] == "lug"
-    assert body.get("source_language") == sent
 
 
 # TTS
