@@ -56,11 +56,8 @@ from daras_ai_v2.sarvam_asr import sarvam_saaras_asr
 from daras_ai_v2.scraping_proxy import SCRAPING_PROXIES, get_scraping_proxy_cert_path
 from daras_ai_v2.sunbird import (
     SUNBIRD_MAX_UPLOAD_BYTES,
-    SUNBIRD_TRANSLATE_MAX_LEN,
     SUNFLOWER_ASR_SUPPORTED,
-    SUNFLOWER_MT_SUPPORTED,
     sunbird_asr,
-    sunbird_translate,
 )
 from daras_ai_v2.text_splitter import text_splitter
 
@@ -72,8 +69,6 @@ if typing.TYPE_CHECKING:
 
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
-SARVAM_TRANSLATE_MAX_LEN = 2_000
-GOOGLE_LLM_TRANSLATE_MAX_LEN = 5_000
 
 SHORT_FILE_CUTOFF = 5 * 1024 * 1024  # 1 MB
 
@@ -335,7 +330,7 @@ VOXTRAL_SUPPORTED = {
     "en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "ko", "it", "nl"
 }  # fmt: skip
 
-# Saaras v3 and v4, and Sarvam Translate: the 22 scheduled Indian languages and English
+# Saaras v3 and v4: the 22 scheduled Indian languages and English
 SARVAM_SUPPORTED_LANGUAGES = {
     "as-IN", "bn-IN", "brx-IN", "doi-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "kok-IN", "ks-IN", "mai-IN",
     "ml-IN", "mni-IN", "mr-IN", "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN", "ur-IN",
@@ -352,14 +347,6 @@ GEMINI_TRANSCRIBE_SUPPORTED = [
     "mr-IN", "ms-MY", "mt-MT", "my-MM", "nb-NO", "ne-NP", "nl-NL", "or-IN", "pl-PL", "ro-RO", "ru-RU", "rup-BG",
     "sd-Arab-IN", "sk-SK", "sl-SI", "sr-RS", "sv-SE", "sw-KE", "te-IN", "tg-TJ", "th-TH", "tr-TR", "uk-UA", "uz-UZ",
     "vi-VN", "yue-Hant-HK",
-]  # fmt: skip
-# https://docs.cloud.google.com/translate/docs/languages
-GOOGLE_LLM_TRANSLATE_SUPPORTED = [
-    "af", "am", "ar", "az", "be", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "es-419", "et",
-    "eu", "fa", "fi", "fil", "fr", "fr-CA", "fy", "ga", "gd", "gl", "gn", "gu", "ha", "he", "hi", "hr", "hu", "hy",
-    "id", "ig", "is", "it", "ja", "ka", "km", "kn", "ko", "ky", "lb", "ln", "lo", "lt", "lv", "mk", "ml", "mn", "mr",
-    "ms", "mt", "my", "ne", "nl", "no", "or", "pa", "pl", "pt", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "so", "sq",
-    "sr", "sv", "sw", "ta", "te", "tg", "th", "tr", "uk", "ur", "uz", "vi", "zh", "zh-CN", "zh-TW", "zu",
 ]  # fmt: skip
 # https://cohere.com/blog/transcribe-2
 COHERE_TRANSCRIBE_2_SUPPORTED = {
@@ -618,16 +605,6 @@ class TranslationModels(TranslationModel, Enum):
         supports_glossary=True,
         supports_auto_detect=True,
     )
-    google_llm = TranslationModel(
-        label="Google Translation LLM",
-        model_id="google-translate-llm",
-        supports_auto_detect=True,
-    )
-    sunflower = TranslationModel(
-        label="Sunflower (Sunbird AI)",
-        model_id="sunflower",
-        supports_auto_detect=True,
-    )
     ghana_nlp = TranslationModel(
         label="Ghana NLP Translate", model_id="ghana-nlp-translate-v1"
     )
@@ -638,10 +615,6 @@ class TranslationModels(TranslationModel, Enum):
         label="Mayura v1 (Sarvam AI)",
         model_id="mayura:v1",
         supports_auto_detect=True,
-    )
-    # rejects "auto" as the source language
-    sarvam_translate_v1 = TranslationModel(
-        label="Sarvam Translate v1 (Sarvam AI)", model_id="sarvam-translate:v1"
     )
     saaras_v4 = TranslationModel(
         label="Saaras v4 (Sarvam AI)",
@@ -692,16 +665,10 @@ class TranslationModels(TranslationModel, Enum):
                 )
             case self.seamless_m4t_v2:
                 return SEAMLESS_v2_ASR_SUPPORTED
-            case self.google_llm:
-                return GOOGLE_LLM_TRANSLATE_SUPPORTED
-            case self.sunflower:
-                return SUNFLOWER_MT_SUPPORTED
             case self.lelapa:
                 return LELAPA_MT_SUPPORTED
             case self.sarvam_mayura_v1:
                 return MAYURA_SUPPORTED_LANGUAGES
-            case self.sarvam_translate_v1:
-                return SARVAM_SUPPORTED_LANGUAGES
             case _:
                 return ["en"]
 
@@ -973,107 +940,14 @@ def run_translate(
             target_language=target_language,
             source_language=source_language,
         )
-    elif model in {
-        TranslationModels.sarvam_mayura_v1.name,
-        TranslationModels.sarvam_translate_v1.name,
-    }:
+    elif model == TranslationModels.sarvam_mayura_v1.name:
         return run_sarvam_translate(
             texts=texts,
             target_language=target_language,
             source_language=source_language,
-            model=TranslationModels[model],
-        )
-    elif model in {
-        TranslationModels.google_llm.name,
-        TranslationModels.sunflower.name,
-    }:
-        return run_chunked_translate(
-            texts=texts,
-            target_language=target_language,
-            source_language=source_language,
-            model=TranslationModels[model],
         )
     else:
         raise ValueError("Unsupported translation model: " + str(model))
-
-
-def run_chunked_translate(
-    texts: list[str],
-    target_language: str,
-    source_language: str | None,
-    model: TranslationModels,
-) -> list[str]:
-    """Translate with a model that detects the source language when it is None."""
-    supported_languages = model.supported_target_languages()
-    target_language = normalised_lang_in_collection(
-        target_language, supported_languages
-    )
-    if source_language == "auto":
-        source_language = None
-    if source_language:
-        source_language = normalised_lang_in_collection(
-            source_language, supported_languages
-        )
-    if source_language == target_language:
-        return texts
-
-    return map_parallel(
-        lambda text: _translate_in_chunks(
-            text, target_language, source_language, model
-        ),
-        texts,
-        max_workers=TRANSLATE_BATCH_SIZE,
-    )
-
-
-def _translate_in_chunks(
-    text: str,
-    target_language: str,
-    source_language: str | None,
-    model: TranslationModels,
-) -> str:
-    translate, max_len = CHUNKED_TRANSLATORS[model]
-    return "\n".join(
-        map_parallel(
-            lambda doc: translate(doc.text, target_language, source_language),
-            text_splitter(text, chunk_size=max_len, length_function=len),
-            max_workers=TRANSLATE_BATCH_SIZE,
-        )
-    )
-
-
-def _call_google_llm_translate(
-    text: str, target_language: str, source_language: str | None
-) -> str:
-    session, project = get_google_auth_session()
-    # Translation LLM is not served from the global location
-    parent = f"projects/{project}/locations/us-central1"
-    config = {
-        "target_language_code": target_language,
-        "contents": [text],
-        "mime_type": "text/plain",
-        "model": f"{parent}/models/general/translation-llm",
-    }
-    if source_language:
-        config["source_language_code"] = source_language
-    r = session.post(
-        f"https://translation.googleapis.com/v3/{parent}:translateText", json=config
-    )
-    raise_for_status(r)
-    result = r.json()["translations"][0]["translatedText"]
-    # Google charges the input and the output characters at the same rate
-    record_translation_cost(TranslationModels.google_llm, text + result)
-    return result
-
-
-# the function that translates one chunk, and the most characters in a chunk
-CHUNKED_TRANSLATORS = {
-    TranslationModels.google_llm: (
-        _call_google_llm_translate,
-        GOOGLE_LLM_TRANSLATE_MAX_LEN,
-    ),
-    TranslationModels.sunflower: (sunbird_translate, SUNBIRD_TRANSLATE_MAX_LEN),
-}
 
 
 def run_ghana_nlp_translate(
@@ -1150,29 +1024,23 @@ def _call_lelapa_translate_raw(
 
 
 def run_sarvam_translate(
-    texts: list[str],
-    target_language: str,
-    source_language: str | None = None,
-    model: TranslationModels = TranslationModels.sarvam_mayura_v1,
+    texts: list[str], target_language: str, source_language: str | None = None
 ) -> list[str]:
     assert target_language, "Target language is required for Sarvam AI"
-    supported_languages = model.supported_target_languages()
     if source_language and source_language != "auto":
         source_language = normalised_lang_in_collection(
-            source_language, supported_languages
+            source_language, MAYURA_SUPPORTED_LANGUAGES
         )
-    elif not model.supports_auto_detect:
-        raise UserError(f"{model.label} requires a source language.")
     else:
         source_language = "auto"
     target_language = normalised_lang_in_collection(
-        target_language, supported_languages
+        target_language, MAYURA_SUPPORTED_LANGUAGES
     )
     if source_language == target_language:
         return texts
     return map_parallel(
         lambda text: _call_sarvam_translate_chunked(
-            text, source_language, target_language, model
+            text, source_language, target_language
         ),
         texts,
         max_workers=TRANSLATE_BATCH_SIZE,
@@ -1180,17 +1048,16 @@ def run_sarvam_translate(
 
 
 def _call_sarvam_translate_chunked(
-    text: str, source_language: str, target_language: str, model: TranslationModels
+    text: str, source_language: str, target_language: str
 ) -> str:
-    _, max_len = SARVAM_TRANSLATION_MODELS[model]
     return "\n".join(
         map_parallel(
             lambda doc: _call_sarvam_translate_raw(
-                doc.text, source_language, target_language, model
+                doc.text, source_language, target_language
             ),
             text_splitter(
                 text,
-                chunk_size=max_len,
+                chunk_size=MAYURA_MAX_LEN,
                 length_function=len,
             ),
             max_workers=TRANSLATE_BATCH_SIZE,
@@ -1199,9 +1066,8 @@ def _call_sarvam_translate_chunked(
 
 
 def _call_sarvam_translate_raw(
-    text: str, source_language: str, target_language: str, model: TranslationModels
+    text: str, source_language: str, target_language: str
 ) -> str:
-    model_id, _ = SARVAM_TRANSLATION_MODELS[model]
     r = requests.post(
         "https://api.sarvam.ai/translate",
         headers={"api-subscription-key": settings.SARVAM_API_KEY},
@@ -1209,22 +1075,12 @@ def _call_sarvam_translate_raw(
             "input": text,
             "source_language_code": source_language,
             "target_language_code": target_language,
-            "model": model_id,
+            "model": "mayura:v1",
         },
     )
     raise_for_status(r)
-    record_translation_cost(model, text)
+    record_translation_cost(TranslationModels.sarvam_mayura_v1, text)
     return r.json()["translated_text"]
-
-
-# model id and the most characters it takes in one request
-SARVAM_TRANSLATION_MODELS = {
-    TranslationModels.sarvam_mayura_v1: ("mayura:v1", MAYURA_MAX_LEN),
-    TranslationModels.sarvam_translate_v1: (
-        "sarvam-translate:v1",
-        SARVAM_TRANSLATE_MAX_LEN,
-    ),
-}
 
 
 def run_google_translate(
