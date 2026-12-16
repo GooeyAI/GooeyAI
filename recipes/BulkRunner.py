@@ -19,6 +19,7 @@ from daras_ai_v2.doc_search_settings_widgets import (
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import HttpUrlStr
+from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.vector_search import (
     download_content_bytes,
     doc_url_to_file_metadata,
@@ -585,15 +586,19 @@ To understand what each field represents, check out our [API docs](https://api.g
 
 
 def eco_costs_for_past_run(bulk_sr: SavedRun) -> list[dict]:
-    """Read legacy output off the UI thread and cache even an empty result."""
+    """Runs off the UI thread. Errors are caught here so they are never cached."""
     try:
-        dfs = map_parallel(read_df_any, bulk_sr.state["output_documents"])
-        return [
-            row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)
-        ]
+        return _cached_eco_costs_for_past_run(bulk_sr.pk)
     except Exception as e:
         capture_exception(e)
         return []
+
+
+@redis_cache_decorator(ex=60 * 60)
+def _cached_eco_costs_for_past_run(bulk_sr_id: int) -> list[dict]:
+    bulk_sr = SavedRun.objects.get(pk=bulk_sr_id)
+    dfs = map_parallel(read_df_any, bulk_sr.state["output_documents"])
+    return [row.model_dump() for row in bulk_eco_cost_rows_for_past_run(bulk_sr, dfs)]
 
 
 def build_requests_for_df(df, request, df_ix, arr_len, array_columns):

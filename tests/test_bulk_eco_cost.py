@@ -241,14 +241,42 @@ def test_past_run_lookup_returns_no_rows_when_it_fails():
     from recipes import BulkRunner
 
     with (
-        mock.patch.object(BulkRunner, "map_parallel", side_effect=ValueError("boom")),
+        mock.patch.object(
+            BulkRunner,
+            "_cached_eco_costs_for_past_run",
+            side_effect=ValueError("boom"),
+        ),
         mock.patch.object(BulkRunner, "capture_exception") as capture,
     ):
-        past = BulkRunner.eco_costs_for_past_run(
-            mock.Mock(state={"output_documents": ["file"]})
-        )
+        past = BulkRunner.eco_costs_for_past_run(mock.Mock(pk=1))
     assert past == []
     capture.assert_called_once()
+
+
+def test_past_run_lookup_caches_results_but_not_failures():
+    from daras_ai_v2 import redis_cache
+    from recipes import BulkRunner
+
+    store = {}
+    redis = mock.MagicMock()
+    redis.get.side_effect = store.get
+    redis.set.side_effect = lambda key, value, ex: store.update({key: value})
+    rows = [ROWS[0]]
+    with (
+        mock.patch.object(redis_cache, "get_redis_cache", return_value=redis),
+        mock.patch.object(BulkRunner.SavedRun.objects, "get"),
+        mock.patch.object(BulkRunner, "capture_exception"),
+        mock.patch.object(
+            BulkRunner, "map_parallel", side_effect=[ValueError("boom"), []]
+        ) as download,
+        mock.patch.object(
+            BulkRunner, "bulk_eco_cost_rows_for_past_run", return_value=rows
+        ),
+    ):
+        results = [BulkRunner.eco_costs_for_past_run(mock.Mock(pk=1)) for _ in range(3)]
+    expected = [row.model_dump() for row in rows]
+    assert results == [[], expected, expected]
+    assert download.call_count == 2
 
 
 @pytest.mark.parametrize("stored", [[], [ROWS[0].model_dump()]])
