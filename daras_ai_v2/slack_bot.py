@@ -8,16 +8,14 @@ from django.db import transaction
 from requests import Response
 from sentry_sdk import capture_exception
 
-from bots.models import BotIntegration, Platform, Conversation
+from bots.models import BotIntegration, Conversation, Platform
 from daras_ai.image_input import truncate_text_words, upload_file_from_bytes
-from daras_ai_v2.asr import (
-    audio_bytes_to_wav,
-)
 from daras_ai_v2.bots import BotInterface, ButtonPressed
 from daras_ai_v2.exceptions import raise_for_status
 from daras_ai_v2.functional import fetch_parallel
 from daras_ai_v2.language_model import ConversationEntry
 from daras_ai_v2.search_ref import SearchReference
+from daras_ai_v2.speech.audio import audio_bytes_to_wav
 from daras_ai_v2.text_splitter import text_splitter
 from recipes.VideoBots import ReplyButton
 

@@ -10,9 +10,6 @@ from daras_ai.image_input import (
 )
 from daras_ai.text_format import markdown_to_wa
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import (
-    audio_bytes_to_wav,
-)
 from daras_ai_v2.bots import (
     BotInterface,
     ButtonIds,
@@ -23,6 +20,7 @@ from daras_ai_v2.bots import (
 from daras_ai_v2.csv_lines import csv_decode_row, unicode_unescape
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
+from daras_ai_v2.speech.audio import audio_bytes_to_wav
 from daras_ai_v2.text_splitter import text_splitter
 
 WA_GRAPH_API = "https://graph.facebook.com/v27.0"

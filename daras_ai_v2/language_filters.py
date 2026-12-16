@@ -1,8 +1,8 @@
 import typing
 
-import gooey_gui as gui
 import langcodes
 
+import gooey_gui as gui
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import (
     UserError,
@@ -15,7 +15,7 @@ T = typing.TypeVar("T")
 
 @redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
 def translation_languages_without_dialects() -> list[str]:
-    from daras_ai_v2.asr import TranslationModels
+    from daras_ai_v2.speech.translation import TranslationModels
 
     return sorted(
         set(
@@ -28,7 +28,7 @@ def translation_languages_without_dialects() -> list[str]:
 
 @redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
 def asr_languages_without_dialects() -> list[str]:
-    from daras_ai_v2.asr import asr_supported_languages
+    from daras_ai_v2.speech.asr import asr_supported_languages
 
     return sorted(
         set(
@@ -40,9 +40,7 @@ def asr_languages_without_dialects() -> list[str]:
 
 
 def tts_languages_without_dialects() -> list[str]:
-    from daras_ai_v2.text_to_speech_settings_widgets import (
-        tts_supported_languages_by_provider,
-    )
+    from daras_ai_v2.speech.tts import tts_supported_languages_by_provider
 
     return sorted(
         set(

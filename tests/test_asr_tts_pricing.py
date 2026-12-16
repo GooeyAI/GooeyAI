@@ -10,33 +10,28 @@ import pytest
 from django.apps import apps
 
 from bots.models import AppUser, SavedRun
-from daras_ai_v2.asr import (
-    TranslationModels,
-    run_translate,
-    AKS_ASR_MODELS,
-    ASR_PRICING_MODEL_IDS,
-    AsrModels,
-    audio_bytes_to_wav,
-    get_asr_pricing_key,
-    get_translation_pricing_key,
-    run_asr,
-    wav_duration_seconds,
-)
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.base_v2 import format_credits_as_dollars
-from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
+from daras_ai_v2.speech.asr import AsrModels, get_asr_pricing_key, run_asr
+from daras_ai_v2.speech.audio import audio_bytes_to_wav, wav_duration_seconds
+from daras_ai_v2.speech.translation import (
+    TranslationModels,
+    get_translation_pricing_key,
+    run_translate,
+)
+from daras_ai_v2.speech.tts import TextToSpeechProviders, get_tts_pricing_key
 from gooey_gui.core.state import set_session_state
+from recipes.asr_page import AsrPage
 from recipes.Lipsync import LipsyncPage
 from recipes.LipsyncTTS import LipsyncTTSPage
-from recipes.TextToSpeech import TextToSpeechPage, get_tts_pricing_key
+from recipes.TextToSpeech import TextToSpeechPage
 from recipes.VideoBots import VideoBotsPage
-from recipes.asr_page import AsrPage
 from usage_costs.cost_utils import record_cost_auto
 from usage_costs.models import ModelPricing, ModelSku, UsageCost
 
 GOOGLE = TextToSpeechProviders.GOOGLE_TTS
 CHARACTERS = ModelSku.characters
-INTRON = dict(intron_asr=MagicMock(return_value={"audio_transcript": "hi"}))
+INTRON = dict(_intron_transcribe=MagicMock(return_value={"audio_transcript": "hi"}))
 
 
 @pytest.fixture
@@ -113,7 +108,7 @@ def test_modal_asr_records_gpu_time(asr_tts_pricing, user):
     with (
         patch("modal.Cls.from_name", return_value=sravaani),
         # an hour of GPU time
-        patch("daras_ai_v2.asr.time.monotonic", side_effect=[0.0, 3600.0]),
+        patch("daras_ai_v2.speech.asr.time.monotonic", side_effect=[0.0, 3600.0]),
     ):
         assert asr_run(sr, "sravaani_v1", 90) == "hi"
     [cost] = UsageCost.objects.filter(saved_run=sr)
@@ -134,6 +129,7 @@ def test_modal_asr_records_gpu_time(asr_tts_pricing, user):
         (
             "ghana_nlp_asr_v2",
             dict(
+                download_audio=MagicMock(return_value=b"audio"),
                 requests=MagicMock(
                     **{"post.return_value.json.return_value": {"text": "hi"}}
                 ),
@@ -158,7 +154,7 @@ def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
     mansa = MagicMock()
     mansa.return_value.json.return_value = {"data": {"transcript": "hi"}}
     audio = MagicMock(content=b"\0", status_code=200)
-    with patch("daras_ai_v2.asr.requests.get", return_value=audio):
+    with patch("daras_ai_v2.speech.audio.requests.get", return_value=audio):
         assert asr_run(sr, "mansa", 6, "en", _call_mansa_transcribe=mansa) == "hi"
     assert mansa.call_args.kwargs["json"]["durationSeconds"] == 6
 
@@ -166,8 +162,8 @@ def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
 def test_every_asr_model_is_billed():
     """A model is billed by run_asr, or on our AKS GPUs by call_celery_task."""
     models = set(AsrModels) - AsrModels._deprecated()
-    assert set(ASR_PRICING_MODEL_IDS) | AKS_ASR_MODELS == models
-    assert not set(ASR_PRICING_MODEL_IDS) & AKS_ASR_MODELS
+    for model in models:
+        assert bool(get_asr_pricing_key(model)) == (model.value.gpu != "aks"), model
 
 
 def test_asr_models_have_a_price_row(asr_tts_pricing):
@@ -176,12 +172,12 @@ def test_asr_models_have_a_price_row(asr_tts_pricing):
         AsrModels.mansa,
         AsrModels.sunflower_asr,
     }
-    for model in ASR_PRICING_MODEL_IDS:
+    for model in set(AsrModels) - AsrModels._deprecated():
+        if model.value.gpu == "aks":
+            continue
         model_id, sku = get_asr_pricing_key(model)
         has_price = ModelPricing.objects.filter(model_id=model_id, sku=sku).exists()
         assert has_price == (model not in no_published_price), model
-    for model in AKS_ASR_MODELS:
-        assert get_asr_pricing_key(model) is None
 
 
 @pytest.mark.parametrize(
@@ -271,7 +267,7 @@ def test_tts_without_a_price_row(asr_tts_pricing, provider, state, expected):
 def test_azure_hd_voices_have_their_own_price(asr_tts_pricing, voice, model_id):
     """The price comes from the voice name, so the cost note of the page does
     not depend on Azure's voice list."""
-    with patch("recipes.TextToSpeech.azure_tts_voices") as azure_tts_voices:
+    with patch("daras_ai_v2.speech.azure.azure_tts_voices") as azure_tts_voices:
         pricing_key = get_tts_pricing_key(
             TextToSpeechProviders.AZURE_TTS, {"azure_voice_name": voice}
         )
@@ -304,17 +300,22 @@ def test_tts_run_records_and_is_charged_its_characters(asr_tts_pricing, user):
     state = {
         "tts_provider": "GOOGLE_TTS",
         "google_voice_name": "en-US-Studio-O",
-        "text_prompt": "x" * 100_000,
+        "text_prompt": "x" * 100_000 + "😀",
     }
     page, sr = make_page(TextToSpeechPage, user, state)
     with (
         patch("celeryapp.tasks.get_running_saved_run", return_value=sr),
-        patch("google.cloud.texttospeech.TextToSpeechClient"),
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+        patch("google.cloud.texttospeech.TextToSpeechClient") as client,
+        patch("daras_ai_v2.speech.tts.upload_file_from_bytes", return_value="url"),
     ):
         list(page.run(state))
     [cost] = UsageCost.objects.filter(saved_run=sr)
     assert cost.pricing.model_id == "Studio"
+    assert (
+        client.return_value.synthesize_speech.call_args.kwargs["input"].text
+        == "x" * 100_000
+    )
+    assert cost.quantity == 100_000
     # $160 for 1M characters: $16 for 100K
     assert page.get_price_roundoff(state) == 1600
 
@@ -384,8 +385,8 @@ def test_lipsync_charges_tts_only_without_the_users_own_key(user, api_key, tts_c
         patch.object(BasePage, "is_current_user_paying", return_value=True),
         patch("recipes.LipsyncTTS.safety_checker"),
         patch("recipes.TextToSpeech.settings.ELEVEN_LABS_API_KEY", "our-key"),
-        patch("recipes.TextToSpeech.requests.post") as post,
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+        patch("daras_ai_v2.speech.elevenlabs.requests.post") as post,
+        patch("daras_ai_v2.speech.tts.upload_file_from_bytes", return_value="url"),
         patch.object(LipsyncPage, "run", return_value=iter(())),
     ):
         post.return_value.status_code = 200
@@ -459,8 +460,8 @@ def test_agent_keeps_custom_key_for_all_replies_without_saving_or_billing_it(use
         patch.object(
             ManagedSecret.objects, "get", side_effect=ManagedSecret.DoesNotExist
         ),
-        patch("recipes.TextToSpeech.requests.post") as post,
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+        patch("daras_ai_v2.speech.elevenlabs.requests.post") as post,
+        patch("daras_ai_v2.speech.tts.upload_file_from_bytes", return_value="url"),
     ):
         post.return_value.status_code = 200
         list(
@@ -497,8 +498,8 @@ def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
         patch.object(
             ManagedSecret.objects, "get", side_effect=ManagedSecret.DoesNotExist
         ),
-        patch("recipes.TextToSpeech.requests.post") as post,
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
+        patch("daras_ai_v2.speech.elevenlabs.requests.post") as post,
+        patch("daras_ai_v2.speech.tts.upload_file_from_bytes", return_value="url"),
     ):
         post.return_value.status_code = 200
         list(page.run(gui.session_state))
@@ -586,6 +587,7 @@ def translate(sr, texts, model, source):
     """Run a translation to English with the provider calls mocked, as `sr`."""
     languages = {"en": "English", "fr": "French", "hi": "Hindi", "tw": "Twi"}
     session = MagicMock()
+    session.post.return_value.status_code = 200
     session.post.return_value.json.return_value = {
         "translations": [{"translatedText": "hi"}]
     }
@@ -599,14 +601,16 @@ def translate(sr, texts, model, source):
         patch("celeryapp.tasks.get_running_saved_run", return_value=sr),
         patch("google.cloud.translate_v2.Client", client),
         patch.multiple(
-            "daras_ai_v2.asr",
+            "daras_ai_v2.speech.translation",
             google_translate_target_languages=lambda: languages,
             ghana_nlp_translate_target_languages=lambda: languages,
-            get_google_auth_session=lambda: (session, "project"),
-            raise_for_status=MagicMock(),
         ),
-        patch("daras_ai_v2.asr.requests.post", return_value=response),
-        patch("daras_ai_v2.asr._call_ghana_nlp_raw", return_value="hi"),
+        patch(
+            "daras_ai_v2.speech.google.get_google_auth_session",
+            return_value=(session, "project"),
+        ),
+        patch("daras_ai_v2.speech.lelapa.requests.post", return_value=response),
+        patch("daras_ai_v2.speech.translation.ghana_nlp_translate", return_value="hi"),
     ):
         run_translate(texts, "en", source, model=model)
 
@@ -626,7 +630,9 @@ def asr_run(sr, selected_model: str, seconds: float, language=None, **patches):
     wav = ("gs://bucket/audio.wav", 44 + int(32_000 * seconds), seconds)
     with (
         patch("celeryapp.tasks.get_running_saved_run", return_value=sr),
-        patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=wav),
-        patch.multiple("daras_ai_v2.asr", **patches) if patches else nullcontext(),
+        patch("daras_ai_v2.speech.asr.audio_url_to_wav_url", return_value=wav),
+        patch.multiple(AsrModels[selected_model].value.run.__module__, **patches)
+        if patches
+        else nullcontext(),
     ):
         return run_asr("https://example.com/a.mp3", selected_model, language=language)

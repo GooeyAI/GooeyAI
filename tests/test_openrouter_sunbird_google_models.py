@@ -3,16 +3,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import (
-    GEMINI_TRANSCRIBE_SUPPORTED,
-    download_audio_within,
-    run_asr,
-)
 from daras_ai_v2.exceptions import UserError
-from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
+from daras_ai_v2.speech.asr import run_asr
+from daras_ai_v2.speech.audio import download_audio_within
+from daras_ai_v2.speech.google import GEMINI_TRANSCRIBE_SUPPORTED
+from daras_ai_v2.speech.tts import TextToSpeechProviders
 from recipes.TextToSpeech import TextToSpeechPage
 
-WAV_PATH = f"{settings.GS_BUCKET_NAME}/{settings.GS_MEDIA_PATH}/a.wav"
+WAV_PATH = f"speech-test/{settings.GS_MEDIA_PATH}/a.wav"
 WAV_URL = f"https://storage.googleapis.com/{WAV_PATH}"
 WAV = (WAV_URL, 32_044, 1.0)
 SPEECH_URL = "https://example.com/speech.mp3"
@@ -20,6 +18,7 @@ SPEECH_URL = "https://example.com/speech.mp3"
 
 @pytest.fixture(autouse=True)
 def api_keys(monkeypatch):
+    monkeypatch.setattr(settings, "GS_BUCKET_NAME", "speech-test")
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "or-test")
     monkeypatch.setattr(settings, "SUNBIRD_API_KEY", "sb-test")
     monkeypatch.setattr(settings, "SARVAM_API_KEY", "sv-test")
@@ -137,8 +136,8 @@ def test_gemini_transcribe_languages_are_ordered():
 def test_big_audio_is_sent_as_mp3():
     response = MagicMock(status_code=200, content=b"wav")
     with (
-        patch("daras_ai_v2.asr.requests.get", return_value=response),
-        patch("daras_ai_v2.asr.ffmpeg") as ffmpeg,
+        patch("daras_ai_v2.speech.audio.requests.get", return_value=response),
+        patch("daras_ai_v2.speech.audio.ffmpeg") as ffmpeg,
     ):
         assert download_audio_within(WAV_URL, 10, 1_000_000)[0] == "audio.wav"
         assert not ffmpeg.called
@@ -151,7 +150,7 @@ def test_big_audio_is_sent_as_mp3():
 
 def test_openrouter_tts():
     post = MagicMock(return_value=MagicMock(status_code=200, content=b"mp3"))
-    with patch("daras_ai_v2.openrouter.requests.post", post):
+    with patch("daras_ai_v2.speech.openrouter.requests.post", post):
         speak(tts_provider="OPENROUTER", openrouter_tts_voice="sarah")
     assert post.call_args.kwargs["json"] == {
         "model": "elevenlabs/eleven-v4",
@@ -175,7 +174,7 @@ def test_elevenlabs_voices_on_openrouter_need_a_paying_user():
 )
 def test_elevenlabs_endpoint(model, path):
     post = MagicMock(return_value=MagicMock(status_code=200, content=b"mp3"))
-    with patch("recipes.TextToSpeech.requests.post", post):
+    with patch("daras_ai_v2.speech.elevenlabs.requests.post", post):
         speak(
             tts_provider="ELEVEN_LABS",
             elevenlabs_model=model,
@@ -189,8 +188,8 @@ def test_sunbird_tts_defaults_to_the_first_voice_of_the_language():
     post = mock_post({"audio_url": SPEECH_URL})
     get = MagicMock(return_value=MagicMock(status_code=200, content=b"wav"))
     with (
-        patch("daras_ai_v2.sunbird.requests.post", post),
-        patch("daras_ai_v2.sunbird.requests.get", get),
+        patch("daras_ai_v2.speech.sunbird.requests.post", post),
+        patch("daras_ai_v2.speech.sunbird.requests.get", get),
     ):
         speak(tts_provider="SUNBIRD", sunbird_tts_language="lg")
     assert post.call_args.kwargs["json"]["language"] == "lug"
@@ -215,9 +214,9 @@ def test_bulbul_v4_rejects_what_only_v3_has(state, error):
 def transcribe(post, selected_model, language=None, **kwargs):
     audio = MagicMock(status_code=200, content=b"wav")
     with (
-        patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=WAV),
-        patch("daras_ai_v2.asr.requests.get", return_value=audio),
-        patch("daras_ai_v2.openrouter.requests.post", post),
+        patch("daras_ai_v2.speech.asr.audio_url_to_wav_url", return_value=WAV),
+        patch("daras_ai_v2.speech.audio.requests.get", return_value=audio),
+        patch("daras_ai_v2.speech.openrouter.requests.post", post),
         patch("usage_costs.cost_utils.record_cost_auto"),
     ):
         return run_asr(WAV_URL, selected_model, language, **kwargs)
@@ -228,7 +227,7 @@ def speak(*, tts_provider: str, paying: bool = True, **state):
     with (
         patch.object(page, "is_current_user_paying", return_value=paying),
         patch.object(page, "is_current_user_admin", return_value=False),
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value=SPEECH_URL),
+        patch("daras_ai_v2.speech.tts.upload_file_from_bytes", return_value=SPEECH_URL),
         patch("usage_costs.cost_utils.record_cost_auto"),
     ):
         state |= {
@@ -251,5 +250,6 @@ def google_session(result: dict) -> MagicMock:
 
 def google_auth(session: MagicMock):
     return patch(
-        "daras_ai_v2.asr.get_google_auth_session", return_value=(session, "project")
+        "daras_ai_v2.speech.google.get_google_auth_session",
+        return_value=(session, "project"),
     )

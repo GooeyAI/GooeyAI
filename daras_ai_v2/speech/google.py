@@ -101,6 +101,9 @@ GEMINI_TTS_SUPPORTED_LANGUAGES: list[str] = [
     "es", "ar", "lvs", "zsm", "swh", "ss", "sv", "tg", "ta", "te", "th", "ti", "als", "tr", "ug", "vi",
 ]  # fmt: skip
 
+# https://cloud.google.com/translate/docs/languages#roman
+TRANSLITERATION_SUPPORTED = {"ar", "bn", " gu", "hi", "ja", "kn", "ru", "ta", "te"}
+
 
 def gcp_v1_asr(request: AsrRequest) -> str:
     from google.cloud import speech
@@ -405,3 +408,50 @@ def get_gemini_tts_model(tts_settings: dict) -> GeminiTTSModels:
         GeminiTTSModels.get(tts_settings.get("gemini_tts_model"))
         or DEFAULT_GEMINI_TTS_MODEL
     )
+
+
+@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
+def google_translate_target_languages() -> dict[str, str]:
+    """
+    Get list of supported languages for Google Translate.
+    :return: Dictionary of language codes and display names.
+    """
+    from google.cloud import translate_v3 as translate
+
+    _, project = get_google_auth_session()
+    parent = f"projects/{project}/locations/global"
+    client = translate.TranslationServiceClient()
+    supported_languages = client.get_supported_languages(
+        parent=parent, display_language_code="en"
+    )
+    return {
+        lang.language_code: lang.display_name
+        for lang in supported_languages.languages
+        if lang.support_target
+    }
+
+
+def google_detect_languages(texts: list[str], batch_size: int) -> list[str]:
+    from google.cloud import translate_v2 as translate
+
+    client = translate.Client()
+    return [
+        detection["language"]
+        for i in range(0, len(texts), batch_size)
+        for detection in client.detect_language(texts[i : i + batch_size])
+    ]
+
+
+def google_translate(config: dict, location: str) -> str:
+    authed_session, project = get_google_auth_session()
+    res = authed_session.post(
+        f"https://translation.googleapis.com/v3/projects/{project}/locations/{location}:translateText",
+        json=config,
+    )
+    raise_for_status(res)
+    data = res.json()
+    try:
+        result = data["glossaryTranslations"][0]["translatedText"]
+    except (KeyError, IndexError):
+        result = data["translations"][0]["translatedText"]
+    return result.strip()

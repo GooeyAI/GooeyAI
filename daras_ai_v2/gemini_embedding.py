@@ -14,9 +14,9 @@ from daras_ai.image_input import (
     temp_upload_file_from_bytes,
 )
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import get_google_auth_session
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.functional import get_initializer
+from daras_ai_v2.google_auth import get_google_auth_session
 
 # gemini-embedding-2 emits 128..3072 dims (Matryoshka, auto-renormalized). 3072 is the max
 # and exactly matches vector_search.EMBEDDING_SIZE, so it needs no zero padding to be fed

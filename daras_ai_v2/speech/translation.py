@@ -3,16 +3,24 @@ from __future__ import annotations
 import typing
 from enum import Enum
 
-import requests
 from django.db.models import F
 
 from daras_ai_v2 import settings
-from daras_ai_v2.exceptions import UserError, raise_for_status
-from daras_ai_v2.functional import flatten, map_parallel
-from daras_ai_v2.google_auth import get_google_auth_session
+from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.language_filters import normalised_lang_in_collection
-from daras_ai_v2.redis_cache import redis_cache_decorator
-from daras_ai_v2.speech.ghana_nlp import GHANA_API_AUTH_HEADERS
+from daras_ai_v2.speech.ghana_nlp import (
+    ghana_nlp_translate,
+    ghana_nlp_translate_target_languages,
+)
+from daras_ai_v2.speech.google import (
+    TRANSLITERATION_SUPPORTED,
+    google_detect_languages,
+    google_translate,
+    google_translate_target_languages,
+)
+from daras_ai_v2.speech.lelapa import LELAPA_MT_SUPPORTED, lelapa_translate
+from daras_ai_v2.speech.sarvam import MAYURA_SUPPORTED_LANGUAGES, sarvam_translate
 from daras_ai_v2.speech.self_hosted import SEAMLESS_v2_ASR_SUPPORTED
 from daras_ai_v2.text_splitter import text_splitter
 
@@ -22,17 +30,6 @@ if typing.TYPE_CHECKING:
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
 GHANA_NLP_MAXLEN = 500
-
-# https://cloud.google.com/translate/docs/languages#roman
-TRANSLITERATION_SUPPORTED = {"ar", "bn", " gu", "hi", "ja", "kn", "ru", "ta", "te"}
-
-# https://docs.lelapa.ai/getting-started/language-support
-LELAPA_MT_SUPPORTED = {"nso_Latn", "afr_Latn", "sot_Latn", "ssw_Latn", "tso_Latn", "tsn_Latn", "xho_Latn", "zul_Latn", "eng_Latn", "swh_Latn", "sna_Latn", "yor_Latn", "hau_Latn"}  # fmt: skip
-
-# https://docs.sarvam.ai/api-reference/text/translate-text
-MAYURA_SUPPORTED_LANGUAGES = {
-    "bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
-}  # fmt: skip
 
 
 class TranslationModel(typing.NamedTuple):
@@ -95,42 +92,6 @@ class TranslationModels(TranslationModel, Enum):
                 return MAYURA_SUPPORTED_LANGUAGES
             case _:
                 return ["en"]
-
-
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
-def ghana_nlp_translate_target_languages():
-    """
-    Get list of supported languages for Ghana NLP Translation.
-    :return: Dictionary of language codes and display names.
-    Reference: https://translation.ghananlp.org/api-details#api=ghananlp-translation-webservice-api
-    """
-    r = requests.get(
-        "https://translation-api.ghananlp.org/v1/languages",
-        headers=GHANA_API_AUTH_HEADERS,
-    )
-    raise_for_status(r)
-    return r.json().get("languages") or {}
-
-
-@redis_cache_decorator(ex=settings.REDIS_MODELS_CACHE_EXPIRY)
-def google_translate_target_languages() -> dict[str, str]:
-    """
-    Get list of supported languages for Google Translate.
-    :return: Dictionary of language codes and display names.
-    """
-    from google.cloud import translate_v3 as translate
-
-    _, project = get_google_auth_session()
-    parent = f"projects/{project}/locations/global"
-    client = translate.TranslationServiceClient()
-    supported_languages = client.get_supported_languages(
-        parent=parent, display_language_code="en"
-    )
-    return {
-        lang.language_code: lang.display_name
-        for lang in supported_languages.languages
-        if lang.support_target
-    }
 
 
 def run_translate(
@@ -198,21 +159,11 @@ def _call_ghana_nlp_chunked(
 ) -> str:
     return "".join(
         map_parallel(
-            lambda doc: _call_ghana_nlp_raw(doc.text, source_language, target_language),
+            lambda doc: ghana_nlp_translate(doc.text, source_language, target_language),
             text_splitter(text, chunk_size=GHANA_NLP_MAXLEN, length_function=len),
             max_workers=TRANSLATE_BATCH_SIZE,
         )
     )
-
-
-def _call_ghana_nlp_raw(text: str, source_language: str, target_language: str) -> str:
-    r = requests.post(
-        "https://translation-api.ghananlp.org/v1/translate",
-        headers=GHANA_API_AUTH_HEADERS,
-        json={"in": text, "lang": source_language + "-" + target_language},
-    )
-    raise_for_status(r)
-    return r.json()
 
 
 def run_lelapa_translate(
@@ -222,27 +173,18 @@ def run_lelapa_translate(
         "Both Source & Target language are required"
     )
     return map_parallel(
-        lambda text: _call_lelapa_translate_raw(text, source_language, target_language),
+        lambda text: _translate_lelapa_text(text, source_language, target_language),
         texts,
         max_workers=TRANSLATE_BATCH_SIZE,
     )
 
 
-def _call_lelapa_translate_raw(
+def _translate_lelapa_text(
     text: str, source_language: str, target_language: str
 ) -> str:
-    r = requests.post(
-        "https://vulavula-services.lelapa.ai/api/v1/translate/process",
-        headers={"X-CLIENT-TOKEN": settings.LELAPA_API_KEY},
-        json={
-            "input_text": text,
-            "source_lang": source_language,
-            "target_lang": target_language,
-        },
-    )
-    raise_for_status(r)
+    result = lelapa_translate(text, source_language, target_language)
     record_translation_cost(TranslationModels.lelapa, text)
-    return r.json()["translation"][0]["translated_text"]  # yes
+    return result
 
 
 def run_sarvam_translate(
@@ -274,7 +216,7 @@ def _call_sarvam_translate_chunked(
 ) -> str:
     return "\n".join(
         map_parallel(
-            lambda doc: _call_sarvam_translate_raw(
+            lambda doc: _translate_sarvam_chunk(
                 doc.text, source_language, target_language
             ),
             text_splitter(
@@ -287,22 +229,12 @@ def _call_sarvam_translate_chunked(
     )
 
 
-def _call_sarvam_translate_raw(
+def _translate_sarvam_chunk(
     text: str, source_language: str, target_language: str
 ) -> str:
-    r = requests.post(
-        "https://api.sarvam.ai/translate",
-        headers={"api-subscription-key": settings.SARVAM_API_KEY},
-        json={
-            "input": text,
-            "source_language_code": source_language,
-            "target_language_code": target_language,
-            "model": "mayura:v1",
-        },
-    )
-    raise_for_status(r)
+    result = sarvam_translate(text, source_language, target_language)
     record_translation_cost(TranslationModels.sarvam_mayura_v1, text)
-    return r.json()["translated_text"]
+    return result
 
 
 def run_google_translate(
@@ -321,7 +253,6 @@ def run_google_translate(
     Returns:
         list[str]: Translated text.
     """
-    from google.cloud import translate_v2 as translate
 
     supported_languages = google_translate_target_languages()
     if source_language:
@@ -337,35 +268,30 @@ def run_google_translate(
 
     # if the language supports transliteration, we should check if the script is Latin
     if source_language and source_language not in TRANSLITERATION_SUPPORTED:
-        detected_source_languges = [source_language] * len(texts)
+        detected_source_languages = [source_language] * len(texts)
     else:
-        translate_client = translate.Client()
-        detections = flatten(
-            translate_client.detect_language(texts[i : i + TRANSLATE_BATCH_SIZE])
-            for i in range(0, len(texts), TRANSLATE_BATCH_SIZE)
-        )
-        detected_source_languges = [detection["language"] for detection in detections]
+        detected_source_languages = google_detect_languages(texts, TRANSLATE_BATCH_SIZE)
         # Google charges a separate detect call at the same rate as a translation
         record_translation_cost(TranslationModels.google, "".join(texts))
 
     # fix for when sometimes google might detect a different language than the user provided one
     if source_language:
-        detected_source_languges = [
+        detected_source_languages = [
             code if source_language in code.split("-")[0] else source_language
-            for code in detected_source_languges
+            for code in detected_source_languages
         ]
 
     return map_parallel(
-        lambda text, src_lang: _translate_text(
+        lambda text, src_lang: _translate_google_text(
             text, target_language, src_lang, glossary_url
         ),
         texts,
-        detected_source_languges,
+        detected_source_languages,
         max_workers=TRANSLATE_BATCH_SIZE,
     )
 
 
-def _translate_text(
+def _translate_google_text(
     text: str,
     target_language: str,
     source_language: str,
@@ -405,19 +331,9 @@ def _translate_text(
     else:
         location = "global"
 
-    authed_session, project = get_google_auth_session()
-    res = authed_session.post(
-        f"https://translation.googleapis.com/v3/projects/{project}/locations/{location}:translateText",
-        json=config,
-    )
-    raise_for_status(res)
+    result = google_translate(config, location)
     record_translation_cost(TranslationModels.google, text)
-    data = res.json()
-    try:
-        result = data["glossaryTranslations"][0]["translatedText"]
-    except (KeyError, IndexError):
-        result = data["translations"][0]["translatedText"]
-    return result.strip()
+    return result
 
 
 def record_translation_cost(model: TranslationModels, text: str):

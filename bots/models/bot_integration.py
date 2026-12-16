@@ -21,6 +21,7 @@ from daras_ai_v2.fastapi_tricks import get_api_route_url, get_app_route_url
 from managed_secrets.models import ManagedSecret
 
 if typing.TYPE_CHECKING:
+    from workspaces.models import Workspace
     from .published_run import PublishedRun
     from .saved_run import SavedRun
 
@@ -652,7 +653,10 @@ class BotIntegration(models.Model):
         )
 
     def translate(self, text: str) -> str:
-        from daras_ai_v2.asr import run_google_translate, should_translate_lang
+        from daras_ai_v2.speech.translation import (
+            run_google_translate,
+            should_translate_lang,
+        )
 
         if text and should_translate_lang(self.user_language):
             active_run = self.get_active_saved_run()

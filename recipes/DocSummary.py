@@ -1,39 +1,39 @@
 import typing
 from enum import Enum
 
-import gooey_gui as gui
 from pydantic import BaseModel
 
-from ai_models.models import AIModelSpec
+import gooey_gui as gui
 from ai_models.llm_openapi import LLMMarker
+from ai_models.models import AIModelSpec
 from bots.models import Workflow
-from daras_ai_v2.asr import AsrModels
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.doc_search_settings_widgets import (
     bulk_documents_uploader,
 )
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.language_model import (
-    run_language_model,
     calc_appx_tokens,
+    run_language_model,
 )
 from daras_ai_v2.language_model_settings_widgets import (
-    language_model_settings,
-    language_model_selector,
     LanguageModelSettings,
+    language_model_selector,
+    language_model_settings,
 )
 from daras_ai_v2.pt import PromptTree
 from daras_ai_v2.pydantic_validation import HttpUrlStr
+from daras_ai_v2.speech.asr import AsrModels
 from daras_ai_v2.text_splitter import text_splitter
 from daras_ai_v2.vector_search import (
-    doc_url_to_text_pages,
     doc_url_to_file_metadata,
+    doc_url_to_text_pages,
 )
 from recipes.DocSearch import (
     DocSearchPage,
     render_documents,
 )
-from recipes.GoogleGPT import render_output_with_refs, GoogleGPTPage
+from recipes.GoogleGPT import GoogleGPTPage, render_output_with_refs
 
 
 class CombineDocumentsChains(Enum):
@@ -153,8 +153,8 @@ Prompt for merging several outputs together
             )
 
     def related_workflows(self) -> list:
-        from recipes.VideoBots import VideoBotsPage
         from recipes.SEOSummary import SEOSummaryPage
+        from recipes.VideoBots import VideoBotsPage
 
         return [GoogleGPTPage, DocSearchPage, VideoBotsPage, SEOSummaryPage]
 

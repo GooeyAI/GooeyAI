@@ -2,27 +2,20 @@ import json
 import threading
 import typing
 
-import gooey_gui as gui
 import requests
 from aifail import retry_if
 from django.db.models import IntegerChoices
 from furl import furl
 from pydantic import BaseModel, Field
 
+import gooey_gui as gui
 from ai_models.llm_openapi import LLMMarker
 from bots.models import Workflow
 from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import (
-    AsrModels,
-    TranslationModels,
-    audio_url_to_wav_url,
-    run_asr,
-    run_translate,
-)
 from daras_ai_v2.azure_doc_extract import (
-    run_azure_doc_extract_on_page,
     azure_document_intelligence_models,
+    run_azure_doc_extract_on_page,
 )
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.doc_search_settings_widgets import (
@@ -46,9 +39,12 @@ from daras_ai_v2.language_model_settings_widgets import (
 )
 from daras_ai_v2.loom_video_widget import youtube_video
 from daras_ai_v2.mistral_ocr import run_mistral_ocr_on_page
-from daras_ai_v2.pydantic_validation import OptionalHttpUrlStr, HttpUrlStr
+from daras_ai_v2.pydantic_validation import HttpUrlStr, OptionalHttpUrlStr
 from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
 from daras_ai_v2.settings import service_account_key_path
+from daras_ai_v2.speech.asr import AsrModels, run_asr
+from daras_ai_v2.speech.audio import audio_url_to_wav_url
+from daras_ai_v2.speech.translation import TranslationModels, run_translate
 from daras_ai_v2.vector_search import (
     add_page_number_to_pdf,
     doc_or_yt_url_to_file_metas,
@@ -60,9 +56,9 @@ from daras_ai_v2.vector_search import (
     yt_dlp_info_to_entries,
 )
 from files.models import FileMetadata
+from recipes.asr_page import AsrPage
 from recipes.DocSearch import render_documents
 from recipes.Translation import TranslationOptions
-from recipes.asr_page import AsrPage
 
 
 class Columns(IntegerChoices):

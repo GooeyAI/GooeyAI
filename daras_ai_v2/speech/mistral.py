@@ -12,6 +12,7 @@ VOXTRAL_SUPPORTED = {
 def voxtral_asr(request: AsrRequest) -> str:
     from daras_ai_v2.language_model import get_openai_client
 
+    audio = download_audio(request.audio_url)
     client = get_openai_client(
         request.model_id,
         base_url="https://api.mistral.ai/v1/",
@@ -19,6 +20,6 @@ def voxtral_asr(request: AsrRequest) -> str:
     )
     return client.audio.transcriptions.create(
         model=request.model_id,
-        file=(request.audio_url, download_audio(request.audio_url)),
+        file=(request.audio_url, audio),
         language=request.language,
     ).text

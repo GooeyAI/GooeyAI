@@ -58,10 +58,11 @@ class OpenAI_TTS_Voices(OpenAI_Voice, GooeyEnum):
 def openai_asr(request: AsrRequest) -> str:
     from daras_ai_v2.language_model import get_openai_client
 
+    audio = download_audio(request.audio_url)
     client = get_openai_client(request.model_id)
     return client.audio.transcriptions.create(
         model=request.model_id,
-        file=(request.audio_url, download_audio(request.audio_url)),
+        file=(request.audio_url, audio),
         prompt=request.input_prompt,
         response_format="text",
     )

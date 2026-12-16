@@ -43,20 +43,18 @@ SUNBIRD_TTS_VOICES = {
 
 
 def sunbird_asr(request: AsrRequest) -> dict:
-    language = request.get_supported_language()
-    if not language:
+    if not request.language:
         raise UserError("Sunflower ASR (Sunbird AI) requires a language.")
+    audio = download_audio_within(
+        request.audio_url, request.size, SUNBIRD_MAX_UPLOAD_BYTES
+    )
     result = _sunbird_post(
         "/tasks/audio/transcriptions",
         data={
-            "language": language,
+            "language": request.get_supported_language(),
             "timestamps": str(request.with_timestamps).lower(),
         },
-        files={
-            "audio": download_audio_within(
-                request.audio_url, request.size, SUNBIRD_MAX_UPLOAD_BYTES
-            )
-        },
+        files={"audio": audio},
     )
     if result.get("was_audio_trimmed"):
         raise UserError("The audio is too long for Sunflower ASR (Sunbird AI).")

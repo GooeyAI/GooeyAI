@@ -29,7 +29,6 @@ from bots.models import (
 from bots.models.convo_msg import ConvoBlockedStatus
 from bots.models.message_thread import MessageThread
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import run_google_translate, should_translate_lang
 from daras_ai_v2.base import BasePage, RecipeRunState, StateKeys
 from daras_ai_v2.csv_lines import csv_decode_row, csv_encode_row
 from daras_ai_v2.exceptions import UserError, raise_for_status
@@ -41,6 +40,7 @@ from daras_ai_v2.language_model import (
 )
 from daras_ai_v2.ratelimits import RateLimitExceeded, ensure_bot_rate_limits
 from daras_ai_v2.search_ref import SearchReference
+from daras_ai_v2.speech.translation import run_google_translate, should_translate_lang
 from daras_ai_v2.vector_search import doc_url_to_file_metadata
 from gooeysite.bg_db_conn import db_middleware
 from number_cycling.models import (

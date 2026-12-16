@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import typing
 from functools import wraps
+
 import requests
 from furl import furl
 
@@ -10,9 +11,9 @@ from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import ComposioAuthRequired, UserError, raise_for_status
 from daras_ai_v2.functional import flatmap_parallel
 from functions.composio_tools import (
+    composio_proxy,
     get_composio_connected_accounts,
     get_or_create_composio_auth_config,
-    composio_proxy,
 )
 
 if typing.TYPE_CHECKING:
@@ -92,6 +93,7 @@ def _gdrive_api_wrapper(fn):
             if not settings.COMPOSIO_API_KEY:
                 raise
             from composio import Composio
+
             from celeryapp.tasks import get_running_saved_run
 
             sr = get_running_saved_run()
@@ -183,7 +185,7 @@ def gdrive_metadata(
 def gdrive_file_api_get(
     path: list[str], params: dict[str, str] | None = None
 ) -> requests.Response:
-    from daras_ai_v2.asr import get_google_auth_session
+    from daras_ai_v2.google_auth import get_google_auth_session
 
     session = get_google_auth_session(
         "https://www.googleapis.com/auth/drive.readonly",
@@ -210,8 +212,8 @@ def composio_gdrive_connected_accounts(
     composio: Composio,
     sr: SavedRun,
 ) -> tuple[list[ComposioConnectedAccount], str, AuthConfig, str]:
-    from functions.models import FunctionScopes
     from daras_ai_v2.base import SUBMIT_AFTER_LOGIN_Q
+    from functions.models import FunctionScopes
 
     user_id = FunctionScopes.get_user_id_for_scope(
         FunctionScopes.workspace, workspace=sr.workspace

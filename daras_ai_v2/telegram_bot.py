@@ -9,12 +9,12 @@ from loguru import logger
 from bots.models import BotIntegration, Conversation, Platform
 from daras_ai.image_input import get_mimetype_from_response, upload_file_from_bytes
 from daras_ai.text_format import unmarkdown
-from daras_ai_v2.asr import audio_bytes_to_wav
 from daras_ai_v2.base import RecipeRunState
-from daras_ai_v2.bots import BotInterface, BotIntegrationLookupFailed, ButtonPressed
+from daras_ai_v2.bots import BotIntegrationLookupFailed, BotInterface, ButtonPressed
 from daras_ai_v2.exceptions import raise_for_status
 from daras_ai_v2.language_model import ConversationEntry
 from daras_ai_v2.search_ref import SearchReference
+from daras_ai_v2.speech.audio import audio_bytes_to_wav
 from daras_ai_v2.telegram_markdown_renderer import markdown_to_telegram_html
 from daras_ai_v2.text_splitter import text_splitter
 from recipes.VideoBots import ReplyButton

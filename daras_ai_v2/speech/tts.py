@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import time
 import typing
 
+from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import settings
 from daras_ai_v2.custom_enum import GooeyEnum
+from daras_ai_v2.output_filename import get_output_filename
 from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.speech.azure import (
     DEFAULT_AZURE_VOICE_NAME,
@@ -38,6 +41,8 @@ from daras_ai_v2.speech.sarvam import (
 from daras_ai_v2.speech.self_hosted import (
     BARK_TTS_SUPPORTED_LANGUAGES,
     MMS_TTS_SUPPORTED_LANGUAGES,
+    bark_tts,
+    mms_tts,
 )
 from daras_ai_v2.speech.sunbird import SUNBIRD_TTS_VOICES, sunbird_tts
 from daras_ai_v2.speech.uberduck import uberduck_tts
@@ -69,20 +74,21 @@ class TTSFunction(typing.NamedTuple):
     # takes the text and the run's settings, and returns the audio
     run: typing.Callable[[str, dict], bytes]
     file_ext: str
-    content_type: str
+    content_type: str | None = None
+    show_upload_status: bool = False
 
 
 # Bark and MMS TTS are not here: they upload the audio themselves
 TTS_FUNCTIONS = {
-    TextToSpeechProviders.GOOGLE_TTS: TTSFunction(google_tts, ".mp3", "audio/mpeg"),
-    TextToSpeechProviders.ELEVEN_LABS: TTSFunction(elevenlabs_tts, ".mp3", "audio/mpeg"),
-    TextToSpeechProviders.UBERDUCK: TTSFunction(uberduck_tts, ".wav", "audio/wav"),
+    TextToSpeechProviders.GOOGLE_TTS: TTSFunction(google_tts, ".mp3", show_upload_status=True),
+    TextToSpeechProviders.ELEVEN_LABS: TTSFunction(elevenlabs_tts, ".mp3", show_upload_status=True),
+    TextToSpeechProviders.UBERDUCK: TTSFunction(uberduck_tts, ".wav", show_upload_status=True),
     TextToSpeechProviders.AZURE_TTS: TTSFunction(azure_tts, ".mp3", "audio/mpeg"),
-    TextToSpeechProviders.OPEN_AI: TTSFunction(openai_tts, ".mp3", "audio/mpeg"),
-    TextToSpeechProviders.GHANA_NLP: TTSFunction(ghana_nlp_tts, ".wav", "audio/wav"),
+    TextToSpeechProviders.OPEN_AI: TTSFunction(openai_tts, ".mp3"),
+    TextToSpeechProviders.GHANA_NLP: TTSFunction(ghana_nlp_tts, ".wav"),
     TextToSpeechProviders.SARVAM: TTSFunction(sarvam_tts, ".wav", "audio/wav"),
-    TextToSpeechProviders.GEMINI_TTS: TTSFunction(gemini_tts, ".wav", "audio/wav"),
-    TextToSpeechProviders.INTRON: TTSFunction(intron_tts, ".wav", "audio/wav"),
+    TextToSpeechProviders.GEMINI_TTS: TTSFunction(gemini_tts, ".wav", "audio/wav", show_upload_status=True),
+    TextToSpeechProviders.INTRON: TTSFunction(intron_tts, ".wav", "audio/wav", show_upload_status=True),
     TextToSpeechProviders.SUNBIRD: TTSFunction(sunbird_tts, ".wav", "audio/wav"),
     TextToSpeechProviders.OPENROUTER: TTSFunction(openrouter_tts, ".mp3", "audio/mpeg"),
 }  # fmt: skip
@@ -105,6 +111,41 @@ def tts_supported_languages_by_provider() -> dict[TextToSpeechProviders, list[st
         TextToSpeechProviders.SUNBIRD: list(SUNBIRD_TTS_VOICES),
         TextToSpeechProviders.OPENROUTER: ELEVEN_V4_TTS_SUPPORTED_LANGUAGES,
     }
+
+
+def run_tts(
+    text: str, provider: TextToSpeechProviders, tts_settings: dict
+) -> typing.Generator[str, None, str]:
+    started_at = time.monotonic()
+    if provider in (TextToSpeechProviders.GOOGLE_TTS, TextToSpeechProviders.AZURE_TTS):
+        import emoji
+
+        # Bill only the characters sent to the speech service.
+        text = emoji.replace_emoji(text)
+    if provider == TextToSpeechProviders.BARK:
+        return bark_tts(text, get_output_filename(".wav", model_label=provider.value))
+    if provider == TextToSpeechProviders.MMS_TTS:
+        audio_url = mms_tts(
+            text, tts_settings, get_output_filename(".wav", model_label=provider.value)
+        )
+    else:
+        fn = TTS_FUNCTIONS[provider]
+        audio = fn.run(text, tts_settings)
+        if fn.show_upload_status:
+            yield "Uploading Audio file..."
+        audio_url = upload_file_from_bytes(
+            get_output_filename(fn.file_ext, model_label=provider.value),
+            audio,
+            fn.content_type,
+        )
+
+    record_tts_cost(
+        provider,
+        tts_settings,
+        characters=len(text),
+        run_seconds=time.monotonic() - started_at,
+    )
+    return audio_url
 
 
 def record_tts_cost(

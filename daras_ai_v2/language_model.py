@@ -28,14 +28,15 @@ import gooey_gui as gui
 from ai_models.models import AIModelSpec, ModelProvider
 from bots.models import Platform
 from daras_ai.image_input import gs_url_to_uri
-from daras_ai_v2.asr import audio_url_to_wav, get_google_auth_session
 from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.functional import flatten
+from daras_ai_v2.google_auth import get_google_auth_session
 from daras_ai_v2.gpu_server import call_celery_task
 from daras_ai_v2.language_model_body import LLMMessageExtraContent, to_llm_body
 from daras_ai_v2.language_model_openai_audio import run_openai_audio
 from daras_ai_v2.redis_cache import redis_cache_decorator
+from daras_ai_v2.speech.audio import audio_url_to_wav
 from daras_ai_v2.text_splitter import default_length_function, default_separators
 from functions.base_llm_tool import BaseLLMTool
 

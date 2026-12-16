@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from daras_ai_v2.asr import AsrModels, run_asr
+from daras_ai_v2.speech.asr import AsrModels, run_asr
 
 WAV = ("https://example.com/a.wav", 32_044, 1.0)
 
@@ -16,8 +16,13 @@ WAV = ("https://example.com/a.wav", 32_044, 1.0)
 )
 def test_saaras_sends_its_model_id(selected_model, model_id, target, mode, text):
     with (
-        patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=WAV),
-        patch("daras_ai_v2.asr.sarvam_saaras_asr", return_value={"text": text}) as asr,
+        patch("daras_ai_v2.speech.asr.audio_url_to_wav_url", return_value=WAV),
+        patch("daras_ai_v2.settings.SARVAM_API_KEY", "test"),
+        patch("daras_ai_v2.speech.sarvam.download_audio", return_value=b"audio"),
+        patch(
+            "daras_ai_v2.speech.sarvam._saaras_batch_asr",
+            return_value={"transcript": text},
+        ) as asr,
     ):
         assert (
             run_asr(WAV[0], selected_model, "hi", speech_translation_target=target)
@@ -36,9 +41,14 @@ def test_scribe_sends_its_model_id(selected_model, model_id):
     response = MagicMock(status_code=200)
     response.json.return_value = {"text": "hi", "words": []}
     with (
-        patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=WAV),
-        patch("daras_ai_v2.asr.requests.get", return_value=MagicMock(status_code=200)),
-        patch("daras_ai_v2.asr.requests.post", return_value=response) as post,
+        patch("daras_ai_v2.speech.asr.audio_url_to_wav_url", return_value=WAV),
+        patch(
+            "daras_ai_v2.speech.audio.requests.get",
+            return_value=MagicMock(status_code=200),
+        ),
+        patch(
+            "daras_ai_v2.speech.elevenlabs.requests.post", return_value=response
+        ) as post,
     ):
         assert run_asr(WAV[0], selected_model, "hin") == "hi"
     assert post.call_args.kwargs["data"] == {

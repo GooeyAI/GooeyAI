@@ -125,14 +125,14 @@ alternatives, not requirements.
 
 ### Speech-to-text
 
-Self-hosted **Whisper**, **Seamless M4T**, and **MMS** run on the GPU worker ([daras_ai_v2/asr.py](daras_ai_v2/asr.py)).
+Self-hosted **Whisper**, **Seamless M4T**, and **MMS** run on the GPU worker ([daras_ai_v2/speech/self_hosted.py](daras_ai_v2/speech/self_hosted.py)).
 Cloud STT providers (Google, Deepgram, Azure, ElevenLabs) are optional alternatives behind the same `AsrModels` enum.
 
 ### Text-to-speech
 
 Self-hosted **Bark** runs on the GPU worker; cloud TTS providers are optional alternatives behind the
 `TextToSpeechProviders`
-enum ([daras_ai_v2/text_to_speech_settings_widgets.py](daras_ai_v2/text_to_speech_settings_widgets.py)).
+enum ([daras_ai_v2/speech/tts.py](daras_ai_v2/speech/tts.py)).
 
 ### Document Intelligence / OCR
 

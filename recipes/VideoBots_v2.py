@@ -23,6 +23,7 @@ from daras_ai_v2.fastapi_tricks import get_api_route_url
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.integrations_tab import render_integrations_tab
 from daras_ai_v2.language_model_settings_widgets import language_model_picker
+from daras_ai_v2.speech.tts import TextToSpeechProviders
 from daras_ai_v2.web_widget_embed import (
     get_chat_widget_messages,
     load_chat_widget_lib,
@@ -41,7 +42,6 @@ from gooey_gui.types.recipe_workspace_props import (
     RecipeWorkspacePanesProps,
     WorkspaceEditorPane,
 )
-from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from recipes.TextToSpeech import TextToSpeechPage
 from recipes.VideoBots import VideoBotsPage
 from widgets.switch_with_section import switch_with_section

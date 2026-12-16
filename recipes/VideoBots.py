@@ -24,17 +24,6 @@ from bots.models import (
 from bots.models.message_thread import MessageThread
 from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import (
-    AsrModels,
-    TranslationModels,
-    asr_language_selector,
-    asr_model_selector,
-    run_asr,
-    run_translate,
-    should_translate_lang,
-    translation_language_selector,
-    translation_model_selector,
-)
 from daras_ai_v2.azure_doc_extract import (
     azure_form_recognizer,
 )
@@ -84,13 +73,23 @@ from daras_ai_v2.loom_video_widget import youtube_video
 from daras_ai_v2.pydantic_validation import HttpUrlStr, OptionalHttpUrlStr
 from daras_ai_v2.query_generator import generate_final_search_query
 from daras_ai_v2.search_ref import CitationStyles
-from daras_ai_v2.text_output_widget import text_output
-from daras_ai_v2.text_to_speech_settings_widgets import (
-    TextToSpeechProviders,
+from daras_ai_v2.speech.asr import AsrModels, run_asr
+from daras_ai_v2.speech.translation import (
+    TranslationModels,
+    run_translate,
+    should_translate_lang,
+)
+from daras_ai_v2.speech.tts import TextToSpeechProviders
+from daras_ai_v2.speech.widgets import (
+    asr_language_selector,
+    asr_model_selector,
     elevenlabs_load_state,
     text_to_speech_provider_selector,
     text_to_speech_settings,
+    translation_language_selector,
+    translation_model_selector,
 )
+from daras_ai_v2.text_output_widget import text_output
 from daras_ai_v2.variables_widget import render_prompt_vars
 from daras_ai_v2.vector_search import (
     DocSearchRequest,
@@ -495,7 +494,7 @@ Translation Glossary for LLM Language (English) -> User Language
                 request.user_language or ""
             )
         selected_model = AsrModels[request.asr_model]
-        yield f"Transcribing using {selected_model.value}..."
+        yield f"Transcribing using {selected_model.label}..."
         asr_output = run_asr(
             audio_url=request.input_audio,
             selected_model=request.asr_model,
@@ -840,7 +839,7 @@ Translation Glossary for LLM Language (English) -> User Language
                     key="asr_model",
                     language_filter=selected_filter_language,
                     label=f"###### {field_title(self.RequestModel, 'asr_model')}",
-                    format_func=lambda x: (AsrModels[x].value if x else "Auto Select"),
+                    format_func=lambda x: (AsrModels[x].label if x else "Auto Select"),
                 )
             with col2:
                 if asr_model:
@@ -874,7 +873,7 @@ Translation Glossary for LLM Language (English) -> User Language
                     with gui.div(className="text-muted"):
                         if gui.checkbox(
                             label=field_desc(self.RequestModel, "asr_task").format(
-                                asr_model=asr_model.value,
+                                asr_model=asr_model.label,
                                 asr_language=asr_language or "Detected Language",
                             ),
                             value=gui.session_state.get("asr_task") == "translate",

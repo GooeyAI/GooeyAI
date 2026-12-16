@@ -2,8 +2,7 @@ import pytest
 from decouple import config
 
 from conftest import flaky
-from daras_ai_v2.asr import run_google_translate
-
+from daras_ai_v2.speech.translation import run_google_translate
 
 TRANSLATION_TESTS = [
     # hindi romanized

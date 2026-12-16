@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import typing
 
-import gooey_gui as gui
 import requests
 
+import gooey_gui as gui
 from daras_ai_v2 import icons, settings
 from daras_ai_v2.enum_selector_widget import enum_selector
-from daras_ai_v2.exceptions import UserError, raise_for_status
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.language_filters import (
     filter_languages,
     filter_models_by_language,
@@ -22,6 +22,7 @@ from daras_ai_v2.speech.elevenlabs import (
     ELEVEN_LABS_MODELS,
     ELEVEN_LABS_TTS_SUPPORTED_LANGUAGES,
     OLD_ELEVEN_LABS_VOICES,
+    elevenlabs_voices,
 )
 from daras_ai_v2.speech.ghana_nlp import GHANA_NLP_TTS_LANGUAGES
 from daras_ai_v2.speech.google import (
@@ -872,13 +873,8 @@ def fetch_elevenlabs_voices(
             api_key = managed_secret.value
     else:
         api_key = settings.ELEVEN_LABS_API_KEY
-    r = requests.get(
-        "https://api.elevenlabs.io/v1/voices",
-        headers={"Accept": "application/json", "xi-api-key": api_key},
-    )
-    raise_for_status(r)
     sorted_voices = sorted(
-        r.json()["voices"],
+        elevenlabs_voices(api_key),
         key=lambda v: (_elevenlabs_category_order.get(v["category"], 0), v["name"]),
     )
     return {

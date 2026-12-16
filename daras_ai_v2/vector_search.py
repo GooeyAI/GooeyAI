@@ -31,12 +31,6 @@ from daras_ai.image_input import (
     upload_file_from_bytes,
 )
 from daras_ai_v2 import gcs_v2, settings
-from daras_ai_v2.asr import (
-    AsrModels,
-    download_youtube_to_wav,
-    run_asr,
-    run_google_translate,
-)
 from daras_ai_v2.azure_doc_extract import (
     THEAD,
     run_azure_doc_extract_on_page,
@@ -77,6 +71,9 @@ from daras_ai_v2.search_ref import (
     generate_text_fragment_url,
     remove_quotes,
 )
+from daras_ai_v2.speech.asr import AsrModels, run_asr
+from daras_ai_v2.speech.audio import download_youtube_to_wav
+from daras_ai_v2.speech.translation import run_google_translate
 from daras_ai_v2.text_splitter import Document, text_splitter
 from embeddings.models import EmbeddedFile, EmbeddingsReference
 from files.models import FileMetadata

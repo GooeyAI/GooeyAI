@@ -9,7 +9,6 @@ import sentry_sdk
 
 from ai_models.models import AIModelSpec
 from daras_ai_v2 import exceptions
-from daras_ai_v2.asr import run_translate, should_translate_lang
 from daras_ai_v2.language_model import (
     CHATML_ROLE_ASSISTANT,
     SUPERSCRIPT,
@@ -21,6 +20,7 @@ from daras_ai_v2.search_ref import (
     apply_response_formattings_suffix,
     parse_refs,
 )
+from daras_ai_v2.speech.translation import run_translate, should_translate_lang
 from functions.base_llm_tool import BaseLLMTool, get_tool_from_call
 from functions.workflow_tools import DynamicLLMToolLoader
 

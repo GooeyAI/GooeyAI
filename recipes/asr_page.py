@@ -1,44 +1,46 @@
 import typing
 
-import gooey_gui as gui
 from jinja2.lexer import whitespace_re
 from pydantic import BaseModel, Field
 
-from bots.models import Workflow, SavedRun, PublishedRun
+import gooey_gui as gui
+from bots.models import PublishedRun, SavedRun, Workflow
 from daras_ai_v2 import settings
-from daras_ai_v2.asr import (
-    AKS_ASR_MODELS,
-    asr_language_selector,
-    get_asr_pricing_key,
-    get_translation_pricing_key,
-    AsrModels,
-    AsrOutputFormat,
-    AsrOutputJson,
-    forced_asr_languages,
-    asr_model_selector,
-    run_asr,
-    run_translate,
-    translation_language_selector,
-    translation_model_selector,
-    TranslationModels,
-)
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.doc_search_settings_widgets import (
-    bulk_documents_uploader,
     SUPPORTED_SPREADSHEET_TYPES,
+    bulk_documents_uploader,
 )
 from daras_ai_v2.enum_selector_widget import enum_selector
-from daras_ai_v2.field_render import field_title_desc, field_title
+from daras_ai_v2.field_render import field_title, field_title_desc
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.language_filters import (
     asr_languages_without_dialects,
     language_filter_selector,
 )
 from daras_ai_v2.pydantic_validation import HttpUrlStr
+from daras_ai_v2.speech.asr import (
+    AsrModels,
+    AsrOutputFormat,
+    get_asr_pricing_key,
+    run_asr,
+)
+from daras_ai_v2.speech.translation import (
+    TranslationModels,
+    get_translation_pricing_key,
+    run_translate,
+)
+from daras_ai_v2.speech.types import AsrOutputJson
+from daras_ai_v2.speech.widgets import (
+    asr_language_selector,
+    asr_model_selector,
+    translation_language_selector,
+    translation_model_selector,
+)
 from daras_ai_v2.text_output_widget import text_outputs
 from recipes.DocSearch import render_documents
-from usage_costs.models import ModelPricing, ModelSku
 from recipes.Translation import TranslationOptions
+from usage_costs.models import ModelPricing, ModelSku
 
 
 class AsrPage(BasePage):
@@ -115,16 +117,15 @@ class AsrPage(BasePage):
         except (KeyError, langcodes.LanguageTagError):
             lang = None
         model = AsrModels.get(sr.state.get("selected_model"))
-        lang_or_model = lang or (model and model.value)
+        lang_or_model = lang or (model and model.label)
 
         return " ".join(filter(None, [lang_or_model, cls.get_recipe_title()]))
 
     def related_workflows(self) -> list:
-        from recipes.VideoBots import VideoBotsPage
         from recipes.CompareLLM import CompareLLMPage
-        from recipes.TextToSpeech import TextToSpeechPage
-
         from recipes.LipsyncTTS import LipsyncTTSPage
+        from recipes.TextToSpeech import TextToSpeechPage
+        from recipes.VideoBots import VideoBotsPage
 
         return [
             VideoBotsPage,
@@ -255,7 +256,7 @@ class AsrPage(BasePage):
             and selected_model.name == translation_model.name
         )
 
-        yield f"Running {selected_model.value}..."
+        yield f"Running {selected_model.label}..."
         asr_output = map_parallel(
             lambda audio: run_asr(
                 audio_url=audio,
@@ -279,9 +280,9 @@ class AsrPage(BasePage):
             state["output_text"] = run_translate(
                 asr_output,
                 target_language=request.translation_target,
-                source_language=forced_asr_languages.get(
-                    selected_model, request.translation_source or request.language
-                ),
+                source_language=selected_model.value.forced_language
+                or request.translation_source
+                or request.language,
                 glossary_url=request.glossary_document,
                 model=request.translation_model,
             )
@@ -291,7 +292,7 @@ class AsrPage(BasePage):
     def get_cost_note(self) -> str | None:
         model = AsrModels.get(gui.session_state.get("selected_model"))
         translation_note = self._get_translation_note()
-        if model in AKS_ASR_MODELS:
+        if model and model.value.gpu == "aks":
             return "Billed by the GPU time of the transcription" + translation_note
         pricing_key = model and get_asr_pricing_key(model)
         pricing = (

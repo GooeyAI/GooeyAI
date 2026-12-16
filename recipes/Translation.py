@@ -4,20 +4,19 @@ from pydantic import BaseModel, Field
 
 import gooey_gui as gui
 from bots.models import Workflow
-from daras_ai_v2.asr import (
-    TranslationModels,
-    translation_model_selector,
-    translation_language_selector,
-    run_translate,
-)
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.doc_search_settings_widgets import SUPPORTED_SPREADSHEET_TYPES
-from daras_ai_v2.field_render import field_title_desc, field_title
+from daras_ai_v2.field_render import field_title, field_title_desc
 from daras_ai_v2.language_filters import (
     language_filter_selector,
     translation_languages_without_dialects,
 )
 from daras_ai_v2.pydantic_validation import OptionalHttpUrlStr
+from daras_ai_v2.speech.translation import TranslationModels, run_translate
+from daras_ai_v2.speech.widgets import (
+    translation_language_selector,
+    translation_model_selector,
+)
 from daras_ai_v2.text_output_widget import text_outputs
 from daras_ai_v2.workflow_url_input import del_button
 from recipes.BulkRunner import list_view_editor
@@ -83,9 +82,9 @@ class TranslationPage(BasePage):
 
     def related_workflows(self) -> list:
         from recipes.asr_page import AsrPage
-        from recipes.VideoBots import VideoBotsPage
-        from recipes.TextToSpeech import TextToSpeechPage
         from recipes.LipsyncTTS import LipsyncTTSPage
+        from recipes.TextToSpeech import TextToSpeechPage
+        from recipes.VideoBots import VideoBotsPage
 
         return [
             AsrPage,

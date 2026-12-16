@@ -133,3 +133,12 @@ def _get_voice_settings(tts_settings: dict, model: str) -> dict:
             "elevenlabs_speaker_boost", True
         )
     return voice_settings
+
+
+def elevenlabs_voices(api_key: str) -> list[dict]:
+    r = requests.get(
+        "https://api.elevenlabs.io/v1/voices",
+        headers={"Accept": "application/json", "xi-api-key": api_key},
+    )
+    raise_for_status(r)
+    return r.json()["voices"]

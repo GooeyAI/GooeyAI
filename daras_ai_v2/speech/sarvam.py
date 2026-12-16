@@ -132,6 +132,11 @@ SARVAM_TTS_SPEAKERS_BY_MODEL = {
     },
 }
 
+# https://docs.sarvam.ai/api-reference/text/translate-text
+MAYURA_SUPPORTED_LANGUAGES = {
+    "bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+}  # fmt: skip
+
 
 def saaras_asr(request: AsrRequest) -> dict:
     language_code = request.get_supported_language() or "unknown"
@@ -322,3 +327,18 @@ def get_sarvam_tts_model(tts_settings: dict) -> SarvamTTSModels:
         SarvamTTSModels.get(tts_settings.get("sarvam_tts_model"))
         or DEFAULT_SARVAM_TTS_MODEL
     )
+
+
+def sarvam_translate(text: str, source_language: str, target_language: str) -> str:
+    r = requests.post(
+        "https://api.sarvam.ai/translate",
+        headers={"api-subscription-key": settings.SARVAM_API_KEY},
+        json={
+            "input": text,
+            "source_language_code": source_language,
+            "target_language_code": target_language,
+            "model": "mayura:v1",
+        },
+    )
+    raise_for_status(r)
+    return r.json()["translated_text"]

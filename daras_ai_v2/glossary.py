@@ -1,6 +1,6 @@
 import typing
 
-from daras_ai_v2.asr import google_translate_target_languages
+from daras_ai_v2.speech.google import google_translate_target_languages
 
 if typing.TYPE_CHECKING:
     import pandas as pd
@@ -13,10 +13,11 @@ def validate_glossary_document(document: str):
     I.e. the glossary must have at least 2 columns, top row must be language codes or "description" or "pos"
     """
     import langcodes
+
     from daras_ai_v2.vector_search import (
+        doc_url_to_file_metadata,
         download_content_bytes,
         tabular_bytes_to_str_df,
-        doc_url_to_file_metadata,
     )
 
     metadata = doc_url_to_file_metadata(document)
@@ -57,8 +58,8 @@ def create_glossary(
     short phrases (usually fewer than five words).
     https://cloud.google.com/translate/docs/advanced/glossary#format-glossary
     """
-    from google.cloud import translate_v3 as translate
     from google.api_core.exceptions import AlreadyExists
+    from google.cloud import translate_v3 as translate
 
     client = translate.TranslationServiceClient()
 
@@ -104,8 +105,8 @@ def delete_glossary(
         The glossary that was deleted.
     """
 
-    from google.cloud import translate_v3 as translate
     from google.api_core.exceptions import NotFound
+    from google.cloud import translate_v3 as translate
 
     client = translate.TranslationServiceClient()
     name = client.glossary_path(project_id, location, glossary_name)
