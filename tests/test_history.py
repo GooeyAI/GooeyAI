@@ -5,7 +5,6 @@ from starlette.requests import Request
 
 from app_users.models import AppUser
 from bots.models import SavedRun, Workflow
-from daras_ai_v2 import settings
 from widgets.history import _is_mine_only, _load_history
 from workspaces.models import Workspace
 
@@ -13,32 +12,28 @@ Surface = SavedRun.Surface
 
 
 @pytest.mark.parametrize(
-    ("is_admin", "is_personal", "surface", "query", "mine_only"),
+    ("is_personal", "surface", "query", "mine_only"),
     [
-        # members: Just me by default, and ?for=all only counts on the shared tabs
-        (False, False, Surface.deployment, b"", True),
-        (False, False, Surface.deployment, b"for=all", False),
-        (False, False, Surface.api, b"for=all", False),
-        (False, False, Surface.analysis, b"for=all", False),
-        (False, False, Surface.export, b"for=all", False),
-        (False, False, Surface.run, b"for=all", True),
-        (False, False, Surface.builder_child, b"for=all", True),
-        (False, False, Surface.tool_call, b"for=all", True),
-        (False, False, Surface.bulk, b"for=all", True),
-        # Gooey admins: every tab, still Just me by default
-        (True, False, Surface.run, b"", True),
-        (True, False, Surface.run, b"for=all", False),
-        (True, False, Surface.internal, b"for=all", False),
+        # Just me by default, and ?for=all only counts on the shared tabs
+        (False, Surface.deployment, b"", True),
+        (False, Surface.deployment, b"for=all", False),
+        (False, Surface.api, b"for=all", False),
+        (False, Surface.analysis, b"for=all", False),
+        (False, Surface.export, b"for=all", False),
+        (False, Surface.run, b"for=all", True),
+        (False, Surface.builder_child, b"for=all", True),
+        (False, Surface.tool_call, b"for=all", True),
+        (False, Surface.bulk, b"for=all", True),
+        (False, Surface.builder_prompt, b"for=all", True),
+        (False, Surface.internal, b"for=all", True),
         # a personal workspace has nobody else's runs to list
-        (True, True, Surface.deployment, b"for=all", True),
+        (True, Surface.deployment, b"for=all", True),
     ],
 )
-def test_is_mine_only(monkeypatch, is_admin, is_personal, surface, query, mine_only):
-    user = AppUser(uid="me", email="me@example.com")
-    monkeypatch.setattr(settings, "ADMIN_EMAILS", [user.email] if is_admin else [])
+def test_is_mine_only(is_personal, surface, query, mine_only):
     workspace = Workspace(is_personal=is_personal)
 
-    assert _is_mine_only(user, workspace, surface, _request(query)) is mine_only
+    assert _is_mine_only(workspace, surface, _request(query)) is mine_only
 
 
 @pytest.mark.parametrize("mine_only", [True, False])
