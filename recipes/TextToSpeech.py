@@ -4,19 +4,20 @@ import json
 import time
 
 import aifail
-import gooey_gui as gui
 import requests
 from pydantic import BaseModel, Field
 
+import gooey_gui as gui
 from bots.models import Workflow
 from daras_ai.image_input import (
-    upload_file_from_bytes,
     generate_signed_url,
+    upload_file_from_bytes,
 )
 from daras_ai.text_format import unmarkdown
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import GHANA_API_AUTH_HEADERS
 from daras_ai_v2.base import BasePage
+from daras_ai_v2.crypto import safe_preview
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.gpu_server import call_celery_task_outfile
 from daras_ai_v2.language_filters import (
@@ -37,18 +38,18 @@ from daras_ai_v2.text_to_speech_settings_widgets import (
     SARVAM_TTS_LANGUAGES,
     SARVAM_TTS_SPEAKERS,
     UBERDUCK_VOICES,
+    GeminiTTSModels,
     OpenAI_TTS_Models,
     OpenAI_TTS_Voices,
     TextToSpeechProviders,
-    GeminiTTSModels,
     azure_tts_voices,
     elevenlabs_load_state,
     text_to_speech_provider_selector,
     text_to_speech_settings,
 )
 from managed_secrets.models import ManagedSecret
-from workspaces.models import Workspace
 from usage_costs.models import ModelPricing, ModelSku
+from workspaces.models import Workspace
 
 BULBUL_V3_MAX_INPUT_CHARS = 2_500
 INTRON_TTS_MAX_INPUT_CHARS = 4_096
@@ -111,8 +112,6 @@ class TextToSpeechPage(BasePage):
         "compare-text-to-speech-engines",
     ]
 
-    _used_custom_elevenlabs_key = False
-
     class RequestModelBase(BasePage.RequestModel):
         text_prompt: str
 
@@ -169,7 +168,7 @@ class TextToSpeechPage(BasePage):
         gui.audio(audio_url, show_download_button=True)
 
     def _get_elevenlabs_price(self, state: dict):
-        if self._used_custom_elevenlabs_key or state.get("elevenlabs_api_key"):
+        if state.get("elevenlabs_api_key"):
             return 0
         else:
             text = state.get("text_prompt", "")
@@ -217,7 +216,6 @@ class TextToSpeechPage(BasePage):
 
     def run(self, state: dict):
         import modal
-
         import sentry_sdk
 
         from usage_costs.cost_utils import record_cost_auto
@@ -683,10 +681,13 @@ class TextToSpeechPage(BasePage):
                     workspace=self.current_workspace, name=api_key_or_name
                 )
             except (Workspace.DoesNotExist, ManagedSecret.DoesNotExist):
-                # avoid saving raw api keys, but remember not to bill for them
-                self._used_custom_elevenlabs_key = True
-                state.pop("elevenlabs_api_key", None)
-                gui.session_state.pop("elevenlabs_api_key", None)
+                if "..." in api_key_or_name or api_key_or_name == "****":
+                    raise UserError(
+                        "Please provide your ElevenLabs API key again. Only a masked preview was saved."
+                    )
+                preview = safe_preview(api_key_or_name)
+                state["elevenlabs_api_key"] = preview
+                gui.session_state["elevenlabs_api_key"] = preview
                 return api_key_or_name, True
             else:
                 managed_secret.load_value()
@@ -788,18 +789,18 @@ def get_tts_pricing_key(
             voice_name = (
                 state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME
             ).lower()
-            model_id = next(
-                (
-                    model_id
-                    for voice_type, model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items()
-                    if voice_type in voice_name
-                ),
-                None,
-            )
+            model_id = None
+            for voice_type, voice_model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items():
+                if voice_type in voice_name:
+                    model_id = voice_model_id
+                    break
         case TextToSpeechProviders.AZURE_TTS:
             # e.g. en-US-Ava:DragonHDLatestNeural
             voice_name = state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME
-            model_id = "neural-hd" if "HD" in voice_name else "neural"
+            if "HD" in voice_name:
+                model_id = "neural-hd"
+            else:
+                model_id = "neural"
         case TextToSpeechProviders.GEMINI_TTS:
             model = (
                 GeminiTTSModels.get(state.get("gemini_tts_model"))
