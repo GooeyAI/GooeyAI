@@ -62,7 +62,7 @@ def test_chat_exports_and_analysis_tables(phone):
 
 
 def test_scheduled_export_includes_bsuid():
-    bi, _, _ = interleaved_chats()
+    bi = interleaved_chats()[0]
     bi.workspace = Workspace(created_by=AppUser())
     with (
         patch(
