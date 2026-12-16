@@ -22,7 +22,6 @@ from daras_ai_v2.field_render import field_title, field_desc
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.harness import llm_loop
 from daras_ai_v2.language_model import CHATML_ROLE_USER
-from daras_ai_v2.language_model_openai_realtime import yield_from
 from daras_ai_v2.language_model_settings_widgets import LanguageModelSettings
 from daras_ai_v2.variables_widget import render_prompt_vars
 from functions.base_llm_tool import BaseLLMTool
@@ -33,6 +32,7 @@ if typing.TYPE_CHECKING:
     import pandas as pd
 
 NROWS_CACHE_KEY = "__nrows"
+MAX_JUDGE_SUBMISSIONS = 5
 CANDIDATE_TOKEN_PREFIX = "[[candidate:"
 CANDIDATE_TOKEN_RE = re.compile(r"\[\[candidate:([A-Z]+)\]\]")
 
@@ -65,6 +65,7 @@ class CandidateEvaluationTool(BaseLLMTool):
     def __init__(self, candidate_spec: CandidateEvalSpec):
         self.candidate_spec = candidate_spec
         self.output: dict | None = None
+        self.submissions = 0
         output_column_names = candidate_spec["output_columns"]
         candidate_labels = list(candidate_spec["workflow_title_by_candidate"])
         super().__init__(
@@ -84,7 +85,10 @@ class CandidateEvaluationTool(BaseLLMTool):
                 "including references embedded in prose. Treat candidate tokens as "
                 "opaque identifiers, not an alphabetical sequence. Never abbreviate "
                 "a token to a bare letter, refer to a candidate by ordinal or workflow "
-                "title, or infer or invent another candidate token."
+                "title, or infer or invent another candidate token. "
+                "Call this tool once. If it returns without an error, the evaluation "
+                "is saved and you are done: do not call it again. If it returns an "
+                "error, correct the submission and call it again."
             ),
             properties={
                 "skipped": {
@@ -163,6 +167,10 @@ class CandidateEvaluationTool(BaseLLMTool):
     @property
     def spec_parameters(self) -> dict:
         return super().spec_parameters | {"additionalProperties": False}
+
+    def call_json(self, arguments: str) -> str:
+        self.submissions += 1
+        return super().call_json(arguments)
 
     def call(
         self,
@@ -704,18 +712,7 @@ def _run_evaluation_job(model_spec: AIModelSpec, prompt: str, result: TaskResult
     response = VideoBotsPage.ResponseModel(
         final_prompt=[{"role": CHATML_ROLE_USER, "content": prompt}]
     )
-    tools_by_name = {
-        result.evaluation_tool.name: result.evaluation_tool,
-    }
-
-    yield_from(
-        llm_loop(
-            request=request,
-            response=response,
-            model=model_spec,
-            tools_by_name=tools_by_name,
-        )
-    )
+    _run_judge(request, response, model_spec, result.evaluation_tool)
     if result.evaluation_tool.output is None:
         response.final_prompt.append(
             {
@@ -727,19 +724,27 @@ def _run_evaluation_job(model_spec: AIModelSpec, prompt: str, result: TaskResult
                 ),
             }
         )
-        yield_from(
-            llm_loop(
-                request=request,
-                response=response,
-                model=model_spec,
-                tools_by_name=tools_by_name,
-            )
-        )
+        _run_judge(request, response, model_spec, result.evaluation_tool)
     if result.evaluation_tool.output is None:
         raise UserError("The evaluator did not submit an evaluation result.")
 
     result.evaluation_result.update(result.evaluation_tool.output)
     return result
+
+
+def _run_judge(
+    request, response, model_spec: AIModelSpec, tool: CandidateEvaluationTool
+):
+    # llm_loop yields before every model call, and only ends by itself when the model
+    # stops calling tools, which some judges never do
+    for _ in llm_loop(
+        request=request,
+        response=response,
+        model=model_spec,
+        tools_by_name={tool.name: tool},
+    ):
+        if tool.output is not None or tool.submissions >= MAX_JUDGE_SUBMISSIONS:
+            return
 
 
 def iterate(
