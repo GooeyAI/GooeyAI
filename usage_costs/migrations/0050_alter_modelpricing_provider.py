@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("usage_costs", "0049_saaras_v4_scribe_v3_sarvam_translate_pricing"),
+        ("usage_costs", "0049_saaras_v4_scribe_v3_pricing"),
     ]
 
     operations = [

@@ -48,7 +48,7 @@ def asr_tts_pricing(transactional_db):
     pricing = importlib.import_module("usage_costs.migrations.0048_translation_pricing")
     pricing.add_translation_pricing(apps, schema_editor)
     pricing = importlib.import_module(
-        "usage_costs.migrations.0049_saaras_v4_scribe_v3_sarvam_translate_pricing"
+        "usage_costs.migrations.0049_saaras_v4_scribe_v3_pricing"
     )
     pricing.add_pricing(apps, schema_editor)
     pricing = importlib.import_module(
@@ -562,9 +562,8 @@ def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user, key, preview):
 
 
 def test_translation_models_have_a_price_row(asr_tts_pricing):
-    no_published_price = {TranslationModels.ghana_nlp, TranslationModels.sunflower}
     for model in TranslationModels:
-        if model.is_asr_model or model in no_published_price:
+        if model.is_asr_model or model == TranslationModels.ghana_nlp:
             continue
         assert ModelPricing.objects.filter(
             model_id=model.model_id, sku=CHARACTERS
