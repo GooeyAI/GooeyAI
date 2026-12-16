@@ -117,13 +117,17 @@ def ivr_dollar_to_credits(dollar_amount) -> int:
 
 
 def get_non_ivr_price_credits(sr: SavedRun, default: int = 1):
-    from usage_costs.models import ModelSku
-
-    qs = sr.usage_costs.exclude(
-        pricing__model_id=IVRPlatformMedium.twilio_voice.value,
-        pricing__sku=ModelSku.ivr_call,
-    )
+    qs = get_non_ivr_usage_costs(sr)
     dollar_amount = qs.aggregate(total=Sum("dollar_amount"))["total"]
     if not dollar_amount:
         return default
     return dollar_amount * settings.ADDON_CREDITS_PER_DOLLAR
+
+
+def get_non_ivr_usage_costs(sr: SavedRun):
+    from usage_costs.models import ModelSku
+
+    return sr.usage_costs.exclude(
+        pricing__model_id=IVRPlatformMedium.twilio_voice.value,
+        pricing__sku=ModelSku.ivr_call,
+    )
