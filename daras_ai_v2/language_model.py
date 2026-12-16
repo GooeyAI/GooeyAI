@@ -1664,7 +1664,7 @@ def format_chat_entry(
             [{"type": "image_url", "image_url": {"url": url}} for url in input_images]
         )
     if input_audio:
-        wavdata, _, _ = audio_url_to_wav(input_audio)
+        wavdata = audio_url_to_wav(input_audio)[0]
         audio_data = base64.b64encode(wavdata).decode()
         content.append(
             {

@@ -107,7 +107,7 @@ class WhatsappBot(BotInterface):
                 return None
         # download file from whatsapp
         data, mime_type = retrieve_wa_media_by_id(media_id, self.access_token)
-        data, _, _ = audio_bytes_to_wav(data)
+        data = audio_bytes_to_wav(data)[0]
         mime_type = "audio/wav"
         # upload file to firebase
         return upload_file_from_bytes(
@@ -705,7 +705,7 @@ class FacebookBot(BotInterface):
             f"Invalid mime type {mime_type} for {url}"
         )
         # convert to wav
-        data, _, _ = audio_bytes_to_wav(r.content)
+        data = audio_bytes_to_wav(r.content)[0]
         mime_type = "audio/wav"
         # upload file to firebase
         audio_url = upload_file_from_bytes(

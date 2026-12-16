@@ -105,7 +105,7 @@ class TelegramBot(BotInterface):
             return None
         file_id = file_obj["file_id"]
         data, mime_type = _download_telegram_file(self._bot_token, file_id)
-        data, _, _ = audio_bytes_to_wav(data)
+        data = audio_bytes_to_wav(data)[0]
         mime_type = "audio/wav"
         return upload_file_from_bytes(
             filename=self.nice_filename(mime_type),

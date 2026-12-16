@@ -47,7 +47,7 @@ def run_openai_audio(
         }
     elif audio_url and created:
         # only send audio if we are creating a new session
-        wav_bytes, _, _ = audio_url_to_wav(audio_url)
+        wav_bytes = audio_url_to_wav(audio_url)[0]
         audio_data = base64.b64encode(wav_bytes).decode()
 
     has_tool_calls = False
