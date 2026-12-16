@@ -448,22 +448,26 @@ def test_agent_keeps_custom_key_for_all_replies_without_saving_or_billing_it(use
     assert [call.kwargs["headers"]["xi-api-key"] for call in post.call_args_list] == [
         "test-key"
     ] * 2
-    assert "elevenlabs_api_key" not in gui.session_state
+    assert gui.session_state["elevenlabs_api_key"] == "****"
     assert (
         page.get_raw_price({**gui.session_state, "raw_tts_text": response.raw_tts_text})
         == 4
     )
 
 
-def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
+@pytest.mark.parametrize(
+    "key, preview", [("test-key", "****"), ("sk-abc012345678901234xyz", "sk-abc...xyz")]
+)
+def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user, key, preview):
     import gooey_gui as gui
+    from daras_ai_v2.exceptions import UserError
     from managed_secrets.models import ManagedSecret
 
     page, _ = make_page(TextToSpeechPage, user)
     set_session_state(
         dict(
             tts_provider="ELEVEN_LABS",
-            elevenlabs_api_key="test-key",
+            elevenlabs_api_key=key,
             elevenlabs_voice_id="voice",
             text_prompt="x" * 100,
         )
@@ -476,10 +480,15 @@ def test_tts_run_with_a_raw_elevenlabs_key_is_not_charged(user):
         patch("recipes.TextToSpeech.upload_file_from_bytes", return_value="url"),
     ):
         post.return_value.status_code = 200
-        list(page.run(gui.session_state))
-    assert post.call_args.kwargs["headers"]["xi-api-key"] == "test-key"
-    assert "elevenlabs_api_key" not in gui.session_state
-    assert page.get_raw_price(gui.session_state) == 0
+        state = dict(gui.session_state)
+        list(page.run(state))
+        assert state["elevenlabs_api_key"] == preview
+        assert gui.session_state["elevenlabs_api_key"] == preview
+        assert TextToSpeechPage().get_raw_price(state) == 0
+        with pytest.raises(UserError, match="masked preview"):
+            list(page.run(state))
+    post.assert_called_once()
+    assert post.call_args.kwargs["headers"]["xi-api-key"] == key
 
 
 # Translation
