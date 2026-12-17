@@ -420,6 +420,8 @@ class BasePage:
                 gui.session_state.update(output)
 
     def render_unauthorized(self, owner_workspace: Workspace | None = None):
+        # this page only needs the message below
+        gui.session_state.clear()
         with gui.div(className="d-flex flex-column align-items-center"):
             gui.write('# <i class="fa-solid fa-lock"></i>', unsafe_allow_html=True)
             gui.caption("Welcome to Gooey.AI")
