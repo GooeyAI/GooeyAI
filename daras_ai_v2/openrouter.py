@@ -7,13 +7,6 @@ from daras_ai_v2.exceptions import UserError, raise_for_status
 # https://openrouter.ai/docs/guides/overview/multimodal/stt
 OPENROUTER_MAX_UPLOAD_BYTES = 25_000_000
 
-OPENROUTER_TTS_VOICES = {
-    "george": "George", "sarah": "Sarah", "adam": "Adam", "alice": "Alice", "bella": "Bella", "bill": "Bill",
-    "brian": "Brian", "callum": "Callum", "charlie": "Charlie", "chris": "Chris", "daniel": "Daniel", "eric": "Eric",
-    "harry": "Harry", "jessica": "Jessica", "laura": "Laura", "liam": "Liam", "lily": "Lily", "matilda": "Matilda",
-    "river": "River", "roger": "Roger", "will": "Will",
-}  # fmt: skip
-
 
 def openrouter_asr(
     *,
@@ -43,22 +36,6 @@ def openrouter_asr(
         for chunk in result.get("segments") or result.get("words") or []
     ]
     return {"text": result["text"], "chunks": chunks}
-
-
-def openrouter_tts(*, model_id: str, text: str, voice: str) -> bytes:
-    """The speech as an mp3."""
-    audio = _openrouter_post(
-        "/audio/speech",
-        json={
-            "model": model_id,
-            "input": text,
-            "voice": voice,
-            "response_format": "mp3",
-        },
-    ).content
-    if not audio:
-        raise ValueError("OpenRouter returned no audio.")
-    return audio
 
 
 @aifail.retry_if(aifail.http_should_retry)

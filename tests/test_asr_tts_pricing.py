@@ -53,7 +53,7 @@ def asr_tts_pricing(transactional_db):
     )
     pricing.add_pricing(apps, schema_editor)
     pricing = importlib.import_module(
-        "usage_costs.migrations.0051_openrouter_gemini_bulbul_v4_pricing"
+        "usage_costs.migrations.0051_openrouter_gemini_asr_pricing"
     )
     pricing.add_pricing(apps, schema_editor)
 
@@ -217,17 +217,6 @@ def test_asr_cost_note(asr_tts_pricing, user, selected_model, expected):
         ),
         (TextToSpeechProviders.GEMINI_TTS, {}, ("gemini-3.8-flash-tts", CHARACTERS)),
         (TextToSpeechProviders.SARVAM, {}, ("bulbul:v3", CHARACTERS)),
-        (
-            TextToSpeechProviders.SARVAM,
-            {"sarvam_tts_model": "bulbul_v4_flash"},
-            ("bulbul:v4-flash", CHARACTERS),
-        ),
-        (TextToSpeechProviders.OPENROUTER, {}, ("elevenlabs/eleven-v4", CHARACTERS)),
-        (
-            TextToSpeechProviders.OPENROUTER,
-            {"openrouter_tts_model": "eleven_v4_turbo"},
-            ("elevenlabs/eleven-v4-turbo", CHARACTERS),
-        ),
         (TextToSpeechProviders.INTRON, {}, ("sahara-v2.5", CHARACTERS)),
         # on Modal
         (TextToSpeechProviders.MMS_TTS, {}, ("mms-tts", ModelSku.gpu_ms)),
@@ -250,7 +239,6 @@ def test_tts_pricing_key(asr_tts_pricing, provider, state, expected):
         # no published price: no price row
         (TextToSpeechProviders.GHANA_NLP, {}, ("ghana-nlp-tts", CHARACTERS)),
         (TextToSpeechProviders.UBERDUCK, {}, ("uberduck", CHARACTERS)),
-        (TextToSpeechProviders.SUNBIRD, {}, ("sunflower-tts", CHARACTERS)),
         # keeps its own price
         (TextToSpeechProviders.ELEVEN_LABS, {}, None),
         # call_celery_task bills its GPU time

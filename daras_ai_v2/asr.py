@@ -1075,7 +1075,7 @@ def _call_sarvam_translate_raw(
             "input": text,
             "source_language_code": source_language,
             "target_language_code": target_language,
-            "model": "mayura:v1",
+            "model": TranslationModels.sarvam_mayura_v1.model_id,
         },
     )
     raise_for_status(r)

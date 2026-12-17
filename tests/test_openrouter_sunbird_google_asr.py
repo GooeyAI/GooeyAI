@@ -9,23 +9,17 @@ from daras_ai_v2.asr import (
     run_asr,
 )
 from daras_ai_v2.exceptions import UserError
-from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
-from recipes.TextToSpeech import TextToSpeechPage
 
-WAV_PATH = f"{settings.GS_BUCKET_NAME}/{settings.GS_MEDIA_PATH}/a.wav"
+WAV_PATH = f"speech-test/{settings.GS_MEDIA_PATH}/a.wav"
 WAV_URL = f"https://storage.googleapis.com/{WAV_PATH}"
 WAV = (WAV_URL, 32_044, 1.0)
-SPEECH_URL = "https://example.com/speech.mp3"
 
 
 @pytest.fixture(autouse=True)
 def api_keys(monkeypatch):
+    monkeypatch.setattr(settings, "GS_BUCKET_NAME", "speech-test")
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "or-test")
     monkeypatch.setattr(settings, "SUNBIRD_API_KEY", "sb-test")
-    monkeypatch.setattr(settings, "SARVAM_API_KEY", "sv-test")
-
-
-# ASR
 
 
 @pytest.mark.parametrize(
@@ -146,72 +140,6 @@ def test_big_audio_is_sent_as_mp3():
         assert ffmpeg.called
 
 
-# TTS
-
-
-def test_openrouter_tts():
-    post = MagicMock(return_value=MagicMock(status_code=200, content=b"mp3"))
-    with patch("daras_ai_v2.openrouter.requests.post", post):
-        speak(tts_provider="OPENROUTER", openrouter_tts_voice="sarah")
-    assert post.call_args.kwargs["json"] == {
-        "model": "elevenlabs/eleven-v4",
-        "input": "hello",
-        "voice": "sarah",
-        "response_format": "mp3",
-    }
-
-
-def test_elevenlabs_voices_on_openrouter_need_a_paying_user():
-    with pytest.raises(UserError, match="purchase"):
-        speak(tts_provider="OPENROUTER", paying=False)
-
-
-@pytest.mark.parametrize(
-    "model, path",
-    [
-        ("eleven_v4", "text-to-dialogue"),
-        ("eleven_multilingual_v2", "text-to-speech/v1"),
-    ],
-)
-def test_elevenlabs_endpoint(model, path):
-    post = MagicMock(return_value=MagicMock(status_code=200, content=b"mp3"))
-    with patch("recipes.TextToSpeech.requests.post", post):
-        speak(
-            tts_provider="ELEVEN_LABS",
-            elevenlabs_model=model,
-            elevenlabs_voice_id="v1",
-        )
-    assert post.call_args.args == (f"https://api.elevenlabs.io/v1/{path}",)
-    assert post.call_args.kwargs["json"]["model_id"] == model
-
-
-def test_sunbird_tts_defaults_to_the_first_voice_of_the_language():
-    post = mock_post({"audio_url": SPEECH_URL})
-    get = MagicMock(return_value=MagicMock(status_code=200, content=b"wav"))
-    with (
-        patch("daras_ai_v2.sunbird.requests.post", post),
-        patch("daras_ai_v2.sunbird.requests.get", get),
-    ):
-        speak(tts_provider="SUNBIRD", sunbird_tts_language="lg")
-    assert post.call_args.kwargs["json"]["language"] == "lug"
-    assert post.call_args.kwargs["json"]["voice"] == "Namuli"
-
-
-@pytest.mark.parametrize(
-    "state, error",
-    [
-        (dict(sarvam_tts_speaker="shubh"), "speaker"),
-        (dict(sarvam_tts_language="ml-IN"), "language"),
-    ],
-)
-def test_bulbul_v4_rejects_what_only_v3_has(state, error):
-    with pytest.raises(UserError, match=error):
-        speak(tts_provider="SARVAM", sarvam_tts_model="bulbul_v4_flash", **state)
-
-
-# helpers
-
-
 def transcribe(post, selected_model, language=None, **kwargs):
     audio = MagicMock(status_code=200, content=b"wav")
     with (
@@ -221,22 +149,6 @@ def transcribe(post, selected_model, language=None, **kwargs):
         patch("usage_costs.cost_utils.record_cost_auto"),
     ):
         return run_asr(WAV_URL, selected_model, language, **kwargs)
-
-
-def speak(*, tts_provider: str, paying: bool = True, **state):
-    page = TextToSpeechPage()
-    with (
-        patch.object(page, "is_current_user_paying", return_value=paying),
-        patch.object(page, "is_current_user_admin", return_value=False),
-        patch("recipes.TextToSpeech.upload_file_from_bytes", return_value=SPEECH_URL),
-        patch("usage_costs.cost_utils.record_cost_auto"),
-    ):
-        state |= {
-            "text_prompt": "hello",
-            "tts_provider": TextToSpeechProviders[tts_provider].name,
-        }
-        list(page.run(state))
-    assert state["audio_url"] == SPEECH_URL
 
 
 def mock_post(result: dict) -> MagicMock:
