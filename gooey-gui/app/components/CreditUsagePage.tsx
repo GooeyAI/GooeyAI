@@ -94,8 +94,14 @@ export function CreditUsagePage({
           </>
         )}{" "}
         {period === "day" ? `each day of ${rangeLabel}` : "each month"}, by
-        recipe, in USD. Dates are in UTC. See{" "}
-        <Link to={billing_href}>Billing</Link> for purchases and your balance.
+        recipe, in USD. Dates are in UTC.
+        {billing_href && (
+          <>
+            {" "}
+            See <Link to={billing_href}>Billing</Link> for purchases and your
+            balance.
+          </>
+        )}
       </p>
 
       <UsageRangeFilter

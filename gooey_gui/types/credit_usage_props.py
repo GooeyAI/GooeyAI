@@ -35,7 +35,7 @@ class CreditUsagePageProps(pydantic.BaseModel):
     period: typing.Literal["month", "day"] = "month"
     periods: list[str]  # "YYYY-MM" or "YYYY-MM-DD", oldest first, in UTC
     series: list[CreditUsageSeries] = []  # sorted by total spend, descending
-    billing_href: str
+    billing_href: str | None = None  # None for those who can't open Billing
     current_month: str  # "YYYY-MM"
     today: str  # "YYYY-MM-DD", in UTC
     month_options: list[str] = []  # months the custom range can pick, oldest first

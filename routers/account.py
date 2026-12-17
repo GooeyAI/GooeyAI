@@ -333,7 +333,7 @@ class AccountTabs(TabData, Enum):
         else:
             ret.remove(cls.profile)
             if not workspace.memberships.get(user=user).can_edit_workspace():
-                ret.remove(cls.usage)
+                # members see Usage, limited to their own spend
                 ret.remove(cls.billing)
 
         return ret
@@ -356,10 +356,10 @@ def usage_tab(
     start: str | None = None,
     end: str | None = None,
 ):
-    if not workspace.memberships.get(user=request.user).can_edit_workspace():
-        raise gui.RedirectException(get_route_path(members_route))
-    # a personal workspace's spend is all its owner's, so there's no toggle
-    can_choose = not workspace.is_personal
+    is_admin = workspace.memberships.get(user=request.user).can_edit_workspace()
+    # members only ever see their own spend; a personal workspace's spend is
+    # all its owner's. Either way there's nothing to choose between.
+    can_choose = is_admin and not workspace.is_personal
     mine_only = is_mine_only(request, can_choose=can_choose)
     options = []
     if can_choose:
@@ -373,7 +373,8 @@ def usage_tab(
     render_credit_usage(
         workspace=workspace,
         workspace_name=workspace.display_name(request.user),
-        billing_href=get_route_path(account_route),
+        # members can't open Billing
+        billing_href=get_route_path(account_route) if is_admin else None,
         base_href=usage_href(None, None, mine_only=mine_only),
         start=start,
         end=end,

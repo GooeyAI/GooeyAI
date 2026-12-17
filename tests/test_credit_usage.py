@@ -218,3 +218,67 @@ def test_usage_href_keeps_the_range():
         "/account/usage/?start=2026-01&end=2026-03&for=all"
     )
     assert usage_href(None, None, mine_only=True) == "/account/usage/"
+
+
+def test_members_see_usage_but_only_their_own(transactional_db):
+    from types import SimpleNamespace
+
+    from routers.account import AccountTabs, usage_tab
+    from workspaces.models import WorkspaceMembership, WorkspaceRole
+
+    owner = AppUser.objects.create(uid="owner", is_anonymous=False)
+    member = AppUser.objects.create(uid="member", is_anonymous=False)
+    workspace = Workspace(name="myteam", created_by=owner)
+    workspace.create_with_owner()
+    WorkspaceMembership.objects.create(
+        workspace=workspace, user=member, role=WorkspaceRole.MEMBER
+    )
+    for user, amount, prefix in [
+        (owner, -90, "test_"),
+        (owner, -40, "gooey_model_api_"),
+        (member, -5, "gooey_model_api_"),
+    ]:
+        AppUserTransaction.objects.create(
+            workspace=workspace,
+            user=user,
+            invoice_id=f"{prefix}{AppUserTransaction.objects.count()}",
+            amount=amount,
+            end_balance=0,
+            reason=TransactionReason.DEDUCT,
+            created_at=_this_month() + relativedelta(hours=1),
+        )
+
+    tabs = AccountTabs.get_tabs_for_user(member, workspace)
+    assert AccountTabs.usage in tabs
+    assert AccountTabs.billing not in tabs
+
+    def props(user, query_params):
+        request = SimpleNamespace(user=user, query_params=query_params)
+        with (
+            patch("daras_ai_v2.settings.ADDON_CREDITS_PER_DOLLAR", 100),
+            patch("gooey_gui.model_component") as model_component,
+        ):
+            usage_tab(request, workspace)
+        return model_component.call_args.args[0]
+
+    def spend(props):
+        return {s.id: sum(s.usd) for s in props.series}
+
+    # whatever the url says, a member only ever gets their own spend
+    for query_params in [{}, {"for": "all"}, {"for": "me"}, {"for": "x"}]:
+        member_view = props(member, query_params)
+        assert member_view.mine_only
+        assert spend(member_view) == {"router": 0.05}
+        assert member_view.owner_options == []
+        assert member_view.billing_href is None
+        assert all("for=" not in p.href for p in member_view.presets)
+
+    # admins get Just me by default, like History, and the workspace with ?for=all
+    owner_view = props(owner, {})
+    assert owner_view.mine_only
+    assert spend(owner_view) == {"unattributed": 0.9, "router": 0.4}
+    assert [o.id for o in owner_view.owner_options] == ["me", "all"]
+    assert owner_view.billing_href
+    workspace_view = props(owner, {"for": "all"})
+    assert not workspace_view.mine_only
+    assert spend(workspace_view) == {"unattributed": 0.9, "router": 0.45}

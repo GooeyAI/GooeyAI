@@ -60,7 +60,7 @@ RANGE_PRESETS = {
 def render_credit_usage(
     workspace: Workspace,
     workspace_name: str,
-    billing_href: str,
+    billing_href: str | None,
     base_href: str,
     start: str | None = None,
     end: str | None = None,

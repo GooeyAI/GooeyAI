@@ -26,7 +26,7 @@ export interface CreditUsagePageProps {
   period: "month" | "day";
   periods: string[];
   series: CreditUsageSeries[];
-  billing_href: string;
+  billing_href: string | null;
   current_month: string;
   today: string;
   month_options: string[];
