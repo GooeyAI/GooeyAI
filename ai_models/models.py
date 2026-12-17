@@ -57,6 +57,7 @@ class ModelProvider(models.IntegerChoices):
     lelapa = 25, "Lelapa AI"
     replicate = 28, "Replicate"
     openrouter = 29, "OpenRouter"
+    sunbird = 30, "Sunbird AI"
 
 
 # inside the Featured group a model's own priority decides the order; for every other
