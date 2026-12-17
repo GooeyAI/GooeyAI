@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 import gooey_gui as gui
 from bots.models import SavedRun, Workflow
 from daras_ai.image_input import upload_file_from_bytes
-from daras_ai_v2 import breadcrumbs, icons
+from daras_ai_v2 import breadcrumbs, icons, settings
 from daras_ai_v2.base import BasePage, StateKeys
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.doc_search_settings_widgets import (
@@ -304,6 +304,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         gui.model_component(
             BulkEcoCostProps(
                 credits=credits,
+                cost_usd=credits / settings.ADDON_CREDITS_PER_DOLLAR,
                 billing=self.run_billing_props(),
                 bulk_run_url=self.current_app_url(),
                 cache_key=self._eco_cache_key(),

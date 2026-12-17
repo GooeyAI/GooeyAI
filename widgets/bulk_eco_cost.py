@@ -25,9 +25,10 @@ from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_costs
 
 
 class BulkEcoCostRow(BaseModel):
-    """One sub-run's eco estimate."""
+    """One sub-run's price and eco estimate."""
 
     workflow_title: str
+    cost_usd: float = Field(description="What the run was charged, in dollars.")
     input_tokens: int = Field(
         description="Tokens sent to the language models, cached ones included."
     )
@@ -92,8 +93,16 @@ def bulk_eco_cost_rows(
         return []
 
     costs = run_eco_costs(workflow_titles)
+    # the same price that the bulk run's progress adds up to its run cost
+    prices = dict(
+        SavedRun.objects.filter(run_id__in=costs).values_list("run_id", "price")
+    )
     return [
-        _eco_row(cost, workflow_title)
+        _eco_row(
+            cost,
+            workflow_title,
+            cost_usd=prices.get(run_id, 0) / settings.ADDON_CREDITS_PER_DOLLAR,
+        )
         for run_id, workflow_title in workflow_titles.items()
         if (cost := costs.get(run_id))
     ]
@@ -112,9 +121,12 @@ def _csv_runs(document: str, column: str) -> typing.Iterator[tuple[str, str]]:
                 yield workflow_title, run_id
 
 
-def _eco_row(eco: EcoCostProps, workflow_title: str) -> BulkEcoCostRow:
+def _eco_row(
+    eco: EcoCostProps, workflow_title: str, *, cost_usd: float
+) -> BulkEcoCostRow:
     return BulkEcoCostRow(
         workflow_title=workflow_title,
+        cost_usd=cost_usd,
         input_tokens=sum(m.input_tokens for m in eco.models),
         output_tokens=sum(m.output_tokens for m in eco.models),
         co2e_grams=BulkEcoEstimate(
@@ -160,6 +172,7 @@ def _summarize_workflow(
     return BulkEcoCostSummary(
         workflow_title=workflow_title,
         runs=len(rows),
+        cost_usd=statistics.fmean(r.cost_usd for r in rows),
         input_tokens=statistics.fmean(r.input_tokens for r in rows),
         output_tokens=statistics.fmean(r.output_tokens for r in rows),
         co2e_grams=_combine_estimates(statistics.fmean, [r.co2e_grams for r in rows]),
@@ -170,6 +183,7 @@ def _summarize_workflow(
             level: counts[level] for level in CONFIDENCE_LEVELS if counts[level]
         },
         run_co2e_grams=[r.co2e_grams.value for r in rows],
+        run_cost_usd=[r.cost_usd for r in rows],
     )
 
 

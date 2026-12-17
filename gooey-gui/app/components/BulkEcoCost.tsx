@@ -15,12 +15,14 @@ import {
   formatGrams,
   formatMl,
   formatTokens,
+  formatUsd,
   formatWh,
   waterEquivalent,
 } from "./ecoScale";
 
 export function BulkEcoCost({
   credits,
+  cost_usd,
   billing,
   bulk_run_url,
   cache_key,
@@ -66,6 +68,7 @@ export function BulkEcoCost({
               bulkRunUrl={bulk_run_url}
               cacheKey={cache_key}
               cost={cost}
+              costUsd={cost_usd}
             />
           ) : (
             <NoEstimate has_results={has_results} has_run_url={has_run_url} />
@@ -128,10 +131,12 @@ function Estimate({
   bulkRunUrl,
   cacheKey,
   cost,
+  costUsd,
 }: {
   bulkRunUrl: string;
   cacheKey: string;
   cost: string;
+  costUsd: number;
 }) {
   const [result, setResult] = useState<
     BulkEcoCostReport | "empty" | "error" | null
@@ -188,12 +193,20 @@ function Estimate({
         <p className="gooey-bulk-eco-howto-note">Run cost: {cost}</p>
       </div>
     );
-  return <EcoReport eco={result} cost={cost} />;
+  return <EcoReport eco={result} cost={cost} costUsd={costUsd} />;
 }
 
 /** The batch's totals, laid out like the agent's eco modal, then the same
  * figures averaged per run so the workflows can be compared. */
-function EcoReport({ eco, cost }: { eco: BulkEcoCostReport; cost: string }) {
+function EcoReport({
+  eco,
+  cost,
+  costUsd,
+}: {
+  eco: BulkEcoCostReport;
+  cost: string;
+  costUsd: number;
+}) {
   const { co2e_grams, water_ml, energy_wh, workflows } = eco;
   const water = waterEquivalent(water_ml.value);
   const energy = energyEquivalent(energy_wh.value);
@@ -202,9 +215,9 @@ function EcoReport({ eco, cost }: { eco: BulkEcoCostReport; cost: string }) {
       <div className="gooey-eco-headline">
         <div className="gooey-eco-stat">
           <div className="gooey-eco-stat-label">Total cost</div>
-          <div className="gooey-eco-stat-value">{cost}</div>
+          <div className="gooey-eco-stat-value">{formatUsd(costUsd)}</div>
           <div className="gooey-eco-stat-range">
-            {plural(eco.runs, "run")} with estimates ·{" "}
+            {cost} · {plural(eco.runs, "run")} with estimates ·{" "}
             {plural(workflows.length, "workflow")}
           </div>
         </div>
@@ -272,14 +285,12 @@ function EcoReport({ eco, cost }: { eco: BulkEcoCostReport; cost: string }) {
         {CHARTS.map((chart) => (
           <BarChart key={chart.title} {...chart} workflows={workflows} />
         ))}
-        <SpreadChart workflows={workflows} />
+        {SPREAD_CHARTS.map((chart) => (
+          <SpreadChart key={chart.title} {...chart} workflows={workflows} />
+        ))}
       </div>
 
       <div className="gooey-eco-foot">
-        <ConfidencePill
-          level={eco.confidence}
-          label={`${eco.confidence} confidence`}
-        />
         <a
           href={eco.methodology_url}
           target="_blank"
@@ -304,10 +315,11 @@ function WorkflowTable({ workflows }: { workflows: BulkEcoCostSummary[] }) {
         <thead>
           <tr>
             <th scope="col">Workflow</th>
+            <th scope="col">Cost</th>
             <th scope="col">
               Carbon (CO<sub>2</sub>e)
             </th>
-            {compare && <th scope="col">vs lowest</th>}
+            {compare && <th scope="col">vs lowest carbon</th>}
             <th scope="col">Water</th>
             <th scope="col">Energy</th>
             <th scope="col">Tokens in</th>
@@ -320,6 +332,7 @@ function WorkflowTable({ workflows }: { workflows: BulkEcoCostSummary[] }) {
           {workflows.map((w) => (
             <tr key={w.workflow_title}>
               <th scope="row">{w.workflow_title}</th>
+              <td className="gooey-bulk-eco-value">{formatUsd(w.cost_usd)}</td>
               <EstimateCell estimate={w.co2e_grams} format={formatGrams} />
               {compare && <td>×{(w.co2e_grams.value / lowest).toFixed(1)}</td>}
               <EstimateCell estimate={w.water_ml} format={formatMl} />
@@ -360,11 +373,9 @@ function EstimateCell({
 
 function ConfidencePill({
   level,
-  label = level,
   counts = {},
 }: {
   level: BulkEcoCostSummary["confidence"];
-  label?: string;
   counts?: BulkEcoCostSummary["confidence_counts"];
 }) {
   const mixed = Object.keys(counts).length > 1;
@@ -378,7 +389,7 @@ function ConfidencePill({
         className={`gooey-eco-pill gooey-eco-pill-${level}`}
         tabIndex={mixed ? 0 : undefined}
       >
-        <span>{label}</span>
+        <span>{level}</span>
       </span>
     </Tip>
   );
@@ -387,9 +398,9 @@ function ConfidencePill({
 type Chart = {
   title: string;
   icon: string;
-  tone: "green" | "blue" | "amber" | "ink";
+  tone: "green" | "blue" | "amber" | "ink" | "cost";
   format: (n: number) => string;
-  /** Tokens are counted, not estimated, so only they have no range. */
+  /** Costs and tokens are recorded, not estimated, so they have no range. */
   read: (w: BulkEcoCostSummary) => {
     value: number;
     min?: number;
@@ -397,7 +408,18 @@ type Chart = {
   };
 };
 
+type SpreadChartSpec = Omit<Chart, "read"> & {
+  read: (w: BulkEcoCostSummary) => number[];
+};
+
 const CHARTS: Chart[] = [
+  {
+    title: "Cost",
+    icon: "fa-solid fa-coins",
+    tone: "cost",
+    format: formatUsd,
+    read: (w) => ({ value: w.cost_usd }),
+  },
   {
     title: "Carbon (CO₂e)",
     icon: "fa-solid fa-cloud",
@@ -435,6 +457,23 @@ const CHARTS: Chart[] = [
   },
 ];
 
+const SPREAD_CHARTS: SpreadChartSpec[] = [
+  {
+    title: "Cost spread",
+    icon: "fa-solid fa-coins",
+    tone: "cost",
+    format: formatUsd,
+    read: (w) => w.run_cost_usd,
+  },
+  {
+    title: "Carbon spread (CO₂e)",
+    icon: "fa-solid fa-cloud",
+    tone: "green",
+    format: formatGrams,
+    read: (w) => w.run_co2e_grams,
+  },
+];
+
 /** One bar per workflow at its average, with a line over its likely range. */
 function BarChart({
   title,
@@ -452,18 +491,17 @@ function BarChart({
       title={title}
       icon={icon}
       tone={tone}
-      note={hasRange ? "average, line shows likely range" : "average"}
+      help={
+        hasRange
+          ? "Average per run. The line shows the likely range."
+          : "Average per run."
+      }
     >
       {bars.map(({ value, min, max }, i) => (
         <ChartRow
           key={workflows[i].workflow_title}
           label={workflows[i].workflow_title}
           value={format(value)}
-          tip={
-            min !== undefined && max !== undefined
-              ? `${format(value)} on average, likely ${format(min)} – ${format(max)}`
-              : `${format(value)} on average`
-          }
         >
           <span className="gooey-bulk-eco-bar" style={{ width: pct(value) }} />
           {min !== undefined && max !== undefined && (
@@ -478,36 +516,40 @@ function BarChart({
   );
 }
 
-/** One dot per run, to show how much a workflow's carbon varies. */
-function SpreadChart({ workflows }: { workflows: BulkEcoCostSummary[] }) {
-  const pct = scale(workflows.flatMap((w) => w.run_co2e_grams));
+/** One dot per run, to show how much a workflow's runs vary. */
+function SpreadChart({
+  title,
+  icon,
+  tone,
+  format,
+  read,
+  workflows,
+}: SpreadChartSpec & { workflows: BulkEcoCostSummary[] }) {
+  const pct = scale(workflows.flatMap(read));
   return (
     <ChartCard
-      title="Carbon spread (CO₂e)"
-      icon="fa-solid fa-cloud"
-      tone="green"
-      note="one dot per run"
+      title={title}
+      icon={icon}
+      tone={tone}
+      help="Each dot is one run. Runs with the same value overlap."
     >
       {workflows.map((w) => {
+        const values = read(w);
         const range = formatRange(
-          {
-            min: Math.min(...w.run_co2e_grams),
-            max: Math.max(...w.run_co2e_grams),
-          },
-          formatGrams
+          { min: Math.min(...values), max: Math.max(...values) },
+          format
         );
         return (
           <ChartRow
             key={w.workflow_title}
             label={w.workflow_title}
             value={range}
-            tip={`${plural(w.runs, "run")}, ${range}`}
           >
-            {w.run_co2e_grams.map((g, i) => (
+            {values.map((n, i) => (
               <span
                 key={i}
                 className="gooey-bulk-eco-point"
-                style={{ left: pct(g) }}
+                style={{ left: pct(n) }}
               />
             ))}
           </ChartRow>
@@ -521,10 +563,10 @@ function ChartCard({
   title,
   icon,
   tone,
-  note,
+  help,
   children,
 }: Pick<Chart, "title" | "icon" | "tone"> & {
-  note: string;
+  help: string;
   children: React.ReactNode;
 }) {
   return (
@@ -532,7 +574,7 @@ function ChartCard({
       <h4 className="gooey-bulk-eco-chart-title">
         <i className={icon} aria-hidden="true" />
         <span>{title}</span>
-        <span className="gooey-bulk-eco-chart-note">{note}</span>
+        <HelpTip content={help} label={`How to read ${title}`} />
       </h4>
       {children}
     </section>
@@ -542,33 +584,22 @@ function ChartCard({
 function ChartRow({
   label,
   value,
-  tip,
   children,
 }: {
   label: string;
   value: string;
-  tip: string;
   children: React.ReactNode;
 }) {
   return (
-    <Tip
-      content={
-        <>
-          <strong>{label}</strong>
-          <div>{tip}</div>
-        </>
-      }
-    >
-      <div className="gooey-bulk-eco-row">
-        <div className="gooey-bulk-eco-row-head">
-          <span className="gooey-bulk-eco-row-label">{label}</span>
-          <span className="gooey-bulk-eco-value">{value}</span>
-        </div>
-        <div className="gooey-bulk-eco-track" aria-hidden="true">
-          {children}
-        </div>
+    <div className="gooey-bulk-eco-row">
+      <div className="gooey-bulk-eco-row-head">
+        <span className="gooey-bulk-eco-row-label">{label}</span>
+        <span className="gooey-bulk-eco-value">{value}</span>
       </div>
-    </Tip>
+      <div className="gooey-bulk-eco-track" aria-hidden="true">
+        {children}
+      </div>
+    </div>
   );
 }
 
