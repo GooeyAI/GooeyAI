@@ -4,14 +4,10 @@ import requests
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
 
-# https://openrouter.ai/docs/guides/overview/multimodal/stt
-OPENROUTER_MAX_UPLOAD_BYTES = 25_000_000
-
 
 def openrouter_asr(
     *,
     model_id: str,
-    filename: str,
     audio: bytes,
     language: str | None,
     with_timestamps: bool,
@@ -25,7 +21,7 @@ def openrouter_asr(
         data["response_format"] = "verbose_json"
         data["timestamp_granularities[]"] = ["segment", "word"]
     result = _openrouter_post(
-        "/audio/transcriptions", data=data, files={"file": (filename, audio)}
+        "/audio/transcriptions", data=data, files={"file": ("audio.wav", audio)}
     ).json()
     chunks = [
         {
