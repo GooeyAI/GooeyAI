@@ -5,7 +5,6 @@ import pytest
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import (
     GEMINI_TRANSCRIBE_SUPPORTED,
-    download_audio_within,
     run_asr,
 )
 from daras_ai_v2.exceptions import UserError
@@ -126,18 +125,6 @@ def test_gemini_transcribe_languages_are_ordered():
     """The first code of a language is its default, so a set won't do."""
     assert isinstance(GEMINI_TRANSCRIBE_SUPPORTED, list)
     assert len(GEMINI_TRANSCRIBE_SUPPORTED) == len(set(GEMINI_TRANSCRIBE_SUPPORTED))
-
-
-def test_big_audio_is_sent_as_mp3():
-    response = MagicMock(status_code=200, content=b"wav")
-    with (
-        patch("daras_ai_v2.asr.requests.get", return_value=response),
-        patch("daras_ai_v2.asr.ffmpeg") as ffmpeg,
-    ):
-        assert download_audio_within(WAV_URL, 10, 1_000_000)[0] == "audio.wav"
-        assert not ffmpeg.called
-        assert download_audio_within(WAV_URL, 2_000_000, 1_000_000)[0] == "audio.mp3"
-        assert ffmpeg.called
 
 
 def transcribe(post, selected_model, language=None, **kwargs):

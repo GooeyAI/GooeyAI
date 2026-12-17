@@ -4,8 +4,6 @@ import requests
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
 
-SUNBIRD_MAX_UPLOAD_BYTES = 25_000_000
-
 # https://docs.sunbird.ai/guides/speech-to-text
 SUNFLOWER_ASR_SUPPORTED = {
     "ach", "afr", "aka", "amh", "bam", "bem", "ber", "cgg", "dag", "dga", "eng", "ewe", "fra", "ful", "hau", "ibo",
@@ -15,14 +13,12 @@ SUNFLOWER_ASR_SUPPORTED = {
 }  # fmt: skip
 
 
-def sunbird_asr(
-    *, filename: str, audio: bytes, language: str, with_timestamps: bool
-) -> dict:
+def sunbird_asr(*, audio: bytes, language: str, with_timestamps: bool) -> dict:
     """Transcribe the audio, as {text, chunks}."""
     result = _sunbird_post(
         "/tasks/audio/transcriptions",
         data={"language": language, "timestamps": str(with_timestamps).lower()},
-        files={"audio": (filename, audio)},
+        files={"audio": ("audio.wav", audio)},
     )
     if result.get("was_audio_trimmed"):
         raise UserError("The audio is too long for Sunflower ASR (Sunbird AI).")

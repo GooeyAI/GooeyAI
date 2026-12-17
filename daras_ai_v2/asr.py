@@ -47,15 +47,11 @@ from daras_ai_v2.language_filters import (
     normalised_lang_in_collection,
     sort_language_options,
 )
-from daras_ai_v2.openrouter import (
-    OPENROUTER_MAX_UPLOAD_BYTES,
-    openrouter_asr,
-)
+from daras_ai_v2.openrouter import openrouter_asr
 from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.sarvam_asr import sarvam_saaras_asr
 from daras_ai_v2.scraping_proxy import SCRAPING_PROXIES, get_scraping_proxy_cert_path
 from daras_ai_v2.sunbird import (
-    SUNBIRD_MAX_UPLOAD_BYTES,
     SUNFLOWER_ASR_SUPPORTED,
     sunbird_asr,
 )
@@ -1510,25 +1506,21 @@ def _run_asr_model(
             language = normalised_lang_in_collection(
                 language, asr_supported_languages[selected_model]
             )
-        filename, audio = download_audio_within(
-            audio_url, size, OPENROUTER_MAX_UPLOAD_BYTES
-        )
+        audio_r = requests.get(audio_url)
+        raise_for_status(audio_r, is_user_url=True)
         data = openrouter_asr(
             model_id=asr_model_ids[selected_model],
-            filename=filename,
-            audio=audio,
+            audio=audio_r.content,
             language=language,
             with_timestamps=output_format != AsrOutputFormat.text,
         )
     elif selected_model == AsrModels.sunflower_asr:
         if not language:
             raise UserError(f"{selected_model.value} requires a language.")
-        filename, audio = download_audio_within(
-            audio_url, size, SUNBIRD_MAX_UPLOAD_BYTES
-        )
+        audio_r = requests.get(audio_url)
+        raise_for_status(audio_r, is_user_url=True)
         data = sunbird_asr(
-            filename=filename,
-            audio=audio,
+            audio=audio_r.content,
             language=normalised_lang_in_collection(language, SUNFLOWER_ASR_SUPPORTED),
             with_timestamps=output_format != AsrOutputFormat.text,
         )
@@ -2068,28 +2060,6 @@ def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int, float]:
             ffmpeg("-i", infile.name, *FFMPEG_WAV_ARGS, outfile.name)
             size = os.path.getsize(outfile.name)
             return outfile.read(), size, wav_duration_seconds(outfile.name)
-
-
-def download_audio_within(wav_url: str, size: int, max_bytes: int) -> tuple[str, bytes]:
-    """The filename and contents of the wav, as an mp3 if the wav is too big."""
-    r = requests.get(wav_url)
-    raise_for_status(r, is_user_url=True)
-    # leave room for the rest of the request
-    max_bytes -= 100_000
-    if size <= max_bytes:
-        return "audio.wav", r.content
-
-    with (
-        tempfile.NamedTemporaryFile(suffix=".wav") as infile,
-        tempfile.NamedTemporaryFile(suffix=".mp3") as outfile,
-    ):
-        infile.write(r.content)
-        infile.flush()
-        ffmpeg("-i", infile.name, "-b:a", "48k", outfile.name)
-        audio = outfile.read()
-    if len(audio) > max_bytes:
-        raise UserError("The audio is too long for this speech recognition model.")
-    return "audio.mp3", audio
 
 
 def check_wav_audio_format(filename: str) -> bool:
