@@ -3,10 +3,8 @@ that compare the workflows side by side.
 
 Each sub-run's estimate is recorded on the response as it finishes, so the
 summary fills in live and survives without recomputing every sub-run on read.
-Bulk runs from before that have no record, so their estimates are computed on
-read from their sub-runs: the URLs in the output spreadsheet's "Run URL"
-columns when there are any, else the runs the bulk run's user made of each
-workflow while the bulk run was going.
+Bulk runs from before that have no record, so their estimates are computed from
+the sub-run URLs in the output spreadsheet's "Run URL" columns instead.
 """
 
 from __future__ import annotations
@@ -71,64 +69,18 @@ def bulk_eco_cost_row(*, workflow: str, sr: SavedRun) -> BulkEcoCostRow | None:
     )
 
 
-def bulk_eco_cost_rows_for_past_run(
-    bulk_sr: SavedRun, dfs: typing.Iterable[pd.DataFrame] | None = None
-) -> list[BulkEcoCostRow]:
-    """For a bulk run from before eco costs were recorded: its sub-runs' URLs
-    from the output spreadsheets, else the sub-runs found by lineage."""
-    state = bulk_sr.state
-    run_urls = state.get("run_urls") or []
-    workflows = bulk_workflow_labels(run_urls)
-    run_url_column = (state.get("output_columns") or {}).get("run_url")
-    rows = []
-    if run_url_column and dfs is not None:
-        rows = bulk_eco_cost_rows_from_run_urls(
-            bulk_run_urls_from_output(
-                dfs,
-                run_url_column,
-                default_workflow=workflows[0][0] if workflows else "1",
-            )
-        )
-    return rows or bulk_eco_cost_rows_from_sub_runs(bulk_sr, workflows)
-
-
-def bulk_workflow_labels(run_urls: list[str]) -> list[tuple[str, SavedRun | None]]:
-    """Each workflow's label, as BulkRunner names its output columns, and run."""
-    from daras_ai_v2.workflow_url_input import url_to_runs
-
-    ret = []
-    used_labels: set[str] = set()
-    for url_ix, url in enumerate(run_urls):
-        try:
-            _, sr, pr = url_to_runs(url)
-        except Exception:
-            sr = pr = None
-        label = make_unique_workflow_label(
-            (pr and pr.title) or str(url_ix + 1), used_labels
-        )
-        ret.append((label, sr))
-    return ret
-
-
 def bulk_run_urls_from_output(
-    dfs: typing.Iterable[pd.DataFrame],
-    run_url_column: str,
-    *,
-    default_workflow: str,
+    dfs: typing.Iterable[pd.DataFrame], run_url_column: str
 ) -> list[tuple[str, str]]:
-    """(workflow label, sub-run url) for each run in the output spreadsheets.
-    BulkRunner names columns `(<workflow label>) <column>`; older runs have a
-    bare `<column>`, which is the first workflow's."""
+    """(workflow label, sub-run url) for each run in the output spreadsheets,
+    whose columns BulkRunner names `(<workflow label>) <column>`."""
     suffix = f") {run_url_column}"
     ret = []
     for df in dfs:
         for col in df.columns:
-            if col == run_url_column:
-                workflow = default_workflow
-            elif col.startswith("(") and col.endswith(suffix):
-                workflow = col[1 : -len(suffix)]
-            else:
+            if not (col.startswith("(") and col.endswith(suffix)):
                 continue
+            workflow = col[1 : -len(suffix)]
             ret += [(workflow, url) for url in df[col] if url and url != "None"]
     return ret
 
@@ -164,47 +116,6 @@ def bulk_eco_cost_rows_from_run_urls(
     return rows
 
 
-def bulk_eco_cost_rows_from_sub_runs(
-    bulk_sr: SavedRun, workflows: list[tuple[str, SavedRun | None]]
-) -> list[BulkEcoCostRow]:
-    """Sub-runs have no link back to their bulk run, but each is a child of its
-    workflow's run, made by the bulk run's user while the bulk run was going."""
-    from bots.models import SavedRun
-
-    label_by_parent_id: dict[int, str] = {}
-    for label, sr in workflows:
-        if sr:
-            label_by_parent_id.setdefault(sr.id, label)
-    if not (label_by_parent_id and bulk_sr.created_at and bulk_sr.updated_at):
-        return []
-
-    sub_runs = SavedRun.objects.filter(
-        parent_id__in=label_by_parent_id,
-        uid=bulk_sr.uid,
-        workspace_id=bulk_sr.workspace_id,
-        # runs from before Surface.bulk were recorded as API calls
-        surface__in=[SavedRun.Surface.bulk, SavedRun.Surface.api],
-        created_at__gte=bulk_sr.created_at,
-        created_at__lte=bulk_sr.updated_at,
-    ).order_by("created_at")
-    rows = []
-    for sr in sub_runs:
-        row = bulk_eco_cost_row(workflow=label_by_parent_id[sr.parent_id], sr=sr)
-        if row:
-            rows.append(row)
-    return rows
-
-
-def make_unique_workflow_label(title: str, used_labels: set[str]) -> str:
-    label = title
-    suffix = 2
-    while label in used_labels:
-        label = f"{title} - {suffix}"
-        suffix += 1
-    used_labels.add(label)
-    return label
-
-
 def summarize_bulk_eco_costs(
     rows: typing.Iterable[BulkEcoCostRow],
 ) -> list[BulkEcoCostSummary]:
@@ -236,8 +147,7 @@ def summarize_bulk_eco_costs(
 def render_bulk_eco_costs(rows: list[dict] | None) -> None:
     if not rows:
         return
-    rows = [BulkEcoCostRow.model_validate(r) for r in rows]
-    summaries = summarize_bulk_eco_costs(rows)
+    summaries = summarize_bulk_eco_costs(BulkEcoCostRow.model_validate(r) for r in rows)
 
     gui.write(
         "##### 🌱 Eco Cost",
@@ -245,102 +155,109 @@ def render_bulk_eco_costs(rows: list[dict] | None) -> None:
         "from the tokens each run's language models used. "
         "Confidence is the least sure run's.",
     )
-    with gui.div(className="table-responsive"):
-        gui.table(bulk_eco_cost_table(summaries))
-    _render_eco_charts(summaries, rows)
-
-
-def bulk_eco_cost_table(summaries: list[BulkEcoCostSummary]) -> pd.DataFrame:
-    import html
-
-    import pandas as pd
-
-    return pd.DataFrame(
+    gui.data_table(
         [
-            {
-                "Workflow": html.escape(s.workflow),
-                "Runs": s.runs,
-                "Tokens In": f"{s.input_tokens:,.0f}",
-                "Tokens Out": f"{s.output_tokens:,.0f}",
-                "Carbon (g CO₂e)": _fmt(s.co2e_grams),
-                "Water (mL)": _fmt(s.water_ml),
-                "Energy (Wh)": _fmt(s.energy_wh),
-                "Confidence": _fmt_confidence(s),
-            }
+            [
+                "Workflow",
+                "Runs",
+                "Tokens In",
+                "Tokens Out",
+                "Carbon (g CO₂e)",
+                "Water (mL)",
+                "Energy (Wh)",
+                "Confidence",
+            ]
+        ]
+        + [
+            [
+                s.workflow,
+                s.runs,
+                round(s.input_tokens),
+                round(s.output_tokens),
+                _fmt(s.co2e_grams),
+                _fmt(s.water_ml),
+                _fmt(s.energy_wh),
+                _fmt_confidence(s),
+            ]
             for s in summaries
         ]
     )
+    _render_eco_charts(summaries, [BulkEcoCostRow.model_validate(r) for r in rows])
 
 
 def _render_eco_charts(
     summaries: list[BulkEcoCostSummary], rows: list[BulkEcoCostRow]
 ) -> None:
     import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
 
     labels = [s.workflow for s in summaries]
     colors = [COLOR_PALETTE[i % len(COLOR_PALETTE)] for i in range(len(labels))]
 
-    def bar_chart(title: str, traces: list) -> None:
-        fig = go.Figure(
-            data=traces,
-            layout=dict(
-                title=dict(text=title, font=dict(size=14)),
-                barmode="group",
-                height=300,
-                margin=dict(l=0, r=0, t=40, b=0),
-                legend=dict(orientation="h", y=-0.15, x=0),
-            ),
-        )
-        apply_consistent_styling(fig)
-        fig.update_layout(hovermode="closest")
-        gui.plotly_chart(fig)
-
-    def metric_bar(attr: str, unit: str) -> go.Bar:
-        # mean per workflow, with the spread between its runs as the error bar
-        return go.Bar(
+    # mean per workflow, with each run's spread as the error bar
+    metrics = [
+        ("co2e_grams", "Carbon (g CO₂e)"),
+        ("water_ml", "Water (mL)"),
+        ("energy_wh", "Energy (Wh)"),
+    ]
+    fig = make_subplots(
+        rows=2,
+        cols=2,
+        subplot_titles=["Tokens / run"] + [title + " / run" for _, title in metrics],
+        vertical_spacing=0.18,
+    )
+    fig.add_trace(
+        go.Bar(
+            name="Tokens In",
             x=labels,
-            y=[getattr(s, attr) for s in summaries],
-            error_y=dict(
-                type="data",
-                array=[
-                    _stdev([getattr(r, attr) for r in rows if r.workflow == label])
-                    for label in labels
-                ],
-                thickness=1,
+            y=[s.input_tokens for s in summaries],
+            marker_color="#45B7D1",
+            hovertemplate="%{y:,.0f}",
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Bar(
+            name="Tokens Out",
+            x=labels,
+            y=[s.output_tokens for s in summaries],
+            marker_color="#9B59B6",
+            hovertemplate="%{y:,.0f}",
+        ),
+        row=1,
+        col=1,
+    )
+    for i, (attr, title) in enumerate(metrics, start=1):
+        fig.add_trace(
+            go.Bar(
+                name=title,
+                x=labels,
+                y=[getattr(s, attr) for s in summaries],
+                error_y=dict(
+                    type="data",
+                    array=[
+                        _stdev([getattr(r, attr) for r in rows if r.workflow == label])
+                        for label in labels
+                    ],
+                    thickness=1,
+                ),
+                marker_color=colors,
+                showlegend=False,
+                hovertemplate="%{y:.3g}",
             ),
-            marker_color=colors,
-            showlegend=False,
-            hovertemplate="%{y:.3g} " + unit + "<extra>%{x}</extra>",
+            row=(i // 2) + 1,
+            col=(i % 2) + 1,
         )
-
-    col1, col2 = gui.columns(2)
-    with col1:
-        bar_chart(
-            "Tokens / run",
-            [
-                go.Bar(
-                    name="In",
-                    x=labels,
-                    y=[s.input_tokens for s in summaries],
-                    marker_color="#45B7D1",
-                    hovertemplate="%{y:,.0f} in<extra>%{x}</extra>",
-                ),
-                go.Bar(
-                    name="Out",
-                    x=labels,
-                    y=[s.output_tokens for s in summaries],
-                    marker_color="#9B59B6",
-                    hovertemplate="%{y:,.0f} out<extra>%{x}</extra>",
-                ),
-            ],
-        )
-    with col2:
-        bar_chart("Carbon / run (g CO₂e)", [metric_bar("co2e_grams", "g")])
-    col1, col2 = gui.columns(2)
-    with col1:
-        bar_chart("Water / run (mL)", [metric_bar("water_ml", "mL")])
-    with col2:
-        bar_chart("Energy / run (Wh)", [metric_bar("energy_wh", "Wh")])
+    fig.update_layout(
+        barmode="group",
+        height=560,
+        margin=dict(l=0, r=0, t=40, b=0),
+        legend=dict(orientation="h", y=1.12, x=0),
+    )
+    apply_consistent_styling(fig)
+    fig.update_layout(hovermode="closest")
+    gui.plotly_chart(fig)
 
     # each run's carbon, so outliers and overlap between workflows show
     if len(rows) > len(labels):
@@ -353,14 +270,14 @@ def _render_eco_charts(
                     jitter=0.4,
                     pointpos=0,
                     marker_color=color,
-                    hovertemplate="%{y:.3g} g<extra>%{x}</extra>",
+                    hovertemplate="%{y:.3g} g",
                 )
                 for label, color in zip(labels, colors)
             ],
             layout=dict(
                 title=dict(text="Carbon per run (g CO₂e)", font=dict(size=14)),
                 showlegend=False,
-                height=340,
+                height=360,
                 margin=dict(l=0, r=0, t=40, b=0),
             ),
         )
