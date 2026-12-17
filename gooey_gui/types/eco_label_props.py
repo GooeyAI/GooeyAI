@@ -49,6 +49,16 @@ class EcoCostProps(BaseModel):
     region: EcoRegionProps | None = None
 
 
+class RunBillingProps(BaseModel):
+    """Who ran it and who paid, for the line under the modal's title."""
+
+    run_by: AuthorProps | None = None
+    charged_to: AuthorProps | None = None
+    # only when the viewer's own workspace paid
+    balance: str | None = None
+    balance_url: str | None = None
+
+
 class EcoLabelProps(EcoCostProps):
     """Per-run figures for the "Run Cost & Environment Impact" modal, opened
     from the top bar's cost readout. The modal scales them client-side with a
@@ -57,7 +67,4 @@ class EcoLabelProps(EcoCostProps):
     run_cost: str
     run_cost_usd: float | None = None
     methodology_url: str
-    run_by: AuthorProps | None = None
-    charged_to: AuthorProps | None = None
-    balance: str | None = None
-    balance_url: str | None = None
+    billing: RunBillingProps

@@ -77,13 +77,19 @@ from functions.models import (
     VariableSchema,
 )
 from functions.workflow_tools import WorkflowLLMTool
+from gooey_gui.types.eco_label_props import RunBillingProps
 from gooey_gui.types.run_timeline_props import RunTimelineProps
 from gooeysite.custom_create import get_or_create_lazy
 from payments import credits
 from payments.plans import PricingPlan
 from routers.base_auth import get_login_url
 from routers.root import PREVIEW_ROUTE_WORKFLOWS, RecipeTabs
-from widgets.author import render_author_from_user, render_author_from_workspace
+from widgets.author import (
+    render_author_from_user,
+    render_author_from_workspace,
+    user_author,
+    workspace_author,
+)
 from widgets.base_header import (
     render_breadcrumbs_with_author,
     render_header_title,
@@ -1689,6 +1695,31 @@ class BasePage:
         else:
             return "/account/"
 
+    def run_billing_props(self) -> RunBillingProps:
+        user = self.current_sr_user
+        workspace = self.current_sr.workspace
+        current_workspace = self._current_workspace_or_none()
+        # the balance only of the viewer's own workspace, and only when it paid
+        balance = balance_url = None
+        if current_workspace is not None and current_workspace == workspace:
+            balance = format_credits_as_dollars(current_workspace.balance)
+            balance_url = self.get_credits_click_url()
+        return RunBillingProps(
+            run_by=user and user_author(user),
+            charged_to=workspace
+            and workspace_author(workspace, current_workspace=current_workspace),
+            balance=balance,
+            balance_url=balance_url,
+        )
+
+    def _current_workspace_or_none(self) -> Workspace | None:
+        """`current_workspace` for somewhere that can do without one: it raises for a logged
+        out visitor, who now reaches surfaces that only members used to."""
+        try:
+            return self.current_workspace
+        except Workspace.DoesNotExist:
+            return None
+
     def render_submit_row(self):
         gui.write("---")
         with gui.div(
@@ -2896,3 +2927,11 @@ NAV_TABS_CSS = """
     }
 }
 """
+
+
+def format_credits_as_dollars(credits: int | float) -> str:
+    """A credit count as the price a user pays, via the one conversion rate billing uses.
+    Less than one credit, e.g. a cost note part, shows as less than one credit's price."""
+    if 0 < credits < 1:
+        return f"<${1 / settings.ADDON_CREDITS_PER_DOLLAR:.2f}"
+    return f"${credits / settings.ADDON_CREDITS_PER_DOLLAR:.2f}"

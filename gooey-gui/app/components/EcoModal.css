@@ -17,6 +17,11 @@
 .gooey-eco-modal .modal-dialog {
   max-width: 680px;
 }
+@media (min-width: 992px) {
+  .gooey-eco-modal .modal-dialog.modal-xl {
+    max-width: min(1140px, 95vw);
+  }
+}
 .gooey-eco-modal .modal-content {
   max-height: calc(100vh - 3rem);
 }

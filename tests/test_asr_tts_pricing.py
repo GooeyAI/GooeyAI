@@ -22,8 +22,7 @@ from daras_ai_v2.asr import (
     run_asr,
     wav_duration_seconds,
 )
-from daras_ai_v2.base import BasePage
-from daras_ai_v2.base_v2 import format_credits_as_dollars
+from daras_ai_v2.base import BasePage, format_credits_as_dollars
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
 from gooey_gui.core.state import set_session_state
 from recipes.Lipsync import LipsyncPage

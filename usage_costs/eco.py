@@ -9,10 +9,11 @@ moving, and lets `ecocost` live in its own repo as a plain dependency.
 from __future__ import annotations
 
 import traceback
+import typing
 from collections import defaultdict
 
 import ecocost
-from django.db.models import Min, Sum
+from django.db.models import Sum
 from ecocost.loader import get_kb
 from ecocost.schema import Provider
 from sentry_sdk import capture_exception
@@ -44,19 +45,16 @@ MODEL_PREFIX_TO_PROVIDER: tuple[tuple[str, str], ...] = (
 
 def run_eco_cost(sr: SavedRun) -> EcoCostProps | None:
     try:
-        return run_eco_costs([sr.pk]).get(sr.pk)
+        return run_eco_costs([sr.run_id]).get(sr.run_id)
     except Exception as e:
         capture_exception(e)
         traceback.print_exc()
     return None
 
 
-def run_eco_costs(saved_run_ids: list[int]) -> dict[int, EcoCostProps]:
-    """Load usage and model specs once, omitting runs without an estimate."""
+def run_eco_costs(run_ids: typing.Iterable[str]) -> dict[str, EcoCostProps]:
+    """Each run's eco cost by run_id, loading usage and model specs once for them all."""
     from usage_costs.models import ModelSku, UsageCost
-
-    if not saved_run_ids:
-        return {}
 
     token_kwarg = {
         ModelSku.llm_prompt: "input_tokens",
@@ -65,23 +63,19 @@ def run_eco_costs(saved_run_ids: list[int]) -> dict[int, EcoCostProps]:
         # cache writes are fresh input tokens
         ModelSku.llm_cache_write: "input_tokens",
     }
-    by_run: dict[int, dict[str, dict[str, int]]] = {}
+    by_run = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
     model_ids = set()
-    usage = (
+    totals = (
         UsageCost.objects.filter(
-            saved_run_id__in=saved_run_ids, pricing__sku__in=token_kwarg
+            saved_run__run_id__in=run_ids, pricing__sku__in=token_kwarg
         )
-        .values_list("saved_run_id", "pricing__model_id", "pricing__sku")
-        .annotate(total=Sum("quantity"))
-        .alias(first_use=Min("created_at"))
-        .order_by("first_use")
+        .order_by()
+        .values_list("saved_run__run_id", "pricing__model_id", "pricing__sku")
+        .annotate(total_quantity=Sum("quantity"))
     )
-    for run_pk, model_id, sku, quantity in usage:
+    for run_id, model_id, sku, quantity in totals:
+        by_run[run_id][model_id][token_kwarg[sku]] += int(quantity)
         model_ids.add(model_id)
-        tokens = by_run.setdefault(run_pk, {}).setdefault(model_id, defaultdict(int))
-        tokens[token_kwarg[sku]] += int(quantity)
-    if not by_run:
-        return {}
 
     specs = {
         spec["model_id"]: spec
@@ -89,23 +83,20 @@ def run_eco_costs(saved_run_ids: list[int]) -> dict[int, EcoCostProps]:
         .order_by("-is_deprecated", "updated_at")
         .values("model_id", "label", "provider", "base_url", "region")
     }
-    results = {}
-    for run_pk, tokens_by_model in by_run.items():
+    costs = {}
+    for run_id, tokens_by_model in by_run.items():
         try:
-            results[run_pk] = _estimate_run(tokens_by_model, specs)
+            costs[run_id] = _estimate_run(tokens_by_model, specs)
         except Exception as e:
-            # An unsupported model should only affect its own run.
             capture_exception(e)
             traceback.print_exc()
-    return results
+    return costs
 
 
-def _estimate_run(
-    tokens_by_model: dict[str, dict[str, int]], specs: dict[str, dict]
-) -> EcoCostProps:
+def _estimate_run(tokens_by_model: dict, specs: dict) -> EcoCostProps:
     estimates: list[ecocost.EstimateResult] = []
     for model_id, tokens in tokens_by_model.items():
-        # Usage records cached tokens separately, ecocost includes them in input.
+        # ecocost includes cached reads in input_tokens.
         tokens["input_tokens"] += tokens["cached_input_tokens"]
         spec = specs.get(model_id) or {}
         provider_enum = spec and ModelProvider(spec["provider"]).name

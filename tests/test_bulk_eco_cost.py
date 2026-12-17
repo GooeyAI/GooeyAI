@@ -1,11 +1,14 @@
+import json
 from unittest import mock
 
+import pandas as pd
 import pytest
 
-from app_users.models import AppUser
-from bots.models import RetentionPolicy, SavedRun, Workflow
-from usage_costs import eco as eco_service
-from usage_costs.models import ModelCategory, ModelPricing, ModelSku, UsageCost
+from gooey_gui.types.eco_label_props import (
+    EcoCostProps,
+    EcoModelTokens,
+    RunBillingProps,
+)
 from widgets import bulk_eco_cost
 from widgets.bulk_eco_cost import (
     BulkEcoCostRow,
@@ -14,10 +17,9 @@ from widgets.bulk_eco_cost import (
 )
 
 
-def _row(workflow, co2e, *, inp=100, out=50, confidence="high"):
+def _row(workflow_title, co2e, *, inp=100, out=50, confidence="high"):
     return BulkEcoCostRow(
-        workflow=workflow,
-        run_url="https://gooey.ai/run",
+        workflow_title=workflow_title,
         input_tokens=inp,
         output_tokens=out,
         co2e_grams=_estimate(co2e),
@@ -38,162 +40,275 @@ ROWS = [
 ]
 
 
+def test_rows_use_all_csv_runs_and_keep_estimate_ranges():
+    eco = EcoCostProps(
+        confidence="low",
+        models=[
+            EcoModelTokens(model_id="a", label="a", input_tokens=10, output_tokens=1),
+            EcoModelTokens(model_id="b", label="b", input_tokens=20, output_tokens=2),
+        ],
+        co2e_grams=2,
+        co2e_min=1,
+        co2e_max=3,
+        energy_wh=5,
+        energy_wh_min=4,
+        energy_wh_max=6,
+        water_ml=8,
+        water_ml_min=7,
+        water_ml_max=9,
+        water_data_center_ml=1,
+    )
+    with (
+        mock.patch.object(
+            bulk_eco_cost,
+            "_csv_runs",
+            return_value=[("A", "first"), ("B", "second")],
+        ),
+        mock.patch.object(
+            bulk_eco_cost, "run_eco_costs", return_value={"first": eco}
+        ) as costs,
+    ):
+        (row,) = bulk_eco_cost.bulk_eco_cost_rows(["file"], "Link")
+    assert list(costs.call_args.args[0]) == ["first", "second"]
+    assert row.model_dump() == dict(
+        workflow_title="A",
+        input_tokens=30,
+        output_tokens=3,
+        co2e_grams=dict(value=2, min=1, max=3),
+        energy_wh=dict(value=5, min=4, max=6),
+        water_ml=dict(value=8, min=7, max=9),
+        confidence="low",
+    )
+
+
 def test_summary_is_the_mean_per_workflow_and_its_least_sure_confidence():
     a, b = summarize_bulk_eco_costs(ROWS)
-    assert (a.workflow, a.runs, a.input_tokens, a.output_tokens) == ("A", 2, 200, 50)
+    assert (a.workflow_title, a.runs, a.input_tokens, a.output_tokens) == (
+        "A",
+        2,
+        200,
+        50,
+    )
     assert a.co2e_grams.model_dump() == pytest.approx(dict(value=2, min=1, max=6))
     assert a.energy_wh.model_dump() == pytest.approx(dict(value=4, min=2, max=12))
     assert a.water_ml.model_dump() == pytest.approx(dict(value=6, min=3, max=18))
     assert (a.confidence, a.confidence_counts) == ("low", {"high": 1, "low": 1})
-    assert (b.workflow, b.runs, b.confidence) == ("B", 1, "medium")
+    assert (b.workflow_title, b.runs, b.confidence) == ("B", 1, "medium")
 
 
-def test_render_draws_table_and_charts_only_when_there_are_estimates():
-    with mock.patch.object(bulk_eco_cost, "gui") as gui:
-        gui.columns.side_effect = lambda n: [mock.MagicMock() for _ in range(n)]
-        bulk_eco_cost.render_bulk_eco_costs([])
-        gui.write.assert_not_called()
-        bulk_eco_cost.render_bulk_eco_costs(ROWS)
-    _, a, b = gui.data_table.call_args.args[0]
-    assert a[:3] == ["A", "2 (1–6)", "×1.0"]
-    assert b[:3] == ["B", "4 (2–12)", "×2.0"]
-    assert gui.plotly_chart.call_count == 6
+STATE = dict(output_documents=["out.csv"], output_columns={"run_url": "Link"})
 
 
-def test_endpoint_estimates_the_saved_workflow_runs(transactional_db):
-    children = [_make_run(Workflow.VIDEO_BOTS, f"child-{i}") for i in range(3)]
-    unlinked = _make_run(Workflow.VIDEO_BOTS, "unlinked")
-    # the last child used no language model, so it has no estimate
-    _record_usage([*children[:2], unlinked], "gpt-4o")
-    links = [
-        dict(
-            workflow="Copilot",
-            workflow_url="https://gooey.ai/copilot/",
-            run_url=sr.get_app_url(),
-            row=row,
-        )
-        for row, sr in enumerate(children, start=1)
-    ]
-    bulk = _make_run(Workflow.BULK_RUNNER, "bulk", state=dict(workflow_runs=links))
-
-    with mock.patch.object(
-        bulk_eco_cost, "bulk_eco_cost_table", wraps=bulk_eco_cost.bulk_eco_cost_table
-    ) as table:
-        response = _post_eco_costs(bulk)
-    assert response.status_code == 200
-    names = [node["name"] for node in response.json()["children"]]
-    assert "data-table" in names and "plotly-chart" in names
-    assert [row["run_url"] for row in response.json()["eco_costs"]] == [
-        sr.get_app_url() for sr in children[:2]
-    ]
-    (summary,) = table.call_args.args[0]
-    assert (summary.workflow, summary.runs) == ("Copilot", 2)
-    assert (summary.input_tokens, summary.output_tokens) == (1000, 200)
-
-
-def test_endpoint_estimates_a_single_run(transactional_db):
-    sr = _make_run(Workflow.VIDEO_BOTS, "single")
-    _record_usage([sr], "gpt-4o")
-    (row,) = _post_eco_costs(sr).json()["eco_costs"]
-    assert (row["run_url"], row["input_tokens"]) == (sr.get_app_url(), 1000)
-    assert row["co2e_grams"]["min"] < row["co2e_grams"]["value"]
-
-
-def test_endpoint_is_empty_for_bulk_runs_without_saved_links(transactional_db):
-    response = _post_eco_costs(_make_run(Workflow.BULK_RUNNER, "old-bulk"))
-    assert response.status_code == 200
-    assert response.json()["eco_costs"] == []
-
-
-@pytest.mark.parametrize("reason", ["wrong owner", "deleted", "disabled", "private"])
-def test_endpoint_rejects_runs_that_the_page_would_hide(reason, transactional_db):
-    from daras_ai_v2.base import BasePage
-
-    sr = _make_run(Workflow.VIDEO_BOTS, "run")
-    assert _post_eco_costs(sr).status_code == 200
-    if reason == "deleted":
-        SavedRun.objects.filter(pk=sr.pk).update(
-            retention_policy=RetentionPolicy.delete
-        )
-    if reason == "disabled":
-        AppUser.objects.create(uid=sr.uid, is_anonymous=False, is_disabled=True)
-    uid = "other" if reason == "wrong owner" else sr.uid
-    is_public = reason != "private"
-    with mock.patch.object(
-        BasePage, "is_user_authorized_for_run", return_value=is_public
-    ):
-        assert _post_eco_costs(sr, uid=uid).status_code == 404
-
-
-def test_estimates_are_batched_and_one_failure_keeps_the_rest(
-    db, django_assert_num_queries
-):
-    runs = [_make_run(Workflow.VIDEO_BOTS, f"run-{i}") for i in range(20)]
-    bad = _make_run(Workflow.VIDEO_BOTS, "bad")
-    _record_usage(runs, "gpt-4o")
-    _record_usage([bad], "no-such-model")
+def _endpoint(state):
     with (
-        mock.patch.object(eco_service, "capture_exception") as capture,
-        django_assert_num_queries(2),
+        mock.patch(
+            "daras_ai_v2.workflow_url_input.url_to_runs",
+            return_value=(mock.Mock(), mock.Mock(state=state), None),
+        ),
+        mock.patch.object(
+            bulk_eco_cost, "bulk_eco_cost_rows", return_value=ROWS
+        ) as lookup,
     ):
-        results = eco_service.run_eco_costs([sr.pk for sr in [*runs, bad]])
-    assert set(results) == {sr.pk for sr in runs}
-    capture.assert_called_once()
+        return bulk_eco_cost.bulk_eco_cost(mock.Mock(), "https://example.com/bulk/")[
+            "eco_cost"
+        ], lookup
 
 
-def test_eco_failure_does_not_hide_the_bulk_runs_results():
+@pytest.mark.django_db
+def test_endpoint_hides_private_runs():
+    from fastapi import HTTPException
+
+    from app_users.models import AppUser
+    from bots.models import SavedRun, Workflow
+    from payments.models import Subscription
+    from payments.plans import PricingPlan
+    from recipes.BulkRunner import BulkRunnerPage
+    from workspaces.models import Workspace
+
+    owner, other = [
+        AppUser.objects.create(uid=uid, is_anonymous=False, balance=0)
+        for uid in ("owner", "other")
+    ]
+    workspace = Workspace(name="Team", created_by=owner)
+    workspace.create_with_owner()
+    workspace.subscription = Subscription.objects.create(
+        plan=PricingPlan.TEAM.db_value, payment_provider=1, external_id="x"
+    )
+    workspace.save()
+    BulkRunnerPage.get_root_pr()
+    url = SavedRun.objects.create(
+        run_id="private",
+        uid=owner.uid,
+        workflow=Workflow.BULK_RUNNER,
+        workspace=workspace,
+    ).get_app_url()
+
+    for user in (None, other):
+        with pytest.raises(HTTPException) as exc:
+            bulk_eco_cost.bulk_eco_cost(mock.Mock(user=user), url)
+        assert exc.value.status_code == 404
+    assert bulk_eco_cost.bulk_eco_cost(mock.Mock(user=owner), url) == {"eco_cost": None}
+
+
+def test_endpoint_reads_the_output_from_the_saved_run():
+    eco, lookup = _endpoint(STATE)
+    lookup.assert_called_once_with(["out.csv"], "Link")
+    assert (eco.runs, eco.confidence) == (3, "low")
+    assert eco.co2e_grams.model_dump() == pytest.approx(dict(value=8, min=4, max=24))
+    assert [(w.workflow_title, w.run_co2e_grams) for w in eco.workflows] == [
+        ("A", [1, 3]),
+        ("B", [4]),
+    ]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {},
+        STATE | dict(output_columns={"price": "Price"}),
+        STATE | dict(bulk_progress={"completed_unit_runs": 0}),
+    ],
+)
+def test_endpoint_skips_runs_with_nothing_to_estimate(state):
+    eco, lookup = _endpoint(state)
+    assert eco is None
+    lookup.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "url",
+    ["", "https://example.com/nope", "https://example.com/bulk/?run_id=x&uid=y"],
+)
+def test_endpoint_404s_on_unknown_runs(url):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        bulk_eco_cost.bulk_eco_cost(mock.Mock(user=None), url)
+    assert exc.value.status_code == 404
+
+
+def test_cache_key_changes_with_the_output():
+    from recipes.BulkRunner import BulkRunnerPage
+
+    page = object.__new__(BulkRunnerPage)
+    keys = []
+    for documents in (["a.csv"], ["a.csv"], ["b.csv"]):
+        page.current_sr = mock.Mock(state=STATE | dict(output_documents=documents))
+        keys.append(page._eco_cache_key())
+    assert keys[0] == keys[1] != keys[2]
+
+
+def test_eco_component_only_mounts_in_run_cost():
     from recipes import BulkRunner
 
-    page = mock.Mock()
-    page._render_eco_costs.side_effect = ValueError("boom")
+    assert "eco_costs" not in BulkRunner.BulkRunnerPage.ResponseModel.model_fields
     with (
         mock.patch.object(BulkRunner, "gui") as gui,
         mock.patch.object(BulkRunner, "render_bulk_runner_progress"),
-        mock.patch.object(BulkRunner, "capture_exception") as capture,
     ):
-        gui.session_state = dict(output_documents=["https://example.com/out.csv"])
+        files = ["https://example.com/out.csv"]
+        gui.session_state = dict(output_documents=files)
+        page = object.__new__(BulkRunner.BulkRunnerPage)
+        page.current_sr = mock.Mock(run_id="run")
+        page.current_sr.uid = "user"
+        page.current_sr.state = dict(
+            output_documents=files, output_columns={"run_url": "Run URL"}
+        )
+        page.current_app_url = mock.Mock(return_value="https://example.com/bulk/")
+        page.get_run_cost_credits = mock.Mock(return_value=12)
+        page.run_billing_props = mock.Mock(return_value=RunBillingProps(balance="$1"))
         BulkRunner.BulkRunnerPage.render_output(page)
-    capture.assert_called_once()
-    gui.data_table.assert_called_once_with("https://example.com/out.csv")
-
-
-def _post_eco_costs(sr, uid=None):
-    from starlette.testclient import TestClient
-
-    from server import app
-
-    return TestClient(app).post(
-        "/__/eco-costs/", json=dict(run_id=sr.run_id, uid=uid or sr.uid)
+        gui.model_component.assert_not_called()
+        BulkRunner.BulkRunnerPage.render_run_cost(page)
+    (props,) = gui.model_component.call_args.args
+    assert props._component == "BulkEcoCost"
+    assert props.cache_key
+    assert props.model_dump(exclude={"cache_key"}) == dict(
+        credits=12,
+        billing=RunBillingProps(balance="$1").model_dump(),
+        bulk_run_url="https://example.com/bulk/",
+        has_results=True,
+        has_run_url=True,
     )
+    gui.data_table.assert_called_once_with(files[0])
 
 
-def _make_run(workflow, run_id, **kwargs):
-    return SavedRun.objects.create(
-        workflow=workflow, run_id=run_id, uid="owner", **kwargs
-    )
-
-
-def _record_usage(runs, model_id):
+@pytest.mark.django_db
+def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries):
     from ai_models.models import ModelProvider
+    from bots.models import SavedRun, Workflow
+    from usage_costs.models import ModelCategory, ModelPricing, ModelSku, UsageCost
 
-    quantities = {ModelSku.llm_prompt: 1000, ModelSku.llm_completion: 200}
-    for sku, quantity in quantities.items():
-        pricing = ModelPricing.objects.create(
-            model_id=model_id,
-            sku=sku,
+    pricing = ModelPricing.objects.create(
+        model_id="gpt-4o",
+        model_name="gpt-4o",
+        sku=ModelSku.llm_completion,
+        category=ModelCategory.LLM,
+        provider=ModelProvider.openai,
+        unit_cost=1,
+    )
+    for run_id, tokens in [("first", 50), ("second", 100), ("input", 200)]:
+        sr = SavedRun.objects.create(
+            run_id=run_id,
+            uid="owner",
+            workflow=Workflow.VIDEO_BOTS,
+            surface=SavedRun.Surface.bulk,
+        )
+        UsageCost.objects.create(
+            saved_run=sr,
+            pricing=pricing,
+            quantity=tokens,
             unit_cost=1,
-            category=ModelCategory.LLM,
-            provider=ModelProvider.openai,
-            model_name="test-model",
+            unit_quantity=1,
+            dollar_amount=0,
         )
-        UsageCost.objects.bulk_create(
-            UsageCost(
-                saved_run=run,
-                pricing=pricing,
-                quantity=quantity,
-                unit_cost=1,
-                unit_quantity=1,
-                dollar_amount=quantity,
-            )
-            for run in runs
-        )
+    link = "https://example.com/?run_id={}&uid=owner".format
+    csvs = [
+        pd.DataFrame(
+            {
+                "Custom link": [link("input"), ""],
+                "(A) Custom link": [link("first")] * 2,
+                "(B) Custom link": ["", "invalid"],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "(B) Custom link": [link("second")],
+                "(C) Custom link": [link("missing")],
+            }
+        ),
+    ]
+    with (
+        mock.patch("recipes.BulkRunner.read_df_any", side_effect=csvs),
+        django_assert_num_queries(2),
+    ):
+        rows = bulk_eco_cost.bulk_eco_cost_rows(["1.csv", "2.csv"], "Custom link")
+    assert [(r.workflow_title, r.output_tokens) for r in rows] == [
+        ("A", 50),
+        ("B", 100),
+    ]
+
+
+@pytest.mark.parametrize("documents", [[], ["out.csv"]])
+def test_one_credit_opens_modal_without_fetching_when_no_csv_runs(documents):
+    import gooey_gui as gui
+    from recipes.BulkRunner import BulkRunnerPage
+
+    page = object.__new__(BulkRunnerPage)
+    page.current_sr = mock.Mock(price=0, state={"output_columns": {"price": "Price"}})
+    page.get_price_roundoff = mock.Mock(return_value=1)
+    page.run_billing_props = mock.Mock(return_value=RunBillingProps())
+    page.current_app_url = mock.Mock(return_value="https://example.com/bulk/")
+    response = gui.renderer(page.render_run_cost, state={"output_documents": documents})
+    node = json.loads(response.body)["children"][-1]
+    assert node["name"] == "BulkEcoCost"
+    assert node["props"] == dict(
+        billing=RunBillingProps().model_dump(),
+        credits=1,
+        bulk_run_url="https://example.com/bulk/",
+        cache_key=None,
+        has_results=bool(documents),
+        has_run_url=False,
+    )
+    assert b"/account/" not in response.body

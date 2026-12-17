@@ -147,10 +147,7 @@ export interface EcoLabelProps {
   run_cost: string;
   run_cost_usd: number | null;
   methodology_url: string;
-  run_by: AuthorProps | null;
-  charged_to: AuthorProps | null;
-  balance: string | null;
-  balance_url: string | null;
+  billing: RunBillingProps;
 }
 /**
  * One model's tokens in the run, shown under the cost.
@@ -174,6 +171,15 @@ export interface EcoRegionProps {
   mix: {
     [k: string]: number;
   };
+}
+/**
+ * Who ran it and who paid, for the line under the modal's title.
+ */
+export interface RunBillingProps {
+  run_by: AuthorProps | null;
+  charged_to: AuthorProps | null;
+  balance: string | null;
+  balance_url: string | null;
 }
 export interface AuthorProps {
   name: string;
