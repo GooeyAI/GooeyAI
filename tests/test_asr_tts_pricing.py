@@ -177,7 +177,6 @@ def test_asr_models_have_a_price_row(asr_tts_pricing):
     no_published_price = {
         AsrModels.ghana_nlp_asr_v2,
         AsrModels.mansa,
-        AsrModels.sunflower_asr,
     }
     for model in set(AsrModels) - AsrModels._deprecated() - AKS_ASR_MODELS:
         model_id, sku = get_asr_pricing_key(model)

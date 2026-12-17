@@ -5,7 +5,7 @@ from django.db import migrations
 # values of ModelSku, ModelCategory and ModelProvider, frozen for this migration
 AUDIO_SECONDS = 13
 SPEECH_RECOGNITION = 7
-GOOGLE, OPENROUTER = 2, 29
+GOOGLE, OPENROUTER, SUNBIRD = 2, 29, 30
 
 # model_id, sku, model_name, USD, unit_quantity, category, provider, pricing_url, notes
 PRICES = [
@@ -52,6 +52,17 @@ PRICES = [
         OPENROUTER,
         "https://openrouter.ai/nvidia/nemotron-3.5-transcribe",
         "The most expensive host (DeepInfra); OpenRouter may route to one at half the price",
+    ),
+    (
+        "sunflower-asr",
+        AUDIO_SECONDS,
+        "Sunflower ASR",
+        "0.015",
+        60,
+        SPEECH_RECOGNITION,
+        SUNBIRD,
+        "https://api.sunbird.ai/api/billing/rates",
+        "$0.015 / minute, from Sunbird's account price list",
     ),
 ]
 

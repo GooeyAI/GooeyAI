@@ -40,6 +40,7 @@ class Migration(migrations.Migration):
                     (25, "Lelapa AI"),
                     (28, "Replicate"),
                     (29, "OpenRouter"),
+                    (30, "Sunbird AI"),
                 ],
                 default=15,
                 help_text="The API provider for this model.",
