@@ -40,6 +40,7 @@ from routers import (
     stripe,
     broadcast_api,
     bots_api,
+    eco_cost_api,
     twilio_api,
     telegram_api,
     static_pages,
@@ -106,6 +107,7 @@ app_routers = [
     base_auth.app,
     history.app,
     workflow_queries.router,
+    eco_cost_api.router,
 ]
 
 if settings.ENABLE_FIREBASE_AUTH:
