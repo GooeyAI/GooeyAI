@@ -1,118 +1,120 @@
-"""Eco cost of a bulk run, per workflow: each workflow's average per run,
-as a table and as charts that compare the workflows side by side.
-
-The bulk run only saves links to its workflow runs. The estimates are worked out
-from their usage each time the page asks, so they follow ecocost's updates.
-Bulk runs from before the links were saved don't show an eco cost.
+"""Eco cost of a bulk run: its total, and each workflow's average per run.
+Drawn by `BulkEcoCost.tsx`.
 """
 
-from __future__ import annotations
-
-import html
 import statistics
 import typing
 from collections import Counter
 
-import gooey_gui as gui
+from fastapi import Body, HTTPException
 from furl import furl
 from pydantic import BaseModel, Field
+from starlette.requests import Request
 
+from bots.models import PublishedRun, SavedRun
 from daras_ai_v2 import settings
+from daras_ai_v2.query_params_util import extract_query_params
+from gooey_gui.types.bulk_eco_cost_props import (
+    BulkEcoCostReport,
+    BulkEcoCostSummary,
+    BulkEcoEstimate,
+)
 from gooey_gui.types.eco_label_props import EcoCostProps
+from routers.custom_api_router import CustomAPIRouter
 from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_costs
-from widgets.plotly_theme import apply_consistent_styling
-
-if typing.TYPE_CHECKING:
-    import plotly.graph_objects as go
-
-    from bots.models import SavedRun
-
-
-class BulkEcoEstimate(BaseModel):
-    """An estimate and its likely range, as ecocost returns them."""
-
-    value: float = Field(description="Best estimate.")
-    min: float = Field(description="Low end of the likely range, not a hard limit.")
-    max: float = Field(description="High end of the likely range, not a hard limit.")
-
-
-class BulkWorkflowRun(BaseModel):
-    """One run that a bulk run started."""
-
-    workflow: str = Field(
-        description="The workflow's title, as in the output columns. "
-        "Use `workflow_url` to identify the workflow."
-    )
-    workflow_url: str = Field(description="The workflow's URL, as given in `run_urls`.")
-    run_url: str = Field(description="The run's URL.")
-    row: int = Field(
-        description="The input row it ran, starting from 1 and counted across all documents.",
-    )
 
 
 class BulkEcoCostRow(BaseModel):
-    """One run's eco estimate."""
+    """One sub-run's eco estimate."""
 
-    workflow: str
-    run_url: str
-    input_tokens: int
-    output_tokens: int
-    co2e_grams: BulkEcoEstimate
-    energy_wh: BulkEcoEstimate
-    water_ml: BulkEcoEstimate
-    confidence: typing.Literal["low", "medium", "high"]
-
-
-class BulkEcoCostSummary(BaseModel):
-    """The mean across one workflow's runs with estimates."""
-
-    workflow: str
-    runs: int
-    input_tokens: float
-    output_tokens: float
-    co2e_grams: BulkEcoEstimate
-    energy_wh: BulkEcoEstimate
-    water_ml: BulkEcoEstimate
-    # a workflow is as sure as its least sure run
-    confidence: typing.Literal["low", "medium", "high"]
-    confidence_counts: dict[str, int]
-
-
-def eco_cost_rows(sr: SavedRun) -> list[BulkEcoCostRow]:
-    """The estimates of a run, or of each run that a bulk run started."""
-    from bots.models import SavedRun, Workflow
-
-    if sr.workflow == Workflow.BULK_RUNNER:
-        runs = _bulk_workflow_runs(sr)
-    else:
-        runs = {sr.run_id: (Workflow(sr.workflow).label, sr.get_app_url())}
-    pks = dict(
-        SavedRun.objects.filter(run_id__in=runs, uid=sr.uid).values_list("run_id", "pk")
+    workflow_title: str
+    input_tokens: int = Field(
+        description="Tokens sent to the language models, cached ones included."
     )
-    estimates = run_eco_costs(list(pks.values()))
+    output_tokens: int = Field(description="Tokens the language models generated.")
+    co2e_grams: BulkEcoEstimate = Field(
+        description="Estimated carbon, in grams of CO₂e."
+    )
+    energy_wh: BulkEcoEstimate = Field(description="Estimated energy, in watt-hours.")
+    water_ml: BulkEcoEstimate = Field(description="Estimated water, in millilitres.")
+    confidence: typing.Literal["low", "medium", "high"] = Field(
+        description="How sure the estimate is."
+    )
+
+
+app = CustomAPIRouter()
+
+
+@app.post("/__/bulk-eco-cost", include_in_schema=False)
+def bulk_eco_cost(request: Request, bulk_run_url: str = Body(embed=True)):
+    from daras_ai_v2.gooey_builder import url_to_authorized_runs
+
+    try:
+        sr, _ = url_to_authorized_runs(request.user, bulk_run_url)
+    except (
+        AssertionError,
+        KeyError,
+        SavedRun.DoesNotExist,
+        PublishedRun.DoesNotExist,
+    ):
+        raise HTTPException(status_code=404)
+    csvs = get_bulk_eco_cost_args(sr)
+    if not csvs:
+        return {"eco_cost": None}
+    return {"eco_cost": bulk_eco_cost_report(bulk_eco_cost_rows(*csvs))}
+
+
+def get_bulk_eco_cost_args(sr: SavedRun) -> tuple[list[str], str] | None:
+    """A bulk run's output CSVs and the name of their Run URL column, if it has both.
+
+    Both come from the saved run, not the page's state: the form may have changed
+    since the run, and results reach the page just before they are saved.
+    """
+    documents = sr.state.get("output_documents")
+    column = (sr.state.get("output_columns") or {}).get("run_url")
+    progress = sr.state.get("bulk_progress")
+    if not (documents and column):
+        return None
+    if progress and not progress.get("completed_unit_runs"):
+        return None
+    return documents, column
+
+
+def bulk_eco_cost_rows(
+    output_documents: list[str], run_url_column: str
+) -> list[BulkEcoCostRow]:
+    # A single child run can cover several rows. Keep the first occurrence.
+    workflow_titles = {}
+    for document in output_documents:
+        for workflow_title, run_id in _csv_runs(document, run_url_column):
+            workflow_titles.setdefault(run_id, workflow_title)
+    if not workflow_titles:
+        return []
+
+    costs = run_eco_costs(workflow_titles)
     return [
-        _eco_row(eco, workflow, run_url)
-        for run_id, (workflow, run_url) in runs.items()
-        # runs that used no language model have no estimate
-        if (eco := estimates.get(pks.get(run_id)))
+        _eco_row(cost, workflow_title)
+        for run_id, workflow_title in workflow_titles.items()
+        if (cost := costs.get(run_id))
     ]
 
 
-def _bulk_workflow_runs(bulk_sr: SavedRun) -> dict[str, tuple[str, str]]:
-    """Each run's id, with its workflow's title and its URL."""
-    return {
-        furl(run["run_url"]).query.params.get("run_id"): (
-            run["workflow"],
-            run["run_url"],
-        )
-        for run in bulk_sr.state.get("workflow_runs") or []
-    }
+def _csv_runs(document: str, column: str) -> typing.Iterator[tuple[str, str]]:
+    """The (workflow_title, run_id) of each link in the "(workflow) Run URL" columns."""
+    from recipes.BulkRunner import read_df_any
+
+    df = read_df_any(document)
+    for name, urls in df.filter(like=f") {column}").items():
+        workflow_title = name.removeprefix("(").removesuffix(f") {column}")
+        for url in urls:
+            _, run_id, _ = extract_query_params(furl(url).query.params)
+            if run_id:
+                yield workflow_title, run_id
 
 
-def _eco_row(eco: EcoCostProps, workflow: str, run_url: str) -> BulkEcoCostRow:
+def _eco_row(eco: EcoCostProps, workflow_title: str) -> BulkEcoCostRow:
     return BulkEcoCostRow(
-        workflow=workflow,
-        run_url=run_url,
+        workflow_title=workflow_title,
         input_tokens=sum(m.input_tokens for m in eco.models),
         output_tokens=sum(m.output_tokens for m in eco.models),
         co2e_grams=BulkEcoEstimate(
@@ -128,25 +130,18 @@ def _eco_row(eco: EcoCostProps, workflow: str, run_url: str) -> BulkEcoCostRow:
     )
 
 
-def render_bulk_eco_costs(rows: list[BulkEcoCostRow]) -> None:
+def bulk_eco_cost_report(rows: list[BulkEcoCostRow]) -> BulkEcoCostReport | None:
     if not rows:
-        return
-    summaries = summarize_bulk_eco_costs(rows)
-    help_text = f"""
-Estimated environmental impact of each workflow, shown as the mean per run. **Lower values are better.**
-
-The mean includes only runs with estimates. A run can cover multiple input rows.
-
-- **Range (in brackets):** The actual value is likely to fall within this range.
-- **Confidence:** Reliability of the estimate.
-
-Estimates are based on language model usage only. <a target="_blank" href="{settings.ECO_COST_METHODOLOGY_URL}">View the EcoCost methodology</a>.
-"""
-    gui.write("##### 🌱 Eco Cost · Aggregate: Mean", help=help_text)
-    gui.data_table(bulk_eco_cost_table(summaries))
-    _render_eco_charts(summaries, rows)
-    # separates it from the bulk run's results below
-    gui.write("---")
+        return None
+    return BulkEcoCostReport(
+        runs=len(rows),
+        co2e_grams=_combine_estimates(sum, [r.co2e_grams for r in rows]),
+        energy_wh=_combine_estimates(sum, [r.energy_wh for r in rows]),
+        water_ml=_combine_estimates(sum, [r.water_ml for r in rows]),
+        confidence=max((r.confidence for r in rows), key=CONFIDENCE_LEVELS.index),
+        workflows=summarize_bulk_eco_costs(rows),
+        methodology_url=settings.ECO_COST_METHODOLOGY_URL,
+    )
 
 
 def summarize_bulk_eco_costs(
@@ -154,250 +149,36 @@ def summarize_bulk_eco_costs(
 ) -> list[BulkEcoCostSummary]:
     by_workflow: dict[str, list[BulkEcoCostRow]] = {}
     for row in rows:
-        by_workflow.setdefault(row.workflow, []).append(row)
+        by_workflow.setdefault(row.workflow_title, []).append(row)
     return [_summarize_workflow(w, group) for w, group in by_workflow.items()]
 
 
 def _summarize_workflow(
-    workflow: str, rows: list[BulkEcoCostRow]
+    workflow_title: str, rows: list[BulkEcoCostRow]
 ) -> BulkEcoCostSummary:
     counts = Counter(r.confidence for r in rows)
     return BulkEcoCostSummary(
-        workflow=workflow,
+        workflow_title=workflow_title,
         runs=len(rows),
         input_tokens=statistics.fmean(r.input_tokens for r in rows),
         output_tokens=statistics.fmean(r.output_tokens for r in rows),
-        co2e_grams=_mean_estimate([r.co2e_grams for r in rows]),
-        energy_wh=_mean_estimate([r.energy_wh for r in rows]),
-        water_ml=_mean_estimate([r.water_ml for r in rows]),
+        co2e_grams=_combine_estimates(statistics.fmean, [r.co2e_grams for r in rows]),
+        energy_wh=_combine_estimates(statistics.fmean, [r.energy_wh for r in rows]),
+        water_ml=_combine_estimates(statistics.fmean, [r.water_ml for r in rows]),
         confidence=max(counts, key=CONFIDENCE_LEVELS.index),
         confidence_counts={
             level: counts[level] for level in CONFIDENCE_LEVELS if counts[level]
         },
+        run_co2e_grams=[r.co2e_grams.value for r in rows],
     )
 
 
-def _mean_estimate(estimates: list[BulkEcoEstimate]) -> BulkEcoEstimate:
+def _combine_estimates(
+    combine: typing.Callable[[typing.Iterable[float]], float],
+    estimates: list[BulkEcoEstimate],
+) -> BulkEcoEstimate:
     return BulkEcoEstimate(
-        value=statistics.fmean(e.value for e in estimates),
-        min=statistics.fmean(e.min for e in estimates),
-        max=statistics.fmean(e.max for e in estimates),
+        value=combine(e.value for e in estimates),
+        min=combine(e.min for e in estimates),
+        max=combine(e.max for e in estimates),
     )
-
-
-def bulk_eco_cost_table(summaries: list[BulkEcoCostSummary]) -> list[list]:
-    """Cells for `gui.data_table`, the header row first."""
-    carbon = [s.co2e_grams.value for s in summaries]
-    lowest = min(filter(None, carbon), default=None)
-    compare = len(summaries) > 1 and lowest
-
-    rows = []
-    for s in summaries:
-        row = {
-            "Workflow": html.escape(s.workflow),
-            "Carbon (g CO₂e)": _fmt_estimate(s.co2e_grams),
-        }
-        if compare:
-            row["Carbon vs Lowest"] = f"×{s.co2e_grams.value / lowest:.1f}"
-        row |= {
-            "Water (mL)": _fmt_estimate(s.water_ml),
-            "Energy (Wh)": _fmt_estimate(s.energy_wh),
-            "Confidence": _fmt_confidence(s),
-            "Runs": s.runs,
-            "Tokens In": round(s.input_tokens),
-            "Tokens Out": round(s.output_tokens),
-        }
-        rows.append(row)
-
-    header = list(rows[0])
-    return [header] + [list(row.values()) for row in rows]
-
-
-def _fmt_estimate(e: BulkEcoEstimate) -> str:
-    return f"{_fmt(e.value)} ({_fmt(e.min)}–{_fmt(e.max)})"
-
-
-def _fmt_confidence(s: BulkEcoCostSummary) -> str:
-    if len(s.confidence_counts) == 1:
-        return s.confidence
-    breakdown = ", ".join(f"{n} {level}" for level, n in s.confidence_counts.items())
-    return f"{s.confidence} ({breakdown})"
-
-
-ECO_METRICS = [
-    # attr, title, unit
-    ("co2e_grams", "Carbon", "g CO₂e"),
-    ("water_ml", "Water", "mL"),
-    ("energy_wh", "Energy", "Wh"),
-    ("input_tokens", "Tokens In", "tokens"),
-    ("output_tokens", "Tokens Out", "tokens"),
-]
-
-
-def _render_eco_charts(
-    summaries: list[BulkEcoCostSummary], rows: list[BulkEcoCostRow]
-) -> None:
-    """Carbon is the one to compare, so the rest are folded away."""
-    colors = workflow_colors([s.workflow for s in summaries])
-    carbon, *others = [
-        _workflow_chart(summaries, colors, *metric) for metric in ECO_METRICS
-    ]
-    others.append(_carbon_spread_chart(rows, colors))
-
-    gui.plotly_chart(carbon)
-    with (
-        gui.div(className="my-3"),
-        gui.expander("More charts", key="eco-cost-more-charts"),
-    ):
-        for ix in range(0, len(others), 2):
-            for col, chart in zip(gui.columns(2), others[ix : ix + 2]):
-                with col:
-                    gui.plotly_chart(chart)
-
-
-# Categorical hues in a fixed order, checked for colour-blind separation as
-# adjacent bars on a white chart: blue, orange, aqua, yellow, magenta, green,
-# violet, red. Workflows past the eighth share a neutral grey rather than a
-# cycled hue that would repeat another workflow's colour.
-WORKFLOW_COLORS = [
-    "#257de0",
-    "#f47230",
-    "#00b894",
-    "#f2a600",
-    "#ee7fac",
-    "#008a17",
-    "#6a4ce2",
-    "#ec4647",
-]
-OVERFLOW_COLOR = "#9c9c9c"
-
-
-def workflow_colors(workflows: list[str]) -> dict[str, str]:
-    return {
-        w: WORKFLOW_COLORS[i] if i < len(WORKFLOW_COLORS) else OVERFLOW_COLOR
-        for i, w in enumerate(workflows)
-    }
-
-
-def _workflow_chart(
-    summaries: list[BulkEcoCostSummary],
-    colors: dict[str, str],
-    attr: str,
-    title: str,
-    unit: str,
-) -> go.Figure:
-    """Each bar shows one workflow's average per run."""
-    import plotly.graph_objects as go
-
-    workflows = [s.workflow for s in summaries]
-    values = [getattr(s, attr) for s in summaries]
-    if isinstance(values[0], BulkEcoEstimate):
-        error_y = _error_bars(values)
-        values = [e.value for e in values]
-        title = f"{title} per run ({unit})"
-        # beside the error bar, which would cross the bar's own text
-        label_position = dict(xanchor="left", xshift=6)
-    else:
-        # tokens are counted, not estimated, so they have no range
-        error_y = None
-        title = f"{title} per run"
-        label_position = dict(xanchor="center", xshift=0)
-
-    fig = go.Figure(
-        data=[
-            go.Bar(
-                x=workflows,
-                y=values,
-                marker=dict(color=[colors[w] for w in workflows], cornerradius=4),
-                error_y=error_y,
-                customdata=[s.runs for s in summaries],
-                hovertemplate=(
-                    f"Average per run: %{{y:.3g}} {unit}"
-                    "<br>Runs: %{customdata}<extra>%{x}</extra>"
-                ),
-            )
-        ],
-        layout=dict(
-            title=dict(text=title, font=dict(size=14)),
-            height=320,
-            margin=dict(l=0, r=0, t=48, b=0),
-            bargap=0.35,
-            showlegend=False,
-            xaxis=dict(type="category", automargin=True),
-            yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
-            annotations=[
-                dict(
-                    x=workflow,
-                    y=value,
-                    text=_fmt(value),
-                    yshift=10,
-                    showarrow=False,
-                    font=dict(color="#191919"),
-                    **label_position,
-                )
-                for workflow, value in zip(workflows, values)
-            ],
-        ),
-    )
-    _style(fig)
-    fig.update_xaxes(showspikes=False)
-    return fig
-
-
-def _error_bars(estimates: list[BulkEcoEstimate]) -> dict:
-    return dict(
-        type="data",
-        symmetric=False,
-        array=[e.max - e.value for e in estimates],
-        arrayminus=[e.value - e.min for e in estimates],
-        color="#6b6b6b",
-        thickness=1.5,
-        width=6,
-    )
-
-
-def _carbon_spread_chart(
-    rows: list[BulkEcoCostRow], colors: dict[str, str]
-) -> go.Figure:
-    """Each dot shows the carbon estimate for one run."""
-    import plotly.graph_objects as go
-
-    fig = go.Figure(
-        data=[
-            go.Box(
-                name=workflow,
-                y=[r.co2e_grams.value for r in rows if r.workflow == workflow],
-                boxpoints="all",
-                jitter=0.4,
-                pointpos=0,
-                marker_color=color,
-                hovertemplate="%{y:.3g} g CO₂e<extra>%{x}</extra>",
-            )
-            for workflow, color in colors.items()
-        ],
-        layout=dict(
-            title=dict(text="Carbon spread (g CO₂e)", font=dict(size=14)),
-            showlegend=False,
-            height=320,
-            margin=dict(l=0, r=0, t=40, b=0),
-            yaxis=dict(rangemode="tozero", gridcolor="#eeeeee"),
-        ),
-    )
-    _style(fig)
-    return fig
-
-
-def _style(fig: go.Figure) -> None:
-    apply_consistent_styling(fig)
-    fig.update_layout(
-        hovermode="closest",
-        # transparent, so the chart sits on the page's own background
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-    )
-
-
-def _fmt(value: float) -> str:
-    if value >= 100:
-        return f"{value:,.0f}"
-    return f"{value:.3g}"

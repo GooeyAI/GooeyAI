@@ -40,7 +40,6 @@ from routers import (
     stripe,
     broadcast_api,
     bots_api,
-    eco_cost_api,
     twilio_api,
     telegram_api,
     static_pages,
@@ -50,7 +49,7 @@ from routers import (
 from routers import live_transcribe_api, twilio_ws_api
 from daras_ai_v2.openapi_tricks import patch_custom_schema_fastapi
 from routers import base_auth
-from widgets import history, workflow_queries
+from widgets import bulk_eco_cost, history, workflow_queries
 
 
 @asynccontextmanager
@@ -105,9 +104,9 @@ app_routers = [
     gooey_builder.router,
     language_model_settings_widgets.router,
     base_auth.app,
+    bulk_eco_cost.app,
     history.app,
     workflow_queries.router,
-    eco_cost_api.router,
 ]
 
 if settings.ENABLE_FIREBASE_AUTH:

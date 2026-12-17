@@ -43,6 +43,20 @@ export interface EcoCostProps {
   region: EcoRegionProps | null;
 }
 /**
+ * Who ran it and who paid, for the line under the modal's title.
+ */
+export interface RunBillingProps {
+  run_by: AuthorProps | null;
+  charged_to: AuthorProps | null;
+  balance: string | null;
+  balance_url: string | null;
+}
+export interface AuthorProps {
+  name: string;
+  photo_url: string | null;
+  url: string | null;
+}
+/**
  * Per-run figures for the "Run Cost & Environment Impact" modal, opened
  * from the top bar's cost readout. The modal scales them client-side with a
  * runs slider. Nested in RecipeTopBarProps.
@@ -65,13 +79,5 @@ export interface EcoLabelProps {
   run_cost: string;
   run_cost_usd: number | null;
   methodology_url: string;
-  run_by: AuthorProps | null;
-  charged_to: AuthorProps | null;
-  balance: string | null;
-  balance_url: string | null;
-}
-export interface AuthorProps {
-  name: string;
-  photo_url: string | null;
-  url: string | null;
+  billing: RunBillingProps;
 }

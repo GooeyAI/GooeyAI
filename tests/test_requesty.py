@@ -49,7 +49,7 @@ def test_regional_run_routes_bills_and_estimates(requesty_settings, monkeypatch)
             model_name=spec.name,
         )
     calls = _fake_chat_completions(monkeypatch)
-    sr = SavedRun.objects.create(workflow=Workflow.VIDEO_BOTS)
+    sr = SavedRun.objects.create(run_id="requesty-run", workflow=Workflow.VIDEO_BOTS)
 
     with _running(sr):
         run_language_model(

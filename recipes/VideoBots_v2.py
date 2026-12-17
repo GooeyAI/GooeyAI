@@ -8,6 +8,7 @@ import gooey_gui as gui
 from ai_models.models import AIModelSpec
 from bots.models import BotIntegration, Platform
 from daras_ai_v2 import icons, settings
+from daras_ai_v2.base import format_credits_as_dollars
 from daras_ai_v2.base_v2 import (
     ABOUT_META_ICON_SIZE,
     FILL_HEIGHT_EDITOR_CSS,
@@ -15,7 +16,6 @@ from daras_ai_v2.base_v2 import (
     BasePage,
     RecipeTabs,
     deferred_pane,
-    format_credits_as_dollars,
 )
 from daras_ai_v2.bot_integration_widgets import integrations_welcome_screen
 from daras_ai_v2.doc_search_settings_widgets import bulk_documents_uploader
