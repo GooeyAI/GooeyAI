@@ -33,11 +33,6 @@ from daras_ai_v2.workflow_url_input import (
     edit_done_button,
 )
 from recipes.DocSearch import render_documents
-from widgets.bulk_eco_cost import (
-    BulkEcoCostRow,
-    bulk_eco_cost_row,
-    render_bulk_eco_costs,
-)
 from widgets.bulk_progress_display import render_bulk_runner_progress
 from widgets.bulk_progress_state import (
     BulkEvalProgress,
@@ -100,11 +95,6 @@ _(optional)_ Add one or more Gooey.AI Evaluator Workflows to evaluate the result
         output_documents: list[HttpUrlStr]
         bulk_progress: BulkProgress | None = None
         eval_progress: BulkEvalProgress | None = None
-        eco_costs: list[BulkEcoCostRow] | None = Field(
-            None,
-            title="Eco Costs",
-            description="Estimated environmental cost of each workflow run.",
-        )
 
         eval_runs: list[HttpUrlStr] | None = Field(
             None,
@@ -263,7 +253,6 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_bulk_runner_progress(
             is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
         )
-        render_bulk_eco_costs(gui.session_state.get("eco_costs"))
 
         eval_runs = gui.session_state.get("eval_runs")
 
@@ -326,7 +315,6 @@ To understand what each field represents, check out our [API docs](https://api.g
         import pandas as pd
 
         response.output_documents = []
-        response.eco_costs = []
         array_columns = set()
         dfs = [read_df_any(doc) for doc in request.documents]
         total_rows = sum(len(df) for df in dfs)
@@ -423,9 +411,6 @@ To understand what each field represents, check out our [API docs](https://api.g
                         content_type="text/csv",
                     )
                     response.output_documents[doc_ix] = f
-                    eco_row = bulk_eco_cost_row(workflow=workflow_label, sr=sr)
-                    if eco_row:
-                        response.eco_costs.append(eco_row)
                     yield progress.workflow_completed(
                         response,
                         page_cls=page_cls,
