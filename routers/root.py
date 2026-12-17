@@ -796,6 +796,18 @@ def render_recipe_page(
         query_params=dict(request.query_params) | dict(example_id=example_id or ""),
     )
 
+    # the sidebar and meta tags describe the run, so settle access before either
+    if not page.is_user_authorized(request.user):
+        with sidebar_page_wrapper(request):
+            page.render_unauthorized()
+        return dict(
+            meta=raw_build_meta_tags(
+                url=get_og_url_path(request),
+                title="You need access • Gooey.AI",
+                robots="noindex,nofollow",
+            )
+        )
+
     page.load_state()
 
     with sidebar_page_wrapper(request, page=page):

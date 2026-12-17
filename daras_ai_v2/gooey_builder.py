@@ -46,9 +46,6 @@ def render_gooey_builder(
     request: fastapi.Request,
     page: BasePage,
 ):
-    # the panel belongs to the run, so it follows the page's own access check
-    if not page.is_user_authorized(request.user):
-        return
     # a logged-out visitor may have no user yet, and so no workspace
     current_workspace = None
     if request.user:
