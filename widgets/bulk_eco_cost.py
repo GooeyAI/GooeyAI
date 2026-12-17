@@ -1,9 +1,9 @@
 """Eco cost of a bulk run, per workflow: each workflow's average per run,
 as a table and as charts that compare the workflows side by side.
 
-Each sub-run's estimate is recorded on the response as it finishes, so the
-summary fills in live and survives without recomputing every sub-run on read.
-Bulk runs from before this was recorded don't show an eco cost.
+The bulk run only saves links to its workflow runs. The estimates are worked out
+from their usage each time the page asks, so they follow ecocost's updates.
+Bulk runs from before the links were saved don't show an eco cost.
 """
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ import typing
 from collections import Counter
 
 import gooey_gui as gui
+from furl import furl
 from pydantic import BaseModel, Field
-from sentry_sdk import capture_exception
 
 from daras_ai_v2 import settings
 from gooey_gui.types.eco_label_props import EcoCostProps
-from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_cost
+from usage_costs.eco import CONFIDENCE_LEVELS, run_eco_costs
 from widgets.plotly_theme import apply_consistent_styling
 
 if typing.TYPE_CHECKING:
@@ -36,33 +36,31 @@ class BulkEcoEstimate(BaseModel):
     max: float = Field(description="High end of the likely range, not a hard limit.")
 
 
-class BulkEcoCostRow(BaseModel):
-    """One sub-run's eco estimate."""
+class BulkWorkflowRun(BaseModel):
+    """One run that a bulk run started."""
 
     workflow: str = Field(
         description="The workflow's title, as in the output columns. "
         "Use `workflow_url` to identify the workflow."
     )
-    workflow_url: str | None = Field(
-        None, description="The workflow's URL, as given in `run_urls`."
-    )
-    run_url: str = Field(description="The run that this estimate is for.")
-    row: int | None = Field(
-        None,
+    workflow_url: str = Field(description="The workflow's URL, as given in `run_urls`.")
+    run_url: str = Field(description="The run's URL.")
+    row: int = Field(
         description="The input row it ran, starting from 1 and counted across all documents.",
     )
-    input_tokens: int = Field(
-        description="Tokens sent to the language models, cached ones included."
-    )
-    output_tokens: int = Field(description="Tokens the language models generated.")
-    co2e_grams: BulkEcoEstimate = Field(
-        description="Estimated carbon, in grams of CO₂e."
-    )
-    energy_wh: BulkEcoEstimate = Field(description="Estimated energy, in watt-hours.")
-    water_ml: BulkEcoEstimate = Field(description="Estimated water, in millilitres.")
-    confidence: typing.Literal["low", "medium", "high"] = Field(
-        description="How sure the estimate is."
-    )
+
+
+class BulkEcoCostRow(BaseModel):
+    """One run's eco estimate."""
+
+    workflow: str
+    run_url: str
+    input_tokens: int
+    output_tokens: int
+    co2e_grams: BulkEcoEstimate
+    energy_wh: BulkEcoEstimate
+    water_ml: BulkEcoEstimate
+    confidence: typing.Literal["low", "medium", "high"]
 
 
 class BulkEcoCostSummary(BaseModel):
@@ -80,36 +78,41 @@ class BulkEcoCostSummary(BaseModel):
     confidence_counts: dict[str, int]
 
 
-def bulk_eco_cost_row(
-    *,
-    workflow: str,
-    sr: SavedRun,
-    row: int | None = None,
-    workflow_url: str | None = None,
-) -> BulkEcoCostRow | None:
-    eco = run_eco_cost(sr)
-    if not eco:
-        return None
-    try:
-        return _eco_row(eco, workflow, sr.get_app_url(), row, workflow_url)
-    except Exception as e:
-        # a missing estimate must not stop the bulk run
-        capture_exception(e)
-        return None
+def eco_cost_rows(sr: SavedRun) -> list[BulkEcoCostRow]:
+    """The estimates of a run, or of each run that a bulk run started."""
+    from bots.models import SavedRun, Workflow
+
+    if sr.workflow == Workflow.BULK_RUNNER:
+        runs = _bulk_workflow_runs(sr)
+    else:
+        runs = {sr.run_id: (Workflow(sr.workflow).label, sr.get_app_url())}
+    pks = dict(
+        SavedRun.objects.filter(run_id__in=runs, uid=sr.uid).values_list("run_id", "pk")
+    )
+    estimates = run_eco_costs(list(pks.values()))
+    return [
+        _eco_row(eco, workflow, run_url)
+        for run_id, (workflow, run_url) in runs.items()
+        # runs that used no language model have no estimate
+        if (eco := estimates.get(pks.get(run_id)))
+    ]
 
 
-def _eco_row(
-    eco: EcoCostProps,
-    workflow: str,
-    run_url: str,
-    row: int | None,
-    workflow_url: str | None = None,
-) -> BulkEcoCostRow:
+def _bulk_workflow_runs(bulk_sr: SavedRun) -> dict[str, tuple[str, str]]:
+    """Each run's id, with its workflow's title and its URL."""
+    return {
+        furl(run["run_url"]).query.params.get("run_id"): (
+            run["workflow"],
+            run["run_url"],
+        )
+        for run in bulk_sr.state.get("workflow_runs") or []
+    }
+
+
+def _eco_row(eco: EcoCostProps, workflow: str, run_url: str) -> BulkEcoCostRow:
     return BulkEcoCostRow(
         workflow=workflow,
-        workflow_url=workflow_url,
         run_url=run_url,
-        row=row,
         input_tokens=sum(m.input_tokens for m in eco.models),
         output_tokens=sum(m.output_tokens for m in eco.models),
         co2e_grams=BulkEcoEstimate(
@@ -125,10 +128,9 @@ def _eco_row(
     )
 
 
-def render_bulk_eco_costs(rows: list[dict] | None) -> None:
+def render_bulk_eco_costs(rows: list[BulkEcoCostRow]) -> None:
     if not rows:
         return
-    rows = [BulkEcoCostRow.model_validate(r) for r in rows]
     summaries = summarize_bulk_eco_costs(rows)
     help_text = f"""
 Estimated environmental impact of each workflow, shown as the mean per run. **Lower values are better.**
