@@ -17,9 +17,10 @@ from widgets.bulk_eco_cost import (
 )
 
 
-def _row(workflow_title, co2e, *, inp=100, out=50, confidence="high"):
+def _row(workflow_title, co2e, *, cost_usd=0.01, inp=100, out=50, confidence="high"):
     return BulkEcoCostRow(
         workflow_title=workflow_title,
+        cost_usd=cost_usd,
         input_tokens=inp,
         output_tokens=out,
         co2e_grams=_estimate(co2e),
@@ -34,12 +35,13 @@ def _estimate(value):
 
 
 ROWS = [
-    _row("A", 1.0, inp=100, out=40),
+    _row("A", 1.0, cost_usd=0.02, inp=100, out=40),
     _row("B", 4.0, confidence="medium"),
-    _row("A", 3.0, inp=300, out=60, confidence="low"),
+    _row("A", 3.0, cost_usd=0.05, inp=300, out=60, confidence="low"),
 ]
 
 
+@pytest.mark.django_db
 def test_rows_use_all_csv_runs_and_keep_estimate_ranges():
     eco = EcoCostProps(
         confidence="low",
@@ -72,6 +74,7 @@ def test_rows_use_all_csv_runs_and_keep_estimate_ranges():
     assert list(costs.call_args.args[0]) == ["first", "second"]
     assert row.model_dump() == dict(
         workflow_title="A",
+        cost_usd=0,
         input_tokens=30,
         output_tokens=3,
         co2e_grams=dict(value=2, min=1, max=3),
@@ -89,6 +92,8 @@ def test_summary_is_the_mean_per_workflow_and_its_least_sure_confidence():
         200,
         50,
     )
+    assert a.cost_usd == pytest.approx(0.035)
+    assert a.run_cost_usd == [0.02, 0.05]
     assert a.co2e_grams.model_dump() == pytest.approx(dict(value=2, min=1, max=6))
     assert a.energy_wh.model_dump() == pytest.approx(dict(value=4, min=2, max=12))
     assert a.water_ml.model_dump() == pytest.approx(dict(value=6, min=3, max=18))
@@ -226,6 +231,7 @@ def test_eco_component_only_mounts_in_run_cost():
     assert props.cache_key
     assert props.model_dump(exclude={"cache_key"}) == dict(
         credits=12,
+        cost_usd=0.12,
         billing=RunBillingProps(balance="$1").model_dump(),
         bulk_run_url="https://example.com/bulk/",
         has_results=True,
@@ -248,12 +254,17 @@ def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries
         provider=ModelProvider.openai,
         unit_cost=1,
     )
-    for run_id, tokens in [("first", 50), ("second", 100), ("input", 200)]:
+    for run_id, tokens, price in [
+        ("first", 50, 3),
+        ("second", 100, 7),
+        ("input", 200, 9),
+    ]:
         sr = SavedRun.objects.create(
             run_id=run_id,
             uid="owner",
             workflow=Workflow.VIDEO_BOTS,
             surface=SavedRun.Surface.bulk,
+            price=price,
         )
         UsageCost.objects.create(
             saved_run=sr,
@@ -281,12 +292,12 @@ def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries
     ]
     with (
         mock.patch("recipes.BulkRunner.read_df_any", side_effect=csvs),
-        django_assert_num_queries(2),
+        django_assert_num_queries(3),
     ):
         rows = bulk_eco_cost.bulk_eco_cost_rows(["1.csv", "2.csv"], "Custom link")
-    assert [(r.workflow_title, r.output_tokens) for r in rows] == [
-        ("A", 50),
-        ("B", 100),
+    assert [(r.workflow_title, r.output_tokens, r.cost_usd) for r in rows] == [
+        ("A", 50, 0.03),
+        ("B", 100, 0.07),
     ]
 
 
@@ -306,6 +317,7 @@ def test_one_credit_opens_modal_without_fetching_when_no_csv_runs(documents):
     assert node["props"] == dict(
         billing=RunBillingProps().model_dump(),
         credits=1,
+        cost_usd=0.01,
         bulk_run_url="https://example.com/bulk/",
         cache_key=None,
         has_results=bool(documents),

@@ -14,6 +14,7 @@ class BulkEcoCostProps(BaseModel):
     _component: ClassVar[Literal["BulkEcoCost"]] = "BulkEcoCost"
 
     credits: int
+    cost_usd: float
     billing: RunBillingProps
     bulk_run_url: str
     # hash of the run's output, so the browser knows when to fetch the report again;
@@ -36,6 +37,7 @@ class BulkEcoCostSummary(BaseModel):
 
     workflow_title: str
     runs: int
+    cost_usd: float  # what a run was charged
     input_tokens: float  # includes cached tokens
     output_tokens: float
     co2e_grams: BulkEcoEstimate
@@ -44,7 +46,9 @@ class BulkEcoCostSummary(BaseModel):
     # a workflow is as sure as its least sure run
     confidence: Literal["low", "medium", "high"]
     confidence_counts: dict[str, int]
-    run_co2e_grams: list[float]  # each run's own estimate, for the spread chart
+    # each run's own figures, for the spread charts
+    run_co2e_grams: list[float]
+    run_cost_usd: list[float]
 
 
 class BulkEcoCostReport(BaseModel):

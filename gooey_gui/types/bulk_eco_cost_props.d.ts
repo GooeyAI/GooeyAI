@@ -6,6 +6,7 @@
  */
 export interface BulkEcoCostProps {
   credits: number;
+  cost_usd: number;
   billing: RunBillingProps;
   bulk_run_url: string;
   cache_key: string | null;
@@ -40,6 +41,7 @@ export interface BulkEcoEstimate {
 export interface BulkEcoCostSummary {
   workflow_title: string;
   runs: number;
+  cost_usd: number;
   input_tokens: number;
   output_tokens: number;
   co2e_grams: BulkEcoEstimate;
@@ -50,6 +52,7 @@ export interface BulkEcoCostSummary {
     [k: string]: number;
   };
   run_co2e_grams: number[];
+  run_cost_usd: number[];
 }
 /**
  * A bulk run's eco cost: the total, and the mean per run of each workflow.
