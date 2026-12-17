@@ -143,26 +143,24 @@ def lang_format_func(tag: str, *, default: str = "Auto Detect") -> str:
 
 def are_languages_same(tag1: str, tag2: str) -> bool:
     """Check if two language codes represent the same language."""
-    try:
-        return (
-            langcodes.Language.get(tag1).language
-            == langcodes.Language.get(tag2).language
-        )
-    except langcodes.LanguageTagError:
-        return False
+    lang = normalized_lang_or_none(tag1)
+    return lang is not None and lang == normalized_lang_or_none(tag2)
 
 
 def normalised_lang_in_collection(tag: str, collection: typing.Iterable[str]) -> str:
     if tag in collection:
         return tag
 
-    try:
-        target_lang = langcodes.Language.get(tag).language
-    except langcodes.LanguageTagError:
+    target_lang = normalized_lang_or_none(tag)
+    if not target_lang:
         raise UserError(
             f"Invalid language tag: {tag!r} | must be one of {set(collection)}"
         )
 
+    # prefer the plain code, e.g. cmn over cmn-Hant, as sets have no order
+    for code, lang in SAME_LANGUAGES.items():
+        if lang == target_lang and code in collection:
+            return code
     for candidate in collection:
         if normalized_lang_or_none(candidate) == target_lang:
             return candidate
@@ -176,6 +174,11 @@ def normalized_lang_or_none(tag: str | None) -> str | None:
     if not tag:
         return None
     try:
-        return langcodes.Language.get(tag).language
+        lang = langcodes.Language.get(tag).language
     except langcodes.LanguageTagError:
         return None
+    return SAME_LANGUAGES.get(lang, lang)
+
+
+# providers use either code: Mandarin for Chinese, and Bokmål for Norwegian
+SAME_LANGUAGES = {"cmn": "zh", "nb": "no"}
