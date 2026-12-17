@@ -102,7 +102,10 @@ def deduct_cost(gooey: dict, call_id: str, cost_usd: float):
     workspace = Workspace.objects.get(id=gooey["gooey_workspace_id"])
     user = AppUser.objects.get(id=gooey["gooey_user_id"])
     credits.deduct_credits(
-        workspace, user, amount, invoice_id=f"gooey_model_api_{call_id}"
+        workspace,
+        user,
+        amount,
+        invoice_id=f"{credits.MODEL_API_INVOICE_PREFIX}{call_id}",
     )
 
 

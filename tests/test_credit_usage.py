@@ -22,11 +22,17 @@ def test_monthly_usage_groups_deductions_by_month_and_recipe(transactional_db):
     this_month = _this_month()
     months = _month_range(this_month - relativedelta(months=5), this_month)
 
-    def deduct(amount, month, workflow=None, reason=TransactionReason.DEDUCT):
+    def deduct(
+        amount,
+        month,
+        workflow=None,
+        reason=TransactionReason.DEDUCT,
+        invoice_prefix="test_",
+    ):
         txn = AppUserTransaction.objects.create(
             workspace=workspace,
             user=user,
-            invoice_id=f"test_{AppUserTransaction.objects.count()}",
+            invoice_id=f"{invoice_prefix}{AppUserTransaction.objects.count()}",
             amount=amount,
             end_balance=0,
             reason=reason,
@@ -42,6 +48,8 @@ def test_monthly_usage_groups_deductions_by_month_and_recipe(transactional_db):
     deduct(-7, months[-1], Workflow.VIDEO_BOTS)
     deduct(-3, months[2], Workflow.COMPARE_LLM)
     deduct(-4, months[2])  # no saved run
+    deduct(-6, months[3], invoice_prefix="gooey_model_api_")  # a Model API call
+    deduct(-2, months[3], invoice_prefix="gooey_model_api_")
     deduct(-99, months[0] - relativedelta(months=1), Workflow.VIDEO_BOTS)  # too old
     deduct(500, months[1], reason=TransactionReason.ADDON)  # a purchase
     deduct(-8, months[-1] + relativedelta(months=1), Workflow.VIDEO_BOTS)  # after
@@ -52,6 +60,7 @@ def test_monthly_usage_groups_deductions_by_month_and_recipe(transactional_db):
     # 1 credit = 1 cent
     assert [(s.id, s.usd) for s in series] == [
         (Workflow.VIDEO_BOTS.short_slug, [0.15, 0, 0, 0, 0, 0.07]),
+        ("router", [0, 0, 0, 0.08, 0, 0]),
         ("unattributed", [0, 0, 0.04, 0, 0, 0]),
         (Workflow.COMPARE_LLM.short_slug, [0, 0, 0.03, 0, 0, 0]),
     ]

@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone as dt_timezone
 
 from dateutil.relativedelta import relativedelta
-from django.db.models import F, Sum
+from django.db.models import BooleanField, Case, F, Sum, Value, When
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from furl import furl
@@ -19,6 +19,7 @@ from gooey_gui.types.credit_usage_props import (
     CreditUsageRangeOption,
     CreditUsageSeries,
 )
+from payments.credits import MODEL_API_INVOICE_PREFIX
 from widgets.plotly_theme import apply_consistent_styling
 from workspaces.models import Workspace
 
@@ -37,6 +38,9 @@ CHART_COLORS = [
 ]
 OTHER_COLOR = "#a3a29c"
 UNATTRIBUTED_ID = "unattributed"
+# Model API calls have no run, so they're found by their invoice id
+ROUTER_ID = "router"
+ROUTER_TITLE = "Router"
 RANGE_PRESETS = {
     "3M": 3,
     "6M": 6,
@@ -228,8 +232,13 @@ def _monthly_usage_by_workflow(
         .annotate(
             month=TruncMonth("created_at", tzinfo=dt_timezone.utc),
             workflow=F("saved_runs__workflow"),
+            is_router=Case(
+                When(invoice_id__startswith=MODEL_API_INVOICE_PREFIX, then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            ),
         )
-        .values("month", "workflow")
+        .values("month", "workflow", "is_router")
         .annotate(credits=Sum("amount"))
         .order_by()
     )
@@ -240,14 +249,17 @@ def _monthly_usage_by_workflow(
         i = month_index.get(_fmt_month(row["month"]))
         if i is None:
             continue
-        credits_by_workflow[row["workflow"]][i] += -row["credits"]
+        key = ROUTER_ID if row["is_router"] else row["workflow"]
+        credits_by_workflow[key][i] += -row["credits"]
 
     series = []
     for workflow, credits in credits_by_workflow.items():
         if not any(credits):
             continue
         usd = [c / settings.ADDON_CREDITS_PER_DOLLAR for c in credits]
-        if workflow is None:
+        if workflow == ROUTER_ID:
+            series.append(CreditUsageSeries(id=ROUTER_ID, title=ROUTER_TITLE, usd=usd))
+        elif workflow is None:
             series.append(
                 CreditUsageSeries(id=UNATTRIBUTED_ID, title="Other charges", usd=usd)
             )
