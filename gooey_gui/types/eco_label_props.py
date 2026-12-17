@@ -40,11 +40,7 @@ class EcoCostProps(BaseModel):
     co2e_min: float
     co2e_max: float
     energy_wh: float
-    energy_wh_min: float
-    energy_wh_max: float
     water_ml: float
-    water_ml_min: float
-    water_ml_max: float
     water_data_center_ml: float
     region: EcoRegionProps | None = None
 

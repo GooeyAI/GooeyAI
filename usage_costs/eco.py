@@ -96,11 +96,7 @@ def _run_eco_cost(sr: SavedRun) -> EcoCostProps | None:
         co2e_min=sum(e["carbon"]["min"] for e in estimates),
         co2e_max=sum(e["carbon"]["max"] for e in estimates),
         energy_wh=sum(e["energy"]["value"] for e in estimates),
-        energy_wh_min=sum(e["energy"]["min"] for e in estimates),
-        energy_wh_max=sum(e["energy"]["max"] for e in estimates),
         water_ml=sum(e["water"]["value"] for e in estimates),
-        water_ml_min=sum(e["water"]["min"] for e in estimates),
-        water_ml_max=sum(e["water"]["max"] for e in estimates),
         water_data_center_ml=sum(e["water"]["data_center"]["value"] for e in estimates),
         confidence=max(
             (e["confidence"]["level"] for e in estimates),
