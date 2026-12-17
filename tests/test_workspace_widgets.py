@@ -106,6 +106,28 @@ def test_get_current_workspace_reuses_cached_memberships(
         assert get_current_workspace(user, session) == workspace
 
 
+def test_new_session_defaults_to_team_workspace(transactional_db, force_authentication):
+    user = force_authentication
+    user.get_or_create_personal_workspace()
+    team_workspace = Workspace(name="Team", created_by=user)
+    team_workspace.create_with_owner()
+    session = {}
+
+    assert get_current_workspace(user, session) == team_workspace
+    assert session[SESSION_SELECTED_WORKSPACE] == team_workspace.id
+
+
+def test_new_session_defaults_to_personal_workspace_without_team(
+    transactional_db, force_authentication
+):
+    user = force_authentication
+    personal_workspace = user.get_or_create_personal_workspace()[0]
+    session = {}
+
+    assert get_current_workspace(user, session) == personal_workspace
+    assert session[SESSION_SELECTED_WORKSPACE] == personal_workspace.id
+
+
 def test_handle_workspace_switch_ignores_invalid_workspace_id():
     session = {}
     set_session_state({SWITCH_WORKSPACE_KEY: "not-a-workspace"})
@@ -122,3 +144,59 @@ def test_handle_workspace_switch_stores_parsed_workspace_id():
     handle_workspace_switch(session)
 
     assert session[SESSION_SELECTED_WORKSPACE] == 42
+
+
+def test_firebase_login_starts_a_fresh_session(transactional_db, monkeypatch):
+    """Firebase login (Google, email and SSO all go through here) upgrades anonymous
+    users in place, so a workspace picked while anonymous would otherwise stick."""
+    from routers import firebase_auth
+
+    monkeypatch.setattr(
+        firebase_auth.auth,
+        "create_session_cookie",
+        lambda token, expires_in: "session-cookie",
+    )
+    session = _stale_session()
+
+    firebase_auth.start_login_session(
+        _login_request(session), b"token", SimpleNamespace(uid="new-sso-user")
+    )
+
+    assert session == {firebase_auth.FIREBASE_SESSION_COOKIE: "session-cookie"}
+
+
+def test_local_login_starts_a_fresh_session(transactional_db, force_authentication):
+    from routers import local_auth
+
+    user = force_authentication
+    session = _stale_session()
+
+    local_auth.login_user(_login_request(session), user)
+
+    assert session == {
+        local_auth.SESSION_KEY: str(user.pk),
+        local_auth.HASH_SESSION_KEY: user.get_session_auth_hash(),
+    }
+
+
+def _stale_session() -> dict:
+    """What a browser can carry into sign-in: an anonymous user's pick of workspace,
+    and state left by whoever used it before."""
+    return {
+        SESSION_SELECTED_WORKSPACE: 42,
+        "anonymous_user": {"uid": "anon"},
+        "__user__elevenlabs_api_key": "someone-elses-key",
+    }
+
+
+def _login_request(session: dict) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/login/",
+            "query_string": b"",
+            "headers": [],
+            "session": session,
+        }
+    )

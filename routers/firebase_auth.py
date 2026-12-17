@@ -157,6 +157,10 @@ def start_login_session(
     """
     expires_in = datetime.timedelta(days=14)
     session_cookie = auth.create_session_cookie(id_token, expires_in=expires_in)
+    # start from an empty session, like logout leaves it: nothing from the
+    # anonymous or previous user carries over, and the first page load picks
+    # the default workspace for this user
+    request.session.clear()
     request.session[FIREBASE_SESSION_COOKIE] = session_cookie
     # upgrade an anonymous account to a permanent account
     try:
