@@ -46,12 +46,12 @@ PRICES = [
         "nvidia/nemotron-3.5-transcribe",
         AUDIO_SECONDS,
         "Nemotron 3.5 Transcribe",
-        "0.001",
+        "0.002",
         60,
         SPEECH_RECOGNITION,
         OPENROUTER,
         "https://openrouter.ai/nvidia/nemotron-3.5-transcribe",
-        "The cheapest host; OpenRouter may route to one at twice the price",
+        "The most expensive host (DeepInfra); OpenRouter may route to one at half the price",
     ),
 ]
 

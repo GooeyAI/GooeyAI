@@ -5,9 +5,15 @@ import pytest
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import (
     GEMINI_TRANSCRIBE_SUPPORTED,
+    AsrModels,
+    asr_supported_languages,
     run_asr,
 )
 from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.language_filters import (
+    are_languages_same,
+    normalised_lang_in_collection,
+)
 
 WAV_PATH = f"speech-test/{settings.GS_MEDIA_PATH}/a.wav"
 WAV_URL = f"https://storage.googleapis.com/{WAV_PATH}"
@@ -95,7 +101,8 @@ def test_gemini_transcribe():
                         "parts": [
                             {"text": "hi", "audioTranscription": {"words": words}}
                         ]
-                    }
+                    },
+                    "finishReason": "STOP",
                 }
             ]
         }
@@ -117,8 +124,49 @@ def test_gemini_transcribe():
 
 
 def test_gemini_transcribe_of_silence():
-    with google_auth(google_session({"candidates": [{}]})):
+    with google_auth(google_session({"candidates": [{"finishReason": "STOP"}]})):
         assert transcribe(MagicMock(), "gemini_transcribe_1") == ""
+
+
+@pytest.mark.parametrize(
+    "result, reason",
+    [
+        (
+            {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": "hi"}]},
+                        "finishReason": "MAX_TOKENS",
+                    }
+                ]
+            },
+            "MAX_TOKENS",
+        ),
+        ({"promptFeedback": {"blockReason": "SAFETY"}}, "SAFETY"),
+        ({}, "None"),
+    ],
+)
+def test_unfinished_gemini_transcribe_is_an_error(result, reason):
+    with google_auth(google_session(result)), pytest.raises(UserError, match=reason):
+        transcribe(MagicMock(), "gemini_transcribe_1")
+
+
+@pytest.mark.parametrize(
+    "tag, model, expected",
+    [
+        ("zh", "gemini_transcribe_1", "cmn-Hans-CN"),
+        ("zh-TW", "gemini_transcribe_1", "cmn-Hans-CN"),
+        ("yue", "gemini_transcribe_1", "yue-Hant-HK"),
+        ("no", "gemini_transcribe_1", "nb-NO"),
+        ("no", "mai_transcribe_2_5", "nb"),
+        ("cmn", "mai_transcribe_2_5", "zh"),
+        ("zh", "seamless_m4t_v2", "cmn"),
+    ],
+)
+def test_equivalent_language_codes(tag, model, expected):
+    languages = asr_supported_languages[AsrModels[model]]
+    assert normalised_lang_in_collection(tag, languages) == expected
+    assert are_languages_same(tag, expected)
 
 
 def test_gemini_transcribe_languages_are_ordered():

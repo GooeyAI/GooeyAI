@@ -1296,8 +1296,14 @@ def gemini_transcribe_asr(
     )
     raise_for_status(response)
 
+    result = response.json()
+    candidate = (result.get("candidates") or [{}])[0]
+    reason = candidate.get("finishReason") or result.get("promptFeedback", {}).get(
+        "blockReason"
+    )
+    if reason != "STOP":
+        raise UserError(f"Gemini did not finish the transcription: {reason}")
     # silent audio has no parts
-    candidate = (response.json().get("candidates") or [{}])[0]
     parts = candidate.get("content", {}).get("parts", [])
     chunks = [
         {
