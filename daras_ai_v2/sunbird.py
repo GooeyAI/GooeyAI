@@ -5,7 +5,6 @@ from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
 
 SUNBIRD_MAX_UPLOAD_BYTES = 25_000_000
-SUNBIRD_TTS_MAX_INPUT_CHARS = 2_000
 
 # https://docs.sunbird.ai/guides/speech-to-text
 SUNFLOWER_ASR_SUPPORTED = {
@@ -13,27 +12,6 @@ SUNFLOWER_ASR_SUPPORTED = {
     "kab", "kau", "kik", "kin", "kln", "koo", "kpo", "led", "lgg", "lin", "lth", "lug", "luo", "luy", "mlg", "myx",
     "nbl", "nya", "nyn", "orm", "pcm", "ruc", "rwm", "sna", "som", "sot", "swa", "teo", "tsn", "ttj", "wol", "xho",
     "xog", "yor", "zul",
-}  # fmt: skip
-
-# the first voice of a language is its default
-# https://docs.sunbird.ai/guides/text-to-speech
-SUNBIRD_TTS_VOICES = {
-    "ach": ["Akello", "Okello", "Opio", "Oola", "Aber"],
-    "afr": ["Ilse"],
-    "eng": ["Grace", "Olivia", "Daniel"],
-    "ewe": ["Kossi"],
-    "ful": ["Aissatou", "Mariama", "Ibrahima"],
-    "hau": ["Zainab", "Sani", "Maryam", "Hadiza"],
-    "ibo": ["Chukwuemeka", "Obinna", "Chinedu"],
-    "kik": ["Mwangi", "Nyambura"],
-    "kin": ["Keza"],
-    "lin": ["Nzambe"],
-    "lug": ["Namuli", "Kato", "Nakato", "Wasswa", "Babirye", "Kizza", "Ssemanda", "Nalukwago"],
-    "nyn": ["Grace", "Tumusiime", "Byaruhanga", "Kabasinga", "Rukundo"],
-    "swa": ["Rehema", "Salim"],
-    "teo": ["Apio"],
-    "xho": ["Thembeka"],
-    "yor": ["Olumide", "Bisola", "Ayodeji"],
 }  # fmt: skip
 
 
@@ -57,22 +35,6 @@ def sunbird_asr(
         for segment in result.get("segments") or []
     ]
     return {"text": result.get("audio_transcription") or "", "chunks": chunks}
-
-
-def sunbird_tts(*, text: str, language: str, voice: str) -> bytes:
-    """The speech as a wav."""
-    result = _sunbird_post(
-        "/tasks/audio/speech",
-        json={
-            "text": text,
-            "language": language,
-            "voice": voice,
-            "response_mode": "url",
-        },
-    )
-    response = requests.get(result["audio_url"])
-    raise_for_status(response)
-    return response.content
 
 
 @aifail.retry_if(aifail.http_should_retry)

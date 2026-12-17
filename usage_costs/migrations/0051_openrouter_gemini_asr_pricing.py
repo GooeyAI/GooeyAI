@@ -3,9 +3,9 @@ from decimal import Decimal
 from django.db import migrations
 
 # values of ModelSku, ModelCategory and ModelProvider, frozen for this migration
-CHARACTERS, AUDIO_SECONDS = 12, 13
-SPEECH_RECOGNITION, TEXT_TO_SPEECH = 7, 8
-GOOGLE, SARVAM, OPENROUTER = 2, 10, 29
+AUDIO_SECONDS = 13
+SPEECH_RECOGNITION = 7
+GOOGLE, OPENROUTER = 2, 29
 
 # model_id, sku, model_name, USD, unit_quantity, category, provider, pricing_url, notes
 PRICES = [
@@ -52,39 +52,6 @@ PRICES = [
         OPENROUTER,
         "https://openrouter.ai/nvidia/nemotron-3.5-transcribe",
         "The cheapest host; OpenRouter may route to one at twice the price",
-    ),
-    (
-        "bulbul:v4-flash",
-        CHARACTERS,
-        "Bulbul v4 Flash",
-        "22.73",
-        1_000_000,
-        TEXT_TO_SPEECH,
-        SARVAM,
-        "https://docs.sarvam.ai/api/getting-started/pricing",
-        "INR 2.00 / 1K chars at INR 88 / USD",
-    ),
-    (
-        "elevenlabs/eleven-v4",
-        CHARACTERS,
-        "Eleven v4",
-        "80",
-        1_000_000,
-        TEXT_TO_SPEECH,
-        OPENROUTER,
-        "https://openrouter.ai/elevenlabs/eleven-v4",
-        "",
-    ),
-    (
-        "elevenlabs/eleven-v4-turbo",
-        CHARACTERS,
-        "Eleven v4 Turbo",
-        "40",
-        1_000_000,
-        TEXT_TO_SPEECH,
-        OPENROUTER,
-        "https://openrouter.ai/elevenlabs/eleven-v4-turbo",
-        "",
     ),
 ]
 
