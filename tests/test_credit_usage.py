@@ -97,9 +97,60 @@ def test_render_credit_usage_range(transactional_db, start, end, expected):
             end=month(end),
         )
     props = model_component.call_args.args[0]
-    assert (props.months[0], props.months[-1]) == tuple(month(v) for v in expected)
-    assert [p.active for p in props.presets][:3] == [
+    assert props.period == "month"
+    assert (props.periods[0], props.periods[-1]) == tuple(month(v) for v in expected)
+    # 1M, 3M, 6M (the default), 12M
+    assert [p.active for p in props.presets][:4] == [
+        False,
         False,
         start is None and end is None,
         False,
     ]
+
+
+def test_one_month_is_shown_by_day(transactional_db):
+    user = AppUser.objects.create(uid="test_user", is_anonymous=False)
+    workspace = Workspace(name="myteam", created_by=user, is_personal=True)
+    workspace.create_with_owner()
+    month = _this_month() - relativedelta(months=2)
+
+    def deduct(amount, at, invoice_prefix="test_"):
+        AppUserTransaction.objects.create(
+            workspace=workspace,
+            user=user,
+            invoice_id=f"{invoice_prefix}{AppUserTransaction.objects.count()}",
+            amount=amount,
+            end_balance=0,
+            reason=TransactionReason.DEDUCT,
+            created_at=at,
+        )
+
+    deduct(-3, month + relativedelta(hours=1))  # the 1st
+    deduct(-4, month + relativedelta(days=4, hours=23))  # the 5th
+    deduct(-6, month + relativedelta(days=4), invoice_prefix="gooey_model_api_")
+    deduct(-50, month - relativedelta(seconds=1))  # the month before
+    deduct(-50, month + relativedelta(months=1))  # the month after
+
+    with (
+        patch("daras_ai_v2.settings.ADDON_CREDITS_PER_DOLLAR", 100),
+        patch("gooey_gui.model_component") as model_component,
+    ):
+        render_credit_usage(
+            workspace,
+            workspace_name="myteam",
+            billing_href="/account/billing/",
+            base_href="/account/usage/",
+            start=month.strftime("%Y-%m"),
+            end=month.strftime("%Y-%m"),
+        )
+    props = model_component.call_args.args[0]
+
+    assert props.period == "day"
+    # every day of the month, whether or not anything was spent
+    days_in_month = ((month + relativedelta(months=1)) - month).days
+    assert len(props.periods) == days_in_month
+    assert props.periods[0] == month.strftime("%Y-%m-01")
+    by_id = {s.id: s.usd for s in props.series}
+    assert by_id["unattributed"][:6] == [0.03, 0, 0, 0, 0.04, 0]
+    assert by_id["router"][:6] == [0, 0, 0, 0, 0.06, 0]
+    assert sum(sum(usd) for usd in by_id.values()) == pytest.approx(0.13)

@@ -6,7 +6,7 @@ from datetime import datetime, timezone as dt_timezone
 
 from dateutil.relativedelta import relativedelta
 from django.db.models import BooleanField, Case, F, Sum, Value, When
-from django.db.models.functions import TruncMonth
+from django.db.models.functions import TruncDay, TruncMonth
 from django.utils import timezone
 from furl import furl
 
@@ -41,7 +41,15 @@ UNATTRIBUTED_ID = "unattributed"
 # Model API calls have no run, so they're found by their invoice id
 ROUTER_ID = "router"
 ROUTER_TITLE = "Router"
+PERIOD_FORMATS = {"month": "%Y-%m", "day": "%Y-%m-%d"}
+PERIOD_BUCKETS = {
+    "month": (TruncMonth, relativedelta(months=1)),
+    "day": (TruncDay, relativedelta(days=1)),
+}
+DAY_MS = 24 * 60 * 60 * 1000
+# a one-month range is shown day by day
 RANGE_PRESETS = {
+    "1M": 1,
     "3M": 3,
     "6M": 6,
     "12M": 12,
@@ -75,27 +83,37 @@ def render_credit_usage(
     # colours come from the whole picker window, so a recipe keeps its colour
     # whatever range is selected
     colors = {s.id: color for s, color in zip(all_series, CHART_COLORS)}
-    series = _series_in_range(all_series, month_options, months)
+    if len(months) == 1:
+        period = "day"
+        periods = _day_range(months[0])
+        series = _daily_usage_by_workflow(workspace, periods)
+    else:
+        period = "month"
+        periods = months
+        series = _series_in_range(all_series, month_options, months)
     for s in series:
         s.color = colors.get(s.id)  # None folds into "Other"
 
     gui.model_component(
         CreditUsagePageProps(
             workspace_name=workspace_name,
-            months=[_fmt_month(m) for m in months],
+            period=period,
+            periods=[_fmt_period(p, period) for p in periods],
             series=series,
             billing_href=billing_href,
             current_month=_fmt_month(this_month),
+            today=_fmt_period(timezone.now(), "day"),
             month_options=[_fmt_month(m) for m in month_options],
             range_href=base_href,
             presets=_build_presets(base_href, this_month, months),
-            chart=_usage_chart(months, series, colors) if series else None,
+            chart=_usage_chart(periods, period, series, colors) if series else None,
         )
     )
 
 
 def _usage_chart(
-    months: list[datetime],
+    periods: list[datetime],
+    period: str,
     series: list[CreditUsageSeries],
     colors: dict[str, str],
 ) -> dict:
@@ -106,15 +124,15 @@ def _usage_chart(
     import plotly.graph_objects as go
 
     fig = apply_consistent_styling(go.Figure())
-    other = [0] * len(months)
+    other = [0] * len(periods)
     for s in series:
         color = colors.get(s.id)
         if not color:
             other = [a + b for a, b in zip(other, s.usd)]
             continue
-        _add_usage_bar(fig, months, s.title, s.usd, color)
+        _add_usage_bar(fig, periods, s.title, s.usd, color)
     if any(other):
-        _add_usage_bar(fig, months, "Other", other, OTHER_COLOR)
+        _add_usage_bar(fig, periods, "Other", other, OTHER_COLOR)
 
     fig.update_layout(
         barmode="stack",
@@ -130,22 +148,20 @@ def _usage_chart(
         # row, and scrolls away with the chart on narrow screens
         showlegend=False,
     )
-    fig.update_xaxes(
-        type="date",
-        dtick="M1" if len(months) <= 12 else "M3",
-        tickformat="%b<br>%Y",
-        showgrid=False,
-        showspikes=False,
-    )
+    if period == "day":
+        ticks = dict(dtick=DAY_MS, tickformat="%-d")
+    else:
+        ticks = dict(dtick="M1" if len(periods) <= 12 else "M3", tickformat="%b<br>%Y")
+    fig.update_xaxes(type="date", showgrid=False, showspikes=False, **ticks)
     fig.update_yaxes(tickprefix="$", tickformat=",.2~f", rangemode="tozero")
     return json.loads(fig.to_json())
 
 
 def _add_usage_bar(
-    fig, months: list[datetime], name: str, usd: list[float], color: str
+    fig, periods: list[datetime], name: str, usd: list[float], color: str
 ):
     fig.add_bar(
-        x=months,
+        x=periods,
         y=usd,
         name=name,
         marker=dict(color=color, line=dict(color="white", width=1)),
@@ -213,24 +229,53 @@ def _month_range(start: datetime, end: datetime) -> list[datetime]:
     return months
 
 
+def _day_range(month: datetime) -> list[datetime]:
+    """Every day of the month, including any still to come."""
+    days = [month]
+    while (next_day := days[-1] + relativedelta(days=1)).month == month.month:
+        days.append(next_day)
+    return days
+
+
 def _fmt_month(month: datetime) -> str:
-    return month.strftime("%Y-%m")
+    return _fmt_period(month, "month")
+
+
+def _fmt_period(value: datetime, period: str) -> str:
+    return value.strftime(PERIOD_FORMATS[period])
 
 
 def _monthly_usage_by_workflow(
     workspace: Workspace, months: list[datetime]
 ) -> list[CreditUsageSeries]:
+    return _usage_by_workflow(workspace, months, "month")
+
+
+def _daily_usage_by_workflow(
+    workspace: Workspace, days: list[datetime]
+) -> list[CreditUsageSeries]:
+    return _usage_by_workflow(workspace, days, "day")
+
+
+def _usage_by_workflow(
+    workspace: Workspace, periods: list[datetime], period: str
+) -> list[CreditUsageSeries]:
+    """
+    Spend per recipe in each period (a month or a day, in UTC), aligned with
+    `periods`.
+    """
+    trunc, step = PERIOD_BUCKETS[period]
     # transactions are the billing source of truth; the linked saved run says which
     # recipe spent them
     rows = (
         AppUserTransaction.objects.filter(
             workspace=workspace,
             reason=TransactionReason.DEDUCT,
-            created_at__gte=months[0],
-            created_at__lt=months[-1] + relativedelta(months=1),
+            created_at__gte=periods[0],
+            created_at__lt=periods[-1] + step,
         )
         .annotate(
-            month=TruncMonth("created_at", tzinfo=dt_timezone.utc),
+            bucket=trunc("created_at", tzinfo=dt_timezone.utc),
             workflow=F("saved_runs__workflow"),
             is_router=Case(
                 When(invoice_id__startswith=MODEL_API_INVOICE_PREFIX, then=Value(True)),
@@ -238,15 +283,15 @@ def _monthly_usage_by_workflow(
                 output_field=BooleanField(),
             ),
         )
-        .values("month", "workflow", "is_router")
+        .values("bucket", "workflow", "is_router")
         .annotate(credits=Sum("amount"))
         .order_by()
     )
 
-    month_index = {_fmt_month(m): i for i, m in enumerate(months)}
-    credits_by_workflow = defaultdict(lambda: [0] * len(months))
+    index = {_fmt_period(p, period): i for i, p in enumerate(periods)}
+    credits_by_workflow = defaultdict(lambda: [0] * len(periods))
     for row in rows:
-        i = month_index.get(_fmt_month(row["month"]))
+        i = index.get(_fmt_period(row["bucket"], period))
         if i is None:
             continue
         key = ROUTER_ID if row["is_router"] else row["workflow"]

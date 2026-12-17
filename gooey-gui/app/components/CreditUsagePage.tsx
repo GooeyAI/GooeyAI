@@ -16,12 +16,14 @@ const Plot = lazyImport(
   // @ts-ignore
 ).default;
 
-// narrowest a month gets in the chart before it scrolls sideways
-const MIN_MONTH_WIDTH = 44;
+// narrowest a month or a day gets in the chart before it scrolls sideways
+const MIN_PERIOD_WIDTH = { month: 44, day: 22 };
 const TOOLTIP_WIDTH = 240;
 const TOOLTIP_GAP = 8;
 // recipes past the chart's palette fold into one grey "Other" series
 const OTHER_COLOR = "#a3a29c";
+
+type Period = CreditUsagePageProps["period"];
 
 type ChartHover = {
   index: number;
@@ -35,20 +37,28 @@ type ChartHover = {
 export function CreditUsagePage({
   title,
   workspace_name,
-  months,
+  period,
+  periods,
   series,
   billing_href,
   current_month,
+  today,
   month_options,
   range_href,
   presets,
   chart,
 }: CustomComponentProps & CreditUsagePageProps) {
-  const monthTotals = months.map((_, i) =>
+  const totals = periods.map((_, i) =>
     series.reduce((sum, s) => sum + s.usd[i], 0)
   );
-  const grandTotal = monthTotals.reduce((a, b) => a + b, 0);
-  const rangeLabel = `${formatMonth(months[0])} – ${formatMonth(months[months.length - 1])}`;
+  const grandTotal = totals.reduce((a, b) => a + b, 0);
+  // the months the range covers, for the pickers
+  const startMonth = periods[0].slice(0, 7);
+  const endMonth = periods[periods.length - 1].slice(0, 7);
+  const rangeLabel =
+    period === "day"
+      ? formatMonth(startMonth, true)
+      : `${formatMonth(startMonth)} – ${formatMonth(endMonth)}`;
 
   return (
     <div className="credit-usage my-4">
@@ -58,20 +68,22 @@ export function CreditUsagePage({
           type="button"
           className="btn btn-theme btn-secondary"
           disabled={!series.length}
-          onClick={() => downloadCsv(workspace_name, months, series)}
+          onClick={() => downloadCsv(workspace_name, period, periods, series)}
         >
           <i className="fa-regular fa-download me-2" aria-hidden="true" />
           Download CSV
         </button>
       </div>
       <p className="text-muted mb-4">
-        What <b>{workspace_name}</b> spent each month, by recipe, in USD. Months
-        are in UTC. See <Link to={billing_href}>Billing</Link> for purchases and
-        your balance.
+        What <b>{workspace_name}</b> spent{" "}
+        {period === "day" ? `each day of ${rangeLabel}` : "each month"}, by
+        recipe, in USD. Dates are in UTC. See{" "}
+        <Link to={billing_href}>Billing</Link> for purchases and your balance.
       </p>
 
       <UsageRangeFilter
-        months={months}
+        start={startMonth}
+        end={endMonth}
         monthOptions={month_options}
         rangeHref={range_href}
         presets={presets}
@@ -80,23 +92,27 @@ export function CreditUsagePage({
       {series.length ? (
         <>
           <UsageStats
-            months={months}
+            period={period}
+            periods={periods}
             currentMonth={current_month}
-            monthTotals={monthTotals}
+            today={today}
+            totals={totals}
             grandTotal={grandTotal}
           />
           {chart && (
             <UsageChart
               chart={chart}
-              months={months}
+              period={period}
+              periods={periods}
               series={series}
-              monthTotals={monthTotals}
+              totals={totals}
             />
           )}
           <UsageTable
-            months={months}
+            period={period}
+            periods={periods}
             series={series}
-            monthTotals={monthTotals}
+            totals={totals}
             grandTotal={grandTotal}
           />
         </>
@@ -108,19 +124,19 @@ export function CreditUsagePage({
 }
 
 function UsageRangeFilter({
-  months,
+  start,
+  end,
   monthOptions,
   rangeHref,
   presets,
 }: {
-  months: string[];
+  start: string;
+  end: string;
   monthOptions: string[];
   rangeHref: string;
   presets: CreditUsageRangeOption[];
 }) {
   const navigate = useNavigate();
-  const start = months[0];
-  const end = months[months.length - 1];
 
   const setRange = (newStart: string, newEnd: string) => {
     const params = new URLSearchParams({ start: newStart, end: newEnd });
@@ -194,34 +210,60 @@ function MonthSelect({
 }
 
 function UsageStats({
-  months,
+  period,
+  periods,
   currentMonth,
-  monthTotals,
+  today,
+  totals,
   grandTotal,
 }: {
-  months: string[];
+  period: Period;
+  periods: string[];
   currentMonth: string;
-  monthTotals: number[];
+  today: string;
+  totals: number[];
   grandTotal: number;
 }) {
-  const last = months.length - 1;
-  const peak = monthTotals.indexOf(Math.max(...monthTotals));
+  const peak = totals.indexOf(Math.max(...totals));
+  if (period === "day") {
+    // days still to come in this month don't count towards the average
+    const todayIndex = periods.indexOf(today);
+    const elapsed = todayIndex >= 0 ? todayIndex + 1 : periods.length;
+    return (
+      <div className="credit-usage-stats">
+        <Stat
+          label={`Total, ${formatMonth(periods[0].slice(0, 7), true)}`}
+          value={grandTotal}
+        />
+        <Stat label="Daily average" value={grandTotal / elapsed} />
+        {todayIndex >= 0 ? (
+          <Stat label="Today so far" value={totals[todayIndex]} />
+        ) : (
+          <Stat
+            label={`Peak day, ${formatPeriod(periods[peak], period, true)}`}
+            value={totals[peak]}
+          />
+        )}
+      </div>
+    );
+  }
+  const last = periods.length - 1;
   return (
     <div className="credit-usage-stats">
       <Stat
-        label={`Total, ${months.length} ${months.length === 1 ? "month" : "months"}`}
+        label={`Total, ${periods.length} ${periods.length === 1 ? "month" : "months"}`}
         value={grandTotal}
       />
-      <Stat label="Monthly average" value={grandTotal / months.length} />
-      {months[last] === currentMonth ? (
+      <Stat label="Monthly average" value={grandTotal / periods.length} />
+      {periods[last] === currentMonth ? (
         <Stat
-          label={`${formatMonth(months[last])} so far`}
-          value={monthTotals[last]}
+          label={`${formatMonth(periods[last])} so far`}
+          value={totals[last]}
         />
       ) : (
         <Stat
-          label={`Peak month, ${formatMonth(months[peak])}`}
-          value={monthTotals[peak]}
+          label={`Peak month, ${formatMonth(periods[peak])}`}
+          value={totals[peak]}
         />
       )}
     </div>
@@ -239,18 +281,20 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 function UsageChart({
   chart,
-  months,
+  period,
+  periods,
   series,
-  monthTotals,
+  totals,
 }: {
   chart: Record<string, any>;
-  months: string[];
+  period: Period;
+  periods: string[];
   series: CreditUsageSeries[];
-  monthTotals: number[];
+  totals: number[];
 }) {
   const [hover, setHover] = useState<ChartHover | null>(null);
 
-  // plotly draws the bars; the band behind the hovered month and the tooltip
+  // plotly draws the bars; the band behind the hovered period and the tooltip
   // are ours, placed with the hovered point's axes
   const onHover = (event: any) => {
     const point = event.points?.[0];
@@ -260,7 +304,8 @@ function UsageChart({
     const index = point.pointIndex;
     const center = xa._offset + xa.d2p(point.x);
     const slot = Math.abs(
-      xa.d2p(nextMonth(months[index])) - xa.d2p(`${months[index]}-01`)
+      xa.d2p(nextPeriod(periods[index], period)) -
+        xa.d2p(periodStart(periods[index], period))
     );
     const graph = event.event?.target?.closest?.(".js-plotly-plot");
     setHover({
@@ -271,7 +316,7 @@ function UsageChart({
         top: ya._offset,
         height: ya._length,
       },
-      barTop: ya._offset + ya.d2p(monthTotals[index]),
+      barTop: ya._offset + ya.d2p(totals[index]),
       chartWidth: graph?.offsetWidth ?? xa._offset + xa._length,
       plotTop: ya._offset,
       plotBottom: ya._offset + ya._length,
@@ -285,7 +330,9 @@ function UsageChart({
       <div className="credit-usage-chart-scroll">
         <div
           className="credit-usage-chart"
-          style={{ minWidth: `${months.length * MIN_MONTH_WIDTH}px` }}
+          style={{
+            minWidth: `${periods.length * MIN_PERIOD_WIDTH[period]}px`,
+          }}
           onMouseLeave={() => setHover(null)}
         >
           {hover && (
@@ -302,9 +349,9 @@ function UsageChart({
           {hover && (
             <UsageTooltip
               hover={hover}
-              month={months[hover.index]}
+              label={formatPeriod(periods[hover.index], period, true)}
               series={series}
-              total={monthTotals[hover.index]}
+              total={totals[hover.index]}
             />
           )}
         </div>
@@ -337,12 +384,12 @@ function UsageLegend({ series }: { series: CreditUsageSeries[] }) {
 
 function UsageTooltip({
   hover,
-  month,
+  label,
   series,
   total,
 }: {
   hover: ChartHover;
-  month: string;
+  label: string;
   series: CreditUsageSeries[];
   total: number;
 }) {
@@ -377,9 +424,7 @@ function UsageTooltip({
       className="credit-usage-tooltip"
       style={{ left, top, width: TOOLTIP_WIDTH }}
     >
-      <div className="credit-usage-tooltip-month">
-        {formatMonth(month, true)}
-      </div>
+      <div className="credit-usage-tooltip-month">{label}</div>
       <div className="credit-usage-tooltip-total">{formatUsd(total)}</div>
       <hr />
       {rows.map((s) => (
@@ -397,14 +442,16 @@ function UsageTooltip({
 }
 
 function UsageTable({
-  months,
+  period,
+  periods,
   series,
-  monthTotals,
+  totals,
   grandTotal,
 }: {
-  months: string[];
+  period: Period;
+  periods: string[];
   series: CreditUsageSeries[];
-  monthTotals: number[];
+  totals: number[];
   grandTotal: number;
 }) {
   return (
@@ -413,9 +460,9 @@ function UsageTable({
         <thead>
           <tr>
             <th>Recipe</th>
-            {months.map((m) => (
-              <th key={m} className="text-end">
-                {formatMonth(m)}
+            {periods.map((p) => (
+              <th key={p} className="text-end">
+                {formatPeriod(p, period)}
               </th>
             ))}
             <th className="text-end">Total</th>
@@ -426,7 +473,7 @@ function UsageTable({
             <tr key={s.id}>
               <td>{s.title}</td>
               {s.usd.map((c, i) => (
-                <td key={months[i]} className="text-end">
+                <td key={periods[i]} className="text-end">
                   {c ? formatUsd(c) : <span className="text-muted">–</span>}
                 </td>
               ))}
@@ -437,8 +484,8 @@ function UsageTable({
         <tfoot>
           <tr className="fw-semibold">
             <td>Total</td>
-            {monthTotals.map((t, i) => (
-              <td key={months[i]} className="text-end">
+            {totals.map((t, i) => (
+              <td key={periods[i]} className="text-end">
                 {formatUsd(t)}
               </td>
             ))}
@@ -452,12 +499,13 @@ function UsageTable({
 
 function downloadCsv(
   workspaceName: string,
-  months: string[],
+  period: Period,
+  periods: string[],
   series: CreditUsageSeries[]
 ) {
   const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
   const rows = [
-    ["Recipe", ...months, "Total"],
+    ["Recipe", ...periods, "Total"],
     ...series.map((s) => [
       escape(s.title),
       ...s.usd.map(toCsvUsd),
@@ -465,7 +513,7 @@ function downloadCsv(
     ]),
     [
       "Total",
-      ...months.map((_, i) => toCsvUsd(sum(series.map((s) => s.usd[i])))),
+      ...periods.map((_, i) => toCsvUsd(sum(series.map((s) => s.usd[i])))),
       toCsvUsd(sum(series.flatMap((s) => s.usd))),
     ],
   ];
@@ -475,16 +523,39 @@ function downloadCsv(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${workspaceName} usage (USD) ${months[0]} to ${months[months.length - 1]}.csv`;
+  a.download = `${workspaceName} ${period === "day" ? "daily" : "monthly"} usage (USD) ${periods[0]} to ${periods[periods.length - 1]}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-function nextMonth(month: string) {
-  const [year, m] = month.split("-").map(Number);
-  return m === 12
-    ? `${year + 1}-01-01`
-    : `${year}-${String(m + 1).padStart(2, "0")}-01`;
+// the date a period starts on, and the one the next period starts on, as
+// plotly's date axis reads them
+function periodStart(value: string, period: Period) {
+  return period === "month" ? `${value}-01` : value;
+}
+
+function nextPeriod(value: string, period: Period) {
+  const [year, m, d] = periodStart(value, period).split("-").map(Number);
+  const next =
+    period === "month"
+      ? new Date(Date.UTC(year, m, 1))
+      : new Date(Date.UTC(year, m - 1, d + 1));
+  return next.toISOString().slice(0, 10);
+}
+
+// a month as "Dec 2026" (or "December 2026"); a day as "12" in the table and
+// axis, or "Sat, Dec 12, 2026" in full
+function formatPeriod(value: string, period: Period, long = false) {
+  if (period === "month") return formatMonth(value, long);
+  const [year, m, d] = value.split("-").map(Number);
+  if (!long) return String(d);
+  return new Date(Date.UTC(year, m - 1, d)).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function formatMonth(month: string, long = false) {

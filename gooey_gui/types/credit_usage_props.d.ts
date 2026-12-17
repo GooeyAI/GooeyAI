@@ -14,10 +14,12 @@ export interface CreditUsageRangeOption {
 export interface CreditUsagePageProps {
   title: string;
   workspace_name: string;
-  months: string[];
+  period: "month" | "day";
+  periods: string[];
   series: CreditUsageSeries[];
   billing_href: string;
   current_month: string;
+  today: string;
   month_options: string[];
   range_href: string;
   presets: CreditUsageRangeOption[];
