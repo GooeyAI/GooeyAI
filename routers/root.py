@@ -751,6 +751,9 @@ class RecipePageNotFound(HTTPException):
         super().__init__(status_code=404)
 
 
+ACCESS_PAGE_KEY = "--access-page"
+
+
 def render_recipe_page(
     request: Request, page_slug: str, tab: "RecipeTabs", example_id: str | None
 ):
@@ -800,6 +803,7 @@ def render_recipe_page(
     if not page.is_user_authorized(request.user):
         with sidebar_page_wrapper(request):
             page.render_unauthorized()
+        gui.session_state[ACCESS_PAGE_KEY] = True
         return dict(
             meta=raw_build_meta_tags(
                 url=get_og_url_path(request),
@@ -808,6 +812,9 @@ def render_recipe_page(
             )
         )
 
+    # signed in since: the access page's state has no run in it, so load it afresh
+    if gui.session_state.get(ACCESS_PAGE_KEY):
+        gui.session_state.clear()
     page.load_state()
 
     with sidebar_page_wrapper(request, page=page):
