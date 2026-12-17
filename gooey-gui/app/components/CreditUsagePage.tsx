@@ -10,6 +10,7 @@ import type {
   CreditUsageRangeOption,
   CreditUsageSeries,
 } from "@gooey-types/credit_usage_props";
+import { OwnerFilter } from "./OwnerFilter";
 
 const Plot = lazyImport(
   () => import("react-plotly.js").then((mod) => mod.default)
@@ -37,6 +38,8 @@ type ChartHover = {
 export function CreditUsagePage({
   title,
   workspace_name,
+  mine_only,
+  owner_options,
   period,
   periods,
   series,
@@ -64,18 +67,32 @@ export function CreditUsagePage({
     <div className="credit-usage my-4">
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-2">
         <h2 className="my-0">{title}</h2>
-        <button
-          type="button"
-          className="btn btn-theme btn-secondary"
-          disabled={!series.length}
-          onClick={() => downloadCsv(workspace_name, period, periods, series)}
-        >
-          <i className="fa-regular fa-download me-2" aria-hidden="true" />
-          Download CSV
-        </button>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <OwnerFilter options={owner_options} />
+          <button
+            type="button"
+            className="btn btn-theme btn-secondary"
+            disabled={!series.length}
+            onClick={() =>
+              downloadCsv(workspace_name, mine_only, period, periods, series)
+            }
+          >
+            <i className="fa-regular fa-download me-2" aria-hidden="true" />
+            Download CSV
+          </button>
+        </div>
       </div>
       <p className="text-muted mb-4">
-        What <b>{workspace_name}</b> spent{" "}
+        What{" "}
+        {mine_only ? (
+          <>
+            <b>you</b> spent in <b>{workspace_name}</b>
+          </>
+        ) : (
+          <>
+            <b>{workspace_name}</b> spent
+          </>
+        )}{" "}
         {period === "day" ? `each day of ${rangeLabel}` : "each month"}, by
         recipe, in USD. Dates are in UTC. See{" "}
         <Link to={billing_href}>Billing</Link> for purchases and your balance.
@@ -138,9 +155,13 @@ function UsageRangeFilter({
 }) {
   const navigate = useNavigate();
 
+  // keeps the url's other params, like the Just me filter
   const setRange = (newStart: string, newEnd: string) => {
-    const params = new URLSearchParams({ start: newStart, end: newEnd });
-    navigate(`${rangeHref}?${params}`);
+    const [path, query = ""] = rangeHref.split("?");
+    const params = new URLSearchParams(query);
+    params.set("start", newStart);
+    params.set("end", newEnd);
+    navigate(`${path}?${params}`);
   };
 
   return (
@@ -499,6 +520,7 @@ function UsageTable({
 
 function downloadCsv(
   workspaceName: string,
+  mineOnly: boolean,
   period: Period,
   periods: string[],
   series: CreditUsageSeries[]
@@ -523,7 +545,7 @@ function downloadCsv(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${workspaceName} ${period === "day" ? "daily" : "monthly"} usage (USD) ${periods[0]} to ${periods[periods.length - 1]}.csv`;
+  a.download = `${workspaceName}${mineOnly ? " (just me)" : ""} ${period === "day" ? "daily" : "monthly"} usage (USD) ${periods[0]} to ${periods[periods.length - 1]}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }

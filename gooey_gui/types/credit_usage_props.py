@@ -4,6 +4,8 @@ import typing
 
 import pydantic
 
+from gooey_gui.types.history_page_props import SurfaceTabData
+
 
 class CreditUsageSeries(pydantic.BaseModel):
     id: str
@@ -25,6 +27,10 @@ class CreditUsagePageProps(pydantic.BaseModel):
 
     title: str = "Usage"
     workspace_name: str
+    # only the viewer's own spend, rather than the whole workspace's
+    mine_only: bool = False
+    # the "Just me | <workspace>" toggle, for those who can see both
+    owner_options: list[SurfaceTabData] = []
     # a one-month range is shown by day, longer ones by month
     period: typing.Literal["month", "day"] = "month"
     periods: list[str]  # "YYYY-MM" or "YYYY-MM-DD", oldest first, in UTC

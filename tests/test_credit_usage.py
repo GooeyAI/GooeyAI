@@ -154,3 +154,67 @@ def test_one_month_is_shown_by_day(transactional_db):
     assert by_id["unattributed"][:6] == [0.03, 0, 0, 0, 0.04, 0]
     assert by_id["router"][:6] == [0, 0, 0, 0, 0.06, 0]
     assert sum(sum(usd) for usd in by_id.values()) == pytest.approx(0.13)
+
+
+def test_just_me_shows_only_my_charges_in_the_workspaces_colours(transactional_db):
+    me = AppUser.objects.create(uid="me", is_anonymous=False)
+    teammate = AppUser.objects.create(uid="teammate", is_anonymous=False)
+    workspace = Workspace(name="myteam", created_by=me)
+    workspace.create_with_owner()
+    this_month = _this_month()
+
+    def deduct(user, amount, workflow=None, invoice_prefix="test_"):
+        txn = AppUserTransaction.objects.create(
+            workspace=workspace,
+            user=user,
+            invoice_id=f"{invoice_prefix}{AppUserTransaction.objects.count()}",
+            amount=amount,
+            end_balance=0,
+            reason=TransactionReason.DEDUCT,
+            created_at=this_month + relativedelta(hours=1),
+        )
+        if workflow is not None:
+            SavedRun.objects.create(
+                workflow=workflow, workspace=workspace, transaction=txn
+            )
+
+    deduct(teammate, -90, Workflow.COMPARE_LLM)
+    deduct(me, -5, Workflow.VIDEO_BOTS)
+    deduct(me, -3, invoice_prefix="gooey_model_api_")
+
+    def props(user):
+        with (
+            patch("daras_ai_v2.settings.ADDON_CREDITS_PER_DOLLAR", 100),
+            patch("gooey_gui.model_component") as model_component,
+        ):
+            render_credit_usage(
+                workspace,
+                workspace_name="myteam",
+                billing_href="/account/billing/",
+                base_href="/account/usage/?for=all",
+                user=user,
+            )
+        return model_component.call_args.args[0]
+
+    everyone, mine = props(None), props(me)
+    assert not everyone.mine_only and mine.mine_only
+    assert {s.id: sum(s.usd) for s in mine.series} == {
+        Workflow.VIDEO_BOTS.short_slug: 0.05,
+        "router": 0.03,
+    }
+    # a recipe's colour doesn't change with the filter
+    colors = {s.id: s.color for s in everyone.series}
+    assert {s.id: s.color for s in mine.series} == {
+        s.id: colors[s.id] for s in mine.series
+    }
+    # the range presets keep the filter
+    assert all("for=all" in p.href for p in everyone.presets)
+
+
+def test_usage_href_keeps_the_range():
+    from routers.account import usage_href
+
+    assert usage_href("2026-01", "2026-03", mine_only=False) == (
+        "/account/usage/?start=2026-01&end=2026-03&for=all"
+    )
+    assert usage_href(None, None, mine_only=True) == "/account/usage/"

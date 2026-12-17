@@ -5,7 +5,7 @@ from starlette.requests import Request
 
 from app_users.models import AppUser
 from bots.models import SavedRun, Workflow
-from widgets.history import _is_mine_only, _load_history
+from widgets.history import _can_list_teammates_runs, _load_history, is_mine_only
 from workspaces.models import Workspace
 
 Surface = SavedRun.Surface
@@ -33,7 +33,9 @@ Surface = SavedRun.Surface
 def test_is_mine_only(is_personal, surface, query, mine_only):
     workspace = Workspace(is_personal=is_personal)
 
-    assert _is_mine_only(workspace, surface, _request(query)) is mine_only
+    can_choose = _can_list_teammates_runs(workspace, surface)
+
+    assert is_mine_only(_request(query), can_choose=can_choose) is mine_only
 
 
 @pytest.mark.parametrize("mine_only", [True, False])

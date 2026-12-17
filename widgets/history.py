@@ -75,7 +75,9 @@ def render(
         raise gui.RedirectException(_surface_href(DEFAULT_SURFACE, workflow))
 
     workspace = get_current_workspace(user, request.session)
-    mine_only = _is_mine_only(workspace, surface, request)
+    mine_only = is_mine_only(
+        request, can_choose=_can_list_teammates_runs(workspace, surface)
+    )
     cards, load_more_href = _load_history(
         user=user,
         workspace=workspace,
@@ -99,13 +101,13 @@ def render(
     )
 
 
-def _is_mine_only(
-    workspace: Workspace,
-    surface: SavedRun.Surface,
-    request: Request,
-) -> bool:
-    # ?for=all is ignored wherever the toggle isn't offered
-    if not _can_list_teammates_runs(workspace, surface):
+def is_mine_only(request: Request, *, can_choose: bool) -> bool:
+    """
+    Whether a page with the "Just me | <workspace>" toggle shows only the
+    viewer's own items: by default, and always where the toggle isn't offered
+    (`can_choose`), whatever the url says. Shared by History and Usage.
+    """
+    if not can_choose:
         return True
     return request.query_params.get(OWNER_PARAM, OWNER_ME) != OWNER_ALL
 
@@ -119,6 +121,24 @@ def _build_owner_options(
 ) -> list[SurfaceTabData]:
     if not _can_list_teammates_runs(workspace, surface):
         return []
+    return owner_options(
+        user,
+        workspace,
+        mine_only=mine_only,
+        me_href=_surface_href(surface, workflow, mine_only=True),
+        all_href=_surface_href(surface, workflow, mine_only=False),
+    )
+
+
+def owner_options(
+    user: AppUser,
+    workspace: Workspace,
+    *,
+    mine_only: bool,
+    me_href: str,
+    all_href: str,
+) -> list[SurfaceTabData]:
+    """The "Just me | <workspace>" toggle, shared by History and Usage."""
     photo_url = escape_html(user.get_photo())
     return [
         SurfaceTabData(
@@ -128,7 +148,7 @@ def _build_owner_options(
                 f'<img src="{photo_url}" alt=""'
                 f' style="width: 20px; height: 20px; border-radius: 50%;">'
             ),
-            href=_surface_href(surface, workflow, mine_only=True),
+            href=me_href,
             active=mine_only,
         ),
         SurfaceTabData(
@@ -137,7 +157,7 @@ def _build_owner_options(
                 workspace.display_name(user), maxlen=WORKSPACE_NAME_MAXLEN
             ),
             icon=workspace.html_icon(size="20px"),
-            href=_surface_href(surface, workflow, mine_only=False),
+            href=all_href,
             active=not mine_only,
         ),
     ]
