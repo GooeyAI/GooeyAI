@@ -2,10 +2,13 @@ import uuid
 from datetime import timedelta
 
 from django.utils import timezone
+from starlette.requests import Request
 
+from app_users.models import AppUser
 from bots.models import PublishedRun, SavedRun, Workflow
 from bots.models.message_thread import MessageThread
 from widgets.workflow_queries import recent_run_ids
+from workspaces.models import Workspace
 
 
 def test_recent_run_ids_deduplicates_published_workflows(
@@ -129,6 +132,51 @@ def test_recent_run_ids_includes_childless_builder_conversations(
     # absent from the home page, surfaced in the navigation sidebar
     assert home_ids == []
     assert navigation_ids == [builder_prompt.id]
+
+
+def test_history_ask_gooey_tab_lists_standalone_builder_chats(transactional_db):
+    from routers.ask_gooey_new import get_gooey_builder_run_url
+    from widgets.history import _load_history
+
+    user = AppUser.objects.create(uid="me", is_anonymous=False)
+    workspace = Workspace.objects.create(name="Team", created_by=user)
+    standalone_chat = _make_builder_prompt(user, workspace, title="Time in Kenya")
+    built_prompt = _make_builder_prompt(user, workspace, title="Build a bot")
+    builder_run = _make_sr(
+        uid=user.uid,
+        workspace=workspace,
+        surface=SavedRun.Surface.builder_child,
+        parent_builder_saved_run=built_prompt,
+    )
+    request = Request({"type": "http", "query_string": b"", "headers": []})
+
+    cards, _ = _load_history(
+        user=user,
+        workspace=workspace,
+        surface=SavedRun.Surface.builder_child,
+        workflow=None,
+        mine_only=True,
+        request=request,
+    )
+
+    # a prompt that built a workflow is represented by that workflow's run
+    assert sorted(card.href for card in cards) == sorted(
+        [get_gooey_builder_run_url(standalone_chat), builder_run.get_app_url()]
+    )
+    assert "Ask Prompt: Time in Kenya" in [card.title for card in cards]
+
+
+def _make_builder_prompt(user, workspace, *, title: str) -> SavedRun:
+    thread = MessageThread.objects.create(title=title)
+    builder_prompt = _make_sr(
+        uid=user.uid,
+        workspace=workspace,
+        surface=SavedRun.Surface.builder_prompt,
+        message_thread=thread,
+    )
+    thread.last_run = builder_prompt
+    thread.save(update_fields=["last_run"])
+    return builder_prompt
 
 
 def _make_published_run(user, workspace) -> PublishedRun:
