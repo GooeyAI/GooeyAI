@@ -281,7 +281,7 @@ def bulk_run(root_run_url, force_authentication):
 
         def call_runner_task(self, sr, **kwargs):
             # the link has to be saved before the sub run is queued
-            assert sr.bulk_parents.exists()
+            assert sr.used_by_bulk_runs.exists()
             text = sr.state.get("text_prompt", "eval")
             submitted.append(text)
             SavedRun.objects.filter(pk=sr.pk).update(

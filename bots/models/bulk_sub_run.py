@@ -15,7 +15,7 @@ class BulkSubRun(models.Model):
     sub_run = models.ForeignKey(
         "bots.SavedRun",
         on_delete=models.CASCADE,
-        related_name="bulk_parents",
+        related_name="used_by_bulk_runs",
         help_text="A resumed bulk run links to the successful sub runs of the previous one, so a sub run can have many parents.",
     )
     position = models.PositiveIntegerField(

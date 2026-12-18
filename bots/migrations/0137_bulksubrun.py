@@ -42,7 +42,7 @@ class Migration(migrations.Migration):
                     models.ForeignKey(
                         help_text="A resumed bulk run links to the successful sub runs of the previous one, so a sub run can have many parents.",
                         on_delete=django.db.models.deletion.CASCADE,
-                        related_name="bulk_parents",
+                        related_name="used_by_bulk_runs",
                         to="bots.savedrun",
                     ),
                 ),
