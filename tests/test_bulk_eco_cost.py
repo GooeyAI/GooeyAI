@@ -223,6 +223,7 @@ def test_eco_component_only_mounts_in_run_cost():
         page.current_app_url = mock.Mock(return_value="https://example.com/bulk/")
         page.get_run_cost_credits = mock.Mock(return_value=12)
         page.run_billing_props = mock.Mock(return_value=RunBillingProps(balance="$1"))
+        page.can_resume_bulk_run = mock.Mock(return_value=False)
         BulkRunner.BulkRunnerPage.render_output(page)
         gui.model_component.assert_not_called()
         BulkRunner.BulkRunnerPage.render_run_cost(page)
@@ -237,7 +238,7 @@ def test_eco_component_only_mounts_in_run_cost():
         has_results=True,
         has_run_url=True,
     )
-    gui.data_table.assert_called_once_with(files[0])
+    gui.data_table.assert_called_once_with(files[0], errorRows=None)
 
 
 @pytest.mark.django_db
