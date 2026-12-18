@@ -1,0 +1,368 @@
+{
+  "gpt-4o": {
+    "model": "gpt-4o",
+    "provider": "openai",
+    "method_version": "0.3.0",
+    "tokens": {
+      "input": 700,
+      "output": 300,
+      "cached_input": 0
+    },
+    "carbon": {
+      "unit": "gCO2e",
+      "value": 0.0993,
+      "min": 0.0247,
+      "max": 0.372,
+      "worst_case": {
+        "min": 0.00543,
+        "max": 2.09
+      },
+      "operational": {
+        "unit": "gCO2e",
+        "value": 0.0956,
+        "min": 0.0239,
+        "max": 0.356,
+        "worst_case": {
+          "min": 0.00529,
+          "max": 1.95
+        }
+      },
+      "embodied": {
+        "unit": "gCO2e",
+        "value": 0.00365,
+        "min": 0.000852,
+        "max": 0.0156,
+        "worst_case": {
+          "min": 0.000136,
+          "max": 0.143
+        }
+      }
+    },
+    "energy": {
+      "unit": "Wh",
+      "value": 0.256,
+      "min": 0.0752,
+      "max": 0.879,
+      "worst_case": {
+        "min": 0.0272,
+        "max": 3.3
+      },
+      "chips": [
+        "h100-sxm",
+        "b200-sxm"
+      ],
+      "chip_energy_vs_h100": 0.9,
+      "serving_overhead": 1.6,
+      "pue": 1.16
+    },
+    "primary_energy": {
+      "unit": "MJ",
+      "value": 0.00248,
+      "min": 0.000721,
+      "max": 0.00855,
+      "worst_case": {
+        "min": 0.000225,
+        "max": 0.0356
+      }
+    },
+    "water": {
+      "unit": "mL",
+      "value": 0.952,
+      "min": 0.151,
+      "max": 6.06,
+      "worst_case": {
+        "min": 0.0257,
+        "max": 48.5
+      },
+      "data_center": {
+        "unit": "mL",
+        "value": 0.0596,
+        "min": 0.00742,
+        "max": 0.258,
+        "worst_case": {
+          "min": 0.00123,
+          "max": 1.52
+        },
+        "wue": 0.27
+      },
+      "power_plant": {
+        "unit": "mL",
+        "value": 0.892,
+        "min": 0.144,
+        "max": 5.8,
+        "worst_case": {
+          "min": 0.0244,
+          "max": 47.0
+        }
+      }
+    },
+    "compute": {
+      "unit": "H100-s",
+      "value": 0.789,
+      "min": 0.247,
+      "max": 2.22,
+      "worst_case": {
+        "min": 0.15,
+        "max": 3.71
+      },
+      "method": "model_size",
+      "active_params_billion": {
+        "min": 44.0,
+        "max": 200.0
+      },
+      "decode_utilization": 0.12
+    },
+    "confidence": {
+      "level": "low",
+      "range_ratio": 15.04,
+      "reasons": [
+        "active_params_undisclosed",
+        "decode_utilization_assumed",
+        "serving_overhead_assumed",
+        "embodied_carbon_assumed"
+      ]
+    },
+    "grid": {
+      "region": "US",
+      "country": "US",
+      "carbon_intensity": {
+        "unit": "gCO2e/kWh",
+        "value": 373.0,
+        "min": 195.0,
+        "max": 591.0,
+        "worst_case": {
+          "min": 195.0,
+          "max": 591.0
+        }
+      },
+      "largest_source": "gas",
+      "mix": {
+        "gas": 0.4,
+        "nuclear": 0.174,
+        "coal": 0.163,
+        "wind": 0.103,
+        "solar": 0.086,
+        "hydro": 0.053,
+        "biomass": 0.01,
+        "oil": 0.007,
+        "other": 0.004
+      },
+      "data_year": 2025
+    },
+    "provenance": {
+      "model": {
+        "trust": "unverified",
+        "status": "draft",
+        "generated_by": "agent:claude-research-2026-09-18",
+        "stale": false
+      },
+      "provider": {
+        "trust": "unverified",
+        "status": "draft",
+        "generated_by": "agent:claude-fable-5-1",
+        "stale": false
+      },
+      "region": {
+        "trust": "machine_confirmed",
+        "status": "draft",
+        "generated_by": "agent:claude-research-2026-09-18",
+        "stale": false
+      },
+      "hardware": {
+        "trust": "unverified",
+        "status": "draft",
+        "generated_by": "agent:claude-fable-5-1",
+        "stale": false
+      }
+    },
+    "proxy": null,
+    "requested": {
+      "model": "gpt-4o",
+      "provider": "openai",
+      "endpoint": null,
+      "region": null
+    }
+  },
+  "gpt-oss-20b": {
+    "model": "gpt-oss-20b",
+    "provider": "nscale",
+    "method_version": "0.3.0",
+    "tokens": {
+      "input": 2100,
+      "output": 219,
+      "cached_input": 0
+    },
+    "carbon": {
+      "unit": "gCO2e",
+      "value": 0.000971,
+      "min": 0.000276,
+      "max": 0.00337,
+      "worst_case": {
+        "min": 8.13e-05,
+        "max": 0.0143
+      },
+      "operational": {
+        "unit": "gCO2e",
+        "value": 0.000628,
+        "min": 0.00017,
+        "max": 0.00204,
+        "worst_case": {
+          "min": 5.38e-05,
+          "max": 0.00714
+        }
+      },
+      "embodied": {
+        "unit": "gCO2e",
+        "value": 0.000344,
+        "min": 0.000107,
+        "max": 0.00133,
+        "worst_case": {
+          "min": 2.74e-05,
+          "max": 0.00714
+        }
+      }
+    },
+    "energy": {
+      "unit": "Wh",
+      "value": 0.0224,
+      "min": 0.01,
+      "max": 0.0658,
+      "worst_case": {
+        "min": 0.00538,
+        "max": 0.159
+      },
+      "chips": [
+        "h100-sxm",
+        "mi300x",
+        "b200-sxm"
+      ],
+      "chip_energy_vs_h100": 0.925,
+      "serving_overhead": 1.6,
+      "pue": 1.12
+    },
+    "primary_energy": {
+      "unit": "MJ",
+      "value": 9.68e-05,
+      "min": 4.23e-05,
+      "max": 0.000295,
+      "worst_case": {
+        "min": 1.94e-05,
+        "max": 0.000914
+      }
+    },
+    "water": {
+      "unit": "mL",
+      "value": 0.148,
+      "min": 0.0193,
+      "max": 0.445,
+      "worst_case": {
+        "min": 0.00548,
+        "max": 1.17
+      },
+      "data_center": {
+        "unit": "mL",
+        "value": 0.002,
+        "min": 0.000331,
+        "max": 0.0138,
+        "worst_case": {
+          "min": 9.97e-05,
+          "max": 0.0635
+        },
+        "wue": 0.1
+      },
+      "power_plant": {
+        "unit": "mL",
+        "value": 0.146,
+        "min": 0.019,
+        "max": 0.431,
+        "worst_case": {
+          "min": 0.00538,
+          "max": 1.11
+        }
+      }
+    },
+    "compute": {
+      "unit": "H100-s",
+      "value": 0.0695,
+      "min": 0.0347,
+      "max": 0.165,
+      "worst_case": {
+        "min": 0.0303,
+        "max": 0.186
+      },
+      "method": "measured",
+      "active_params_billion": {
+        "min": 3.27,
+        "max": 3.96
+      },
+      "decode_utilization": null
+    },
+    "confidence": {
+      "level": "low",
+      "range_ratio": 12.19,
+      "reasons": [
+        "wue_assumed",
+        "serving_overhead_assumed",
+        "embodied_carbon_assumed"
+      ]
+    },
+    "grid": {
+      "region": "NO",
+      "country": "NO",
+      "carbon_intensity": {
+        "unit": "gCO2e/kWh",
+        "value": 28.0,
+        "min": 10.0,
+        "max": 45.0,
+        "worst_case": {
+          "min": 10.0,
+          "max": 45.0
+        }
+      },
+      "largest_source": "hydro",
+      "mix": {
+        "hydro": 0.9,
+        "wind": 0.084,
+        "gas": 0.006,
+        "oil": 0.004,
+        "solar": 0.003,
+        "other": 0.001,
+        "biomass": 0.001
+      },
+      "data_year": 2025
+    },
+    "provenance": {
+      "model": {
+        "trust": "machine_confirmed",
+        "status": "draft",
+        "generated_by": "agent:claude-research-2026-09-18",
+        "stale": false
+      },
+      "provider": {
+        "trust": "unverified",
+        "status": "draft",
+        "generated_by": "agent:claude-fable-5-1",
+        "stale": false
+      },
+      "region": {
+        "trust": "machine_confirmed",
+        "status": "draft",
+        "generated_by": "agent:claude-research-2026-09-18",
+        "stale": false
+      },
+      "hardware": {
+        "trust": "unverified",
+        "status": "draft",
+        "generated_by": "agent:claude-fable-5-1",
+        "stale": false
+      }
+    },
+    "proxy": null,
+    "requested": {
+      "model": "gpt-oss-20b",
+      "provider": "nscale",
+      "endpoint": null,
+      "region": null
+    }
+  }
+}

@@ -1,0 +1,4192 @@
+{
+ "source": "https://gooey.ai/__/llm-models/picker/",
+ "fetched_at": "2026-12-18T16:43:50.673Z",
+ "options": [
+  {
+   "name": "claude_latest",
+   "label": "Claude Opus Latest - 5.5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$4 · $20",
+   "co2e": "250 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gemini_flash_latest",
+   "label": "Gemini Hydrogen Latest - 4",
+   "description": "",
+   "creator": "Google",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$1.5 · $7.5",
+   "co2e": "77 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gemini_latest",
+   "label": "Gemini Carbon Latest - 4",
+   "description": "",
+   "creator": "Google",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$4 · $20",
+   "co2e": "500 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "muse_latest",
+   "label": "Muse Latest - Wonder",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$4 · $20",
+   "co2e": "430 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_terra_latest",
+   "label": "GPT Terra Latest - 6.1",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$1 · $5",
+   "co2e": "72 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_terra_latest",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1 · $5",
+     "co2e": "72 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_sol_latest",
+   "label": "GPT Sol Latest - 6.2",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2 · $10",
+   "co2e": "140 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_sol_latest",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt-latest",
+   "label": "GPT Astra Latest - 6.3",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": true,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$8 · $40",
+   "co2e": "460 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "agrillm_qwen3_30b",
+   "label": "AgriLLM Qwen-3 30B",
+   "description": "",
+   "creator": "ai71",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/09bd0b1c4227.png",
+   "price": "$10 · $95",
+   "co2e": "49 g",
+   "context_window": 32768,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "sea_lion_v4_gemma_3_27b_it",
+   "label": "SEA-LION v4",
+   "description": "",
+   "creator": "AISingapore",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/1330339e9cf3.webp",
+   "price": "$0.09 · $0.16",
+   "co2e": "180 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "llama3_8b_cpt_sea_lion_v2_1_instruct",
+   "label": "Llama3 8B CPT SEA-LIONv2.1 Instruct",
+   "description": "",
+   "creator": "AISingapore",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/1330339e9cf3.webp",
+   "price": "$5 · $15",
+   "co2e": "36 g",
+   "context_window": 8192,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "ergo_1_0",
+   "label": "Ergo 1.0",
+   "description": "",
+   "creator": "Amazon Web Services",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/3267aa7cc28e.png",
+   "price": "$1 · $3",
+   "co2e": "140 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "ergo_1_0",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$1 · $3",
+     "co2e": "140 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "claude_sonnet_5_5",
+   "label": "Claude Sonnet 5.5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$2 · $10",
+   "co2e": "110 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_sonnet_5_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "110 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_5_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "100 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_5_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "17 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_5_5_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_sonnet_5",
+   "label": "Claude Sonnet 5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$2 · $10",
+   "co2e": "130 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_sonnet_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "130 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_ap_south_1",
+     "label": "Mumbai",
+     "country_code": "IN",
+     "area": "Asia-Pacific",
+     "price": "$2.2 · $11",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_ap_southeast_2",
+     "label": "Sydney",
+     "country_code": "AU",
+     "area": "Asia-Pacific",
+     "price": "$2.2 · $11",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_eu_west_2",
+     "label": "UK · London",
+     "country_code": "GB",
+     "area": "UK",
+     "price": "$2.2 · $11",
+     "co2e": "82 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_5_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_us_west_2",
+     "label": "US · Oregon",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_5_us_east_1",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_opus_5_5",
+   "label": "Claude Opus 5.5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$4 · $20",
+   "co2e": "250 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_opus_5_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$4 · $20",
+     "co2e": "250 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_opus_5_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "270 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "38 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_ap_northeast_3",
+     "label": "Osaka",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$4.4 · $22",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_ap_southeast_2",
+     "label": "Sydney",
+     "country_code": "AU",
+     "area": "Asia-Pacific",
+     "price": "$4.4 · $22",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_5_ap_northeast_1",
+     "label": "Tokyo",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$4.4 · $22",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_opus_5_5_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$4.4 · $22",
+     "co2e": "270 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_opus_5",
+   "label": "Claude Opus 5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$5 · $25",
+   "co2e": "240 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_opus_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$5 · $25",
+     "co2e": "240 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_opus_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "36 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_ap_south_1",
+     "label": "Mumbai",
+     "country_code": "IN",
+     "area": "Asia-Pacific",
+     "price": "$5.5 · $27.5",
+     "co2e": "440 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_5_ap_southeast_2",
+     "label": "Sydney",
+     "country_code": "AU",
+     "area": "Asia-Pacific",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_opus_5_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_haiku_5_5",
+   "label": "Claude Haiku 5.5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$0.5 · $2.5",
+   "co2e": "41 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_haiku_5_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.5 · $2.5",
+     "co2e": "41 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_haiku_5_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.11 · $0.55",
+     "co2e": "43 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_haiku_5_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$0.11 · $0.55",
+     "co2e": "38 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_haiku_5_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$0.11 · $0.55",
+     "co2e": "41 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_haiku_5_5_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$0.11 · $0.55",
+     "co2e": "6.2 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_haiku_5_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$0.11 · $0.55",
+     "co2e": "41 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_fable_5_2",
+   "label": "Claude Fable 5.2",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$8 · $40",
+   "co2e": "400 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "claude_fable_5_1",
+   "label": "Claude Fable 5.1",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$10 · $50",
+   "co2e": "500 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_fable_5_1",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$10 · $50",
+     "co2e": "500 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_fable_5_1_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$11 · $55",
+     "co2e": "520 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "claude_fable_5",
+   "label": "Claude Fable 5",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$10 · $50",
+   "co2e": "500 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_fable_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$10 · $50",
+     "co2e": "500 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_fable_5_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$11 · $55",
+     "co2e": "520 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_bedrock_claude_fable_5_us_east_1",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$11 · $55",
+     "co2e": "430 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "claude_opus_4_8",
+   "label": "Claude 4.8 Opus",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$5 · $25",
+   "co2e": "240 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_opus_4_8",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$5 · $25",
+     "co2e": "240 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_8_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "36 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_ap_northeast_3",
+     "label": "Osaka",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_ap_southeast_2",
+     "label": "Sydney",
+     "country_code": "AU",
+     "area": "Asia-Pacific",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_8_ap_northeast_1",
+     "label": "Tokyo",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_8_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_opus_4_7",
+   "label": "Claude 4.7 Opus",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$5 · $25",
+   "co2e": "240 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_opus_4_7",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$5 · $25",
+     "co2e": "240 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_7_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_7_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_7_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_7_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "36 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_opus_4_7_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "240 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_7_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_4_6_sonnet",
+   "label": "Claude 4.6 Sonnet",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$3 · $15",
+   "co2e": "160 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_4_6_sonnet",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$3 · $15",
+     "co2e": "160 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_4_6_europe_west1",
+     "label": "EU · Belgium",
+     "country_code": "BE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "25 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_ap_northeast_1",
+     "label": "Tokyo",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$3.3 · $16.5",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_us_west_2",
+     "label": "US · Oregon",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_6_us_east_1",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_4_6_opus",
+   "label": "Claude 4.6 Opus",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$5 · $25",
+   "co2e": "240 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_4_6_opus",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$5 · $25",
+     "co2e": "240 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_6_europe_west1",
+     "label": "EU · Belgium",
+     "country_code": "BE",
+     "area": "EU",
+     "price": "$5.5 · $27.5",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_claude_opus_4_6_us_east5",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5.5 · $27.5",
+     "co2e": "300 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "claude_4_5_sonnet",
+   "label": "Claude 4.5 Sonnet",
+   "description": "",
+   "creator": "Anthropic",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/8dba3e76e83b.png",
+   "price": "$3 · $15",
+   "co2e": "160 g",
+   "context_window": 200000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "claude_4_5_sonnet",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$3 · $15",
+     "co2e": "160 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_claude_sonnet_4_5_europe_west1",
+     "label": "EU · Belgium",
+     "country_code": "BE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_eu_central_1",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_eu_west_1",
+     "label": "EU · Ireland",
+     "country_code": "IE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_eu_west_3",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "25 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_eu_north_1",
+     "label": "EU · Stockholm",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_us_west_2",
+     "label": "US · Oregon",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_claude_sonnet_4_5_us_east_1",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "deepseek_v_4_1_flash",
+   "label": "DeepSeek V4.1 Flash",
+   "description": "",
+   "creator": "DeepSeek",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/864c523e8bd9.ico",
+   "price": "$0.22 · $0.66",
+   "co2e": "35 g",
+   "context_window": 1040000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "deepseek_v_4_1_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.22 · $0.66",
+     "co2e": "35 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_melious_deepseek_v4_1_flash",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.23 · $1.14",
+     "co2e": "39 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_3_8_flash",
+   "label": "Gemini 3.8 Flash",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.75 · $3.75",
+   "co2e": "280 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_3_8_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.75 · $3.75",
+     "co2e": "280 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_3_8_flash_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.825 · $4.12",
+     "co2e": "280 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemma-4-26b-a4b-it",
+   "label": "Gemma 4 26B",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.13 · $0.4",
+   "co2e": "9.2 g",
+   "context_window": 262144,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemma-4-26b-a4b-it",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.13 · $0.4",
+     "co2e": "9.2 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_4_neon",
+   "label": "Gemini 4 Neon",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$3 · $15",
+   "co2e": "150 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_4_neon",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$3 · $15",
+     "co2e": "150 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_4_neon_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_4_neon_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$3.3 · $16.5",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_4_hydrogen",
+   "label": "Gemini 4 Hydrogen",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$1.5 · $7.5",
+   "co2e": "77 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_4_hydrogen",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1.5 · $7.5",
+     "co2e": "77 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_4_hydrogen_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$1.65 · $8.25",
+     "co2e": "77 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_4_hydrogen_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$1.65 · $8.25",
+     "co2e": "78 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_4_carbon",
+   "label": "Gemini 4 Carbon",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$4 · $20",
+   "co2e": "500 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_4_carbon",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$4 · $20",
+     "co2e": "500 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_4_carbon_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$2.2 · $11",
+     "co2e": "500 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_4_carbon_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $11",
+     "co2e": "500 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_3_7_flash",
+   "label": "Gemini 3.7 Flash",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.75 · $3.75",
+   "co2e": "280 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_3_7_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.75 · $3.75",
+     "co2e": "280 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_3_7_flash_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.825 · $4.12",
+     "co2e": "280 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_3_6_flash",
+   "label": "Gemini 3.6 Flash",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.75 · $3.75",
+   "co2e": "280 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gemini_3_5_flash",
+   "label": "Gemini 3.5 Flash",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$1.5 · $9",
+   "co2e": "330 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_3_5_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1.5 · $9",
+     "co2e": "330 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_3_5_flash_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$1.65 · $9.9",
+     "co2e": "330 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_3_5_flash_asia_northeast1",
+     "label": "Tokyo",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$1.5 · $9",
+     "co2e": "330 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_3_5_flash_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$1.65 · $9.9",
+     "co2e": "340 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gemini_3_1_pro_preview",
+   "label": "Gemini 3.1 Pro Preview",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$2 · $12",
+   "co2e": "450 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gemini_live_3_1",
+   "label": "Gemini 3.1 Flash Live (Voice Only)",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.75 · $4.5",
+   "co2e": "450 g",
+   "context_window": 131072,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text",
+    "audio"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gemini_3_1_flash_lite",
+   "label": "Gemini 3.1 Flash-Lite",
+   "description": "",
+   "creator": "Google",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/7996909963b2.png",
+   "price": "$0.25 · $1.5",
+   "co2e": "130 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gemini_3_1_flash_lite",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.25 · $1.5",
+     "co2e": "130 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_vertex_gemini_3_1_flash_lite_eu",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.275 · $1.65",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_vertex_gemini_3_1_flash_lite_us",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.275 · $1.65",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "dhenu-3-beta-preview",
+   "label": "Dhenu 3 Beta Preview",
+   "description": "",
+   "creator": "KissanAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/76675a20d8e7.webp",
+   "price": "$0.075 · $3",
+   "co2e": "26 g",
+   "context_window": 131072,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "muse_wonder",
+   "label": "Muse Wonder",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$4 · $20",
+   "co2e": "430 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "muse_spark_1_3",
+   "label": "Muse Spark 1.3",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$1.25 · $4.5",
+   "co2e": "420 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "muse_spark_1_2",
+   "label": "Muse Spark 1.2",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$1.25 · $4.5",
+   "co2e": "420 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "muse_glimmer_30b",
+   "label": "Muse Glimmer",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$0.35 · $1.5",
+   "co2e": "130 g",
+   "context_window": 131072,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "muse_glimmer_30b",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.35 · $1.5",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "muse_ember_1_1",
+   "label": "Muse Ember 1.1",
+   "description": "",
+   "creator": "Meta AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/42fea3025c76.svg",
+   "price": "$0.07 · $0.35",
+   "co2e": null,
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "muse_ember_1_1",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.07 · $0.35",
+     "co2e": null,
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "minimax_m4",
+   "label": "MiniMax M4",
+   "description": "",
+   "creator": "MiniMax",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/81a4862b3a4a.ico",
+   "price": "$0.8 · $3.1",
+   "co2e": "160 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "minimax_m_3_1_flash",
+   "label": "MiniMax M3.1 Flash",
+   "description": "",
+   "creator": "MiniMax",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/81a4862b3a4a.ico",
+   "price": "$0.15 · $0.6",
+   "co2e": "50 g",
+   "context_window": 1040000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "minimax_m_3_1_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.15 · $0.6",
+     "co2e": "50 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_tensorx_minimax_m3_1_flash",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.3 · $1.2",
+     "co2e": "56 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_nebius_minimax_m3_1_flash",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.15 · $0.6",
+     "co2e": "58 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "minimax_m_3",
+   "label": "MiniMax M3",
+   "description": "",
+   "creator": "MiniMax",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/81a4862b3a4a.ico",
+   "price": "$0.3 · $1.2",
+   "co2e": "50 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "minimax_m_3",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.3 · $1.2",
+     "co2e": "50 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_tensorx_minimax_m3",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.4 · $2",
+     "co2e": "56 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_tencent_minimax_m3",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.3 · $1.2",
+     "co2e": "74 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "mistral_small_4",
+   "label": "Mistral Small 4",
+   "description": "",
+   "creator": "Mistral",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/34530f7aec45.png",
+   "price": "$0.15 · $0.6",
+   "co2e": "1.9 g",
+   "context_window": 256000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "mistral_small_4",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.15 · $0.6",
+     "co2e": "1.9 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_mistral_mistral_small_2603",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.165 · $0.66",
+     "co2e": "16 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "mistral_medium_3_5",
+   "label": "Mistral Medium 3.5",
+   "description": "",
+   "creator": "Mistral",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/34530f7aec45.png",
+   "price": "$1.5 · $7.5",
+   "co2e": "38 g",
+   "context_window": 256000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "mistral_medium_3_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1.5 · $7.5",
+     "co2e": "38 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_mistral_mistral_medium_3_5",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$1.65 · $8.25",
+     "co2e": "310 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "mistral_large_4",
+   "label": "Mistral Large 4",
+   "description": "",
+   "creator": "Mistral",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/34530f7aec45.png",
+   "price": "$0.7 · $2.1",
+   "co2e": "15 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "mistral_large_4",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.7 · $2.1",
+     "co2e": "15 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_mistral_mistral_large_4",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.68 · $2.09",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "mistral_large_2512",
+   "label": "Mistral Large 3",
+   "description": "",
+   "creator": "Mistral",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/34530f7aec45.png",
+   "price": "$0.5 · $1.5",
+   "co2e": "12 g",
+   "context_window": 256000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "ministral-14b",
+   "label": "Ministral 3 14B",
+   "description": "",
+   "creator": "Mistral",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/34530f7aec45.png",
+   "price": "$0.2 · $0.2",
+   "co2e": "4.1 g",
+   "context_window": 256000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "kimi_k_3_1_pro",
+   "label": "Kimi K3.1 Pro",
+   "description": "",
+   "creator": "Moonshot AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/285fb20cbdc6.ico",
+   "price": "$2 · $10",
+   "co2e": "250 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "kimi_k_3_1_pro",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_lyceum_kimi_k3_1_pro",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$2 · $10",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_nebius_kimi_k3_1_pro",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2 · $10",
+     "co2e": "260 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "kimi_k_3",
+   "label": "Kimi K3",
+   "description": "",
+   "creator": "Moonshot AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/285fb20cbdc6.ico",
+   "price": "$3 · $15",
+   "co2e": "230 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "kimi_k_3",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$3 · $15",
+     "co2e": "230 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_nebius_kimi_k3",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$3 · $15",
+     "co2e": "250 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_tencent_kimi_k3",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$3 · $15",
+     "co2e": "330 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "nemotron_lightning_3_5_30_b",
+   "label": "Nemotron Lightning 3.5",
+   "description": "",
+   "creator": "Nvidia",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/9bd3bb1296f8.png",
+   "price": "$0.05 · $0.2",
+   "co2e": "6.6 g",
+   "context_window": 262144,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "nemotron_3_ultra",
+   "label": "Nemotron 3 Ultra",
+   "description": "",
+   "creator": "Nvidia",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/9bd3bb1296f8.png",
+   "price": "$0.6 · $2.4",
+   "co2e": "120 g",
+   "context_window": 262144,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_6_3_astra",
+   "label": "GPT-6.3 Astra",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$8 · $40",
+   "co2e": "460 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_6_2_astra",
+   "label": "GPT-6.2 Astra",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$8 · $40",
+   "co2e": "460 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_2_astra",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$8 · $40",
+     "co2e": "460 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$9.6 · $48",
+     "co2e": "410 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$9.6 · $48",
+     "co2e": "460 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$9.6 · $48",
+     "co2e": "66 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$9.6 · $48",
+     "co2e": "460 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$9.6 · $48",
+     "co2e": "460 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_astra_eastus",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$8 · $40",
+     "co2e": "380 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt-6_astra",
+   "label": "GPT-6 Astra",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$10 · $50",
+   "co2e": "580 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt-6_astra",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$10 · $50",
+     "co2e": "580 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_astra_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$10 · $50",
+     "co2e": "480 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_6_2_sol",
+   "label": "GPT-6.2 Sol",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2 · $10",
+   "co2e": "140 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_2_sol",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "20 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_2_sol_eastus",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2 · $10",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt-realtime-mini",
+   "label": "GPT-Realtime-Mini",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.6 · $16",
+   "co2e": "26 g",
+   "context_window": 32000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "audio"
+   ],
+   "outputs": [
+    "text",
+    "audio"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_realtime_2_1_mini",
+   "label": "GPT-Realtime 2.1 Mini",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$10 · $20",
+   "co2e": "26 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "audio"
+   ],
+   "outputs": [
+    "text",
+    "audio"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_realtime_2_1",
+   "label": "GPT-Realtime 2.1",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$32 · $64",
+   "co2e": "160 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "audio"
+   ],
+   "outputs": [
+    "text",
+    "audio"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_realtime_1_5",
+   "label": "GPT-Realtime 1.5",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$4 · $16",
+   "co2e": "160 g",
+   "context_window": 32000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "audio"
+   ],
+   "outputs": [
+    "text",
+    "audio"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt_oss_20b",
+   "label": "GPT OSS 20B • in 🇬🇧",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.05 · $0.2",
+   "co2e": "2.5 g",
+   "context_window": 131072,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "gpt-oss-120b",
+   "label": "GPT-OSS-120b",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.15 · $0.6",
+   "co2e": "48 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt-oss-120b",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.15 · $0.6",
+     "co2e": "48 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_nebius_openai_gpt_oss_120b",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.15 · $0.6",
+     "co2e": "53 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_6_sol",
+   "label": "GPT-6 Sol",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2 · $10",
+   "co2e": "140 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_sol",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "20 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_sol_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2 · $10",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_6_luna",
+   "label": "GPT-6 Luna",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.1 · $0.5",
+   "co2e": "14 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_luna",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.1 · $0.5",
+     "co2e": "14 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$0.12 · $0.6",
+     "co2e": "12 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$0.12 · $0.6",
+     "co2e": "14 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$0.12 · $0.6",
+     "co2e": "2 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$0.12 · $0.6",
+     "co2e": "14 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$0.12 · $0.6",
+     "co2e": "14 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_luna_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.1 · $0.5",
+     "co2e": "11 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_6_1_terra",
+   "label": "GPT-6.1 Terra",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$1 · $5",
+   "co2e": "72 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_1_terra",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1 · $5",
+     "co2e": "72 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$1.2 · $6",
+     "co2e": "64 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$1.2 · $6",
+     "co2e": "72 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$1.2 · $6",
+     "co2e": "10 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$1.2 · $6",
+     "co2e": "72 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$1.2 · $6",
+     "co2e": "72 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_terra_eastus",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$1 · $5",
+     "co2e": "59 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_6_1_sol",
+   "label": "GPT-6.1 Sol",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2 · $10",
+   "co2e": "140 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_6_1_sol",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $10",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "120 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "20 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$2.4 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_6_1_sol_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2 · $10",
+     "co2e": "110 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_6_terra",
+   "label": "GPT 5.6 Terra",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2 · $12",
+   "co2e": "170 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_6_terra",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $12",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2.2 · $13.2",
+     "co2e": "160 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$2.2 · $13.2",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$2.2 · $13.2",
+     "co2e": "25 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$2.2 · $13.2",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$2.2 · $13.2",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_6_terra_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $13.2",
+     "co2e": "220 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_6_terra_us_west_2",
+     "label": "US · Oregon",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2.2 · $13.2",
+     "co2e": "150 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_terra_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$2 · $12",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_6_sol",
+   "label": "GPT 5.6 Sol",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$4 · $20",
+   "co2e": "350 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_6_sol",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$4 · $20",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "310 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "50 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$4.4 · $22",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_koreacentral",
+     "label": "Seoul",
+     "country_code": "KR",
+     "area": "Asia-Pacific",
+     "price": "$4.4 · $22",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_japaneast",
+     "label": "Tokyo",
+     "country_code": "JP",
+     "area": "Asia-Pacific",
+     "price": "$4.4 · $22",
+     "co2e": "350 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_6_sol_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$4.4 · $22",
+     "co2e": "430 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_sol_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$4 · $20",
+     "co2e": "290 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_6_luna",
+   "label": "GPT 5.6 Luna",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.2 · $1.2",
+   "co2e": "70 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_6_luna",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.2 · $1.2",
+     "co2e": "70 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_germanywestcentral",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$0.22 · $1.32",
+     "co2e": "62 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_westeurope",
+     "label": "EU · Netherlands",
+     "country_code": "NL",
+     "area": "EU",
+     "price": "$0.22 · $1.32",
+     "co2e": "70 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_francecentral",
+     "label": "EU · Paris",
+     "country_code": "FR",
+     "area": "EU",
+     "price": "$0.22 · $1.32",
+     "co2e": "10 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$0.22 · $1.32",
+     "co2e": "70 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_polandcentral",
+     "label": "EU · Warsaw",
+     "country_code": "PL",
+     "area": "EU",
+     "price": "$0.22 · $1.32",
+     "co2e": "70 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_6_luna_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.22 · $1.32",
+     "co2e": "87 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_6_luna_us_west_2",
+     "label": "US · Oregon",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.22 · $1.32",
+     "co2e": "61 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_6_luna_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.2 · $1.2",
+     "co2e": "58 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_5",
+   "label": "GPT-5.5 (Thinking)",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$5 · $30",
+   "co2e": "340 g",
+   "context_window": 1050000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_5",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$5 · $30",
+     "co2e": "340 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_5_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$5.5 · $33",
+     "co2e": "340 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_bedrock_gpt_5_5_us_east_2",
+     "label": "US · Ohio",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5.5 · $33",
+     "co2e": "420 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_5_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$5 · $30",
+     "co2e": "280 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_4_nano",
+   "label": "GPT-5.4 Nano",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.2 · $1.25",
+   "co2e": "53 g",
+   "context_window": 400000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_4_nano",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.2 · $1.25",
+     "co2e": "53 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_5_4_mini",
+   "label": "GPT-5.4 Mini",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.75 · $4.5",
+   "co2e": "170 g",
+   "context_window": 400000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_5_4_mini",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.75 · $4.5",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_4_mini",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.75 · $4.5",
+     "co2e": "170 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_5_4_mini_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.75 · $4.5",
+     "co2e": "140 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_4_o_mini",
+   "label": "GPT-4o Mini",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$0.15 · $0.6",
+   "co2e": "26 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_4_o_mini",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.15 · $0.6",
+     "co2e": "26 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_4o_mini_swedencentral",
+     "label": "EU · Sweden",
+     "country_code": "SE",
+     "area": "EU",
+     "price": "$0.165 · $0.66",
+     "co2e": "26 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_azure_gpt_4o_mini_eastus2",
+     "label": "US · Virginia",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.15 · $0.6",
+     "co2e": "21 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "gpt_4_o",
+   "label": "GPT-4o",
+   "description": "",
+   "creator": "OpenAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/da83774d644a.webp",
+   "price": "$2.5 · $10",
+   "co2e": "210 g",
+   "context_window": 128000,
+   "reasoning": false,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "gpt_4_o",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2.5 · $10",
+     "co2e": "210 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "qwen_4_max_eu",
+   "label": "Qwen4 Max • in 🇩🇪",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$1.41 · $4.24",
+   "co2e": "230 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_4_max_eu",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$1.41 · $4.24",
+     "co2e": "230 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen4_35b_a3b",
+   "label": "Qwen4 35B A3B",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.06 · $0.36",
+   "co2e": "7.2 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen4_35b_a3b",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.06 · $0.36",
+     "co2e": "7.2 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_omni_flash_eu",
+   "label": "Qwen3.8 Omni Flash • in 🇩🇪",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.113 · $0.382",
+   "co2e": "14 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image",
+    "audio"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "qwen_3_8_max_eu",
+   "label": "Qwen3.8 Max • in 🇩🇪",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$2 · $4.95",
+   "co2e": "230 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_max_eu",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$2 · $4.95",
+     "co2e": "230 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_max",
+   "label": "Qwen3.8 Max",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$2 · $4.95",
+   "co2e": "300 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_max",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$2 · $4.95",
+     "co2e": "300 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_flash_eu",
+   "label": "Qwen3.8 Flash • in 🇩🇪",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.15 · $0.47",
+   "co2e": "14 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_flash_eu",
+     "label": "EU · Frankfurt",
+     "country_code": "DE",
+     "area": "EU",
+     "price": "$0.15 · $0.47",
+     "co2e": "14 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_flash",
+   "label": "Qwen3.8 Flash",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.15 · $0.47",
+   "co2e": "19 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_flash",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.15 · $0.47",
+     "co2e": "19 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_27b",
+   "label": "Qwen3.8 27B",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.5 · $3",
+   "co2e": "170 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_27b",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.5 · $3",
+     "co2e": "170 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_nebius_qwen3_8_27b",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.45 · $3",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_8_2_4_t",
+   "label": "Qwen3.8-2.4T",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$2 · $6",
+   "co2e": "210 g",
+   "context_window": 262144,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_8_2_4_t",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$2 · $6",
+     "co2e": "210 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_tensorx_qwen3_8",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$2.5 · $6",
+     "co2e": "230 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "qwen_3_7_plus_eu",
+   "label": "Qwen3.7 Plus • in 🇩🇪",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.276 · $1.1",
+   "co2e": "190 g",
+   "context_window": 991000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "qwen_3_7_plus",
+   "label": "Qwen3.7 Plus",
+   "description": "",
+   "creator": "Qwen",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/591a6792ac80.png",
+   "price": "$0.276 · $1.1",
+   "co2e": "190 g",
+   "context_window": 991000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "qwen_3_7_plus",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.276 · $1.1",
+     "co2e": "190 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "sarvam_105b",
+   "label": "Sarvam 105B",
+   "description": "",
+   "creator": "Sarvam AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/fa36e8529fdf.svg",
+   "price": "$0.0421 · $0.168",
+   "co2e": "44 g",
+   "context_window": 128000,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "sunflower_14_b",
+   "label": "Sunflower Chat",
+   "description": "",
+   "creator": "Sunbird AI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/2508c2fe499b.jpg",
+   "price": "$0.22 · $0.88",
+   "co2e": "57 g",
+   "context_window": 32768,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "apertus_70b_instruct",
+   "label": "Apertus 70B Instruct  • in🇨🇭",
+   "description": "",
+   "creator": "SwissAI",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/406fda214fdf.png",
+   "price": "$0.25 · $2",
+   "co2e": "240 g",
+   "context_window": 65536,
+   "reasoning": false,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "inkling_2_mini",
+   "label": "Inkling 2 Mini",
+   "description": "",
+   "creator": "Thinking Machines Lab",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/f3d03e5a2229.jpg",
+   "price": "$0.075 · $0.3",
+   "co2e": "13 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "inkling",
+   "label": "Inkling",
+   "description": "",
+   "creator": "Thinking Machines Lab",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/f3d03e5a2229.jpg",
+   "price": "$1 · $4.05",
+   "co2e": "90 g",
+   "context_window": 1040000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": []
+  },
+  {
+   "name": "requesty_tencent_mimo_v2_6_pro",
+   "label": "Mimo V2.6 Pro",
+   "description": "",
+   "creator": "Xiaomi",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/f12a1a7ec6be.svg",
+   "price": "$0.435 · $0.87",
+   "co2e": "140 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "requesty_tencent_mimo_v2_6_pro",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.435 · $0.87",
+     "co2e": "140 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "requesty_tencent_mimo_v2_6_flash",
+   "label": "Mimo V2.6 Flash",
+   "description": "",
+   "creator": "Xiaomi",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/f12a1a7ec6be.svg",
+   "price": "$0.14 · $0.28",
+   "co2e": "48 g",
+   "context_window": 1048576,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "requesty_tencent_mimo_v2_6_flash",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.14 · $0.28",
+     "co2e": "48 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "glm_5_4",
+   "label": "GLM-5.4",
+   "description": "",
+   "creator": "Z.ai",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/98385ba57844.svg",
+   "price": "$1.4 · $4.4",
+   "co2e": "130 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "glm_5_4",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$1.4 · $4.4",
+     "co2e": "130 g",
+     "zero_data_retention": false
+    }
+   ]
+  },
+  {
+   "name": "glm_5_3_flash",
+   "label": "GLM 5.3 Flash",
+   "description": "",
+   "creator": "Z.ai",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/98385ba57844.svg",
+   "price": "$0.15 · $0.5",
+   "co2e": "39 g",
+   "context_window": 1040000,
+   "reasoning": true,
+   "inputs": [
+    "text",
+    "image"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "glm_5_3_flash",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$0.15 · $0.5",
+     "co2e": "39 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_melious_glm_5_3_flash",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$0.12 · $0.46",
+     "co2e": "43 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_zai_glm_5_3_flash",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$0.15 · $0.5",
+     "co2e": "58 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_nebius_glm_5_3_flash",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$0.15 · $0.5",
+     "co2e": "45 g",
+     "zero_data_retention": true
+    }
+   ]
+  },
+  {
+   "name": "glm_5_3",
+   "label": "GLM-5.3",
+   "description": "",
+   "creator": "Z.ai",
+   "featured": false,
+   "icon_url": "/talk-assets/model-icons/98385ba57844.svg",
+   "price": "$1.4 · $4.4",
+   "co2e": "140 g",
+   "context_window": 1000000,
+   "reasoning": true,
+   "inputs": [
+    "text"
+   ],
+   "outputs": [
+    "text"
+   ],
+   "regions": [
+    {
+     "name": "glm_5_3",
+     "label": "Global",
+     "country_code": null,
+     "area": null,
+     "price": "$1.4 · $4.4",
+     "co2e": "140 g",
+     "zero_data_retention": false
+    },
+    {
+     "name": "requesty_melious_glm_5_3",
+     "label": "EU",
+     "country_code": null,
+     "area": "EU",
+     "price": "$1.14 · $3.42",
+     "co2e": "96 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_zai_glm_5_3",
+     "label": "Singapore",
+     "country_code": "SG",
+     "area": "Singapore",
+     "price": "$1.4 · $4.4",
+     "co2e": "130 g",
+     "zero_data_retention": true
+    },
+    {
+     "name": "requesty_nebius_glm_5_3",
+     "label": "US",
+     "country_code": "US",
+     "area": "US",
+     "price": "$1.4 · $4.4",
+     "co2e": "100 g",
+     "zero_data_retention": true
+    }
+   ]
+  }
+ ]
+}
