@@ -1,0 +1,1021 @@
+.beyond-accuracy {
+  --talk-body: clamp(
+    var(--gooey-text-base),
+    1.45vw,
+    calc(1.75 * var(--gooey-text-base))
+  );
+  --talk-small: clamp(
+    var(--gooey-text-sm),
+    1.05vw,
+    calc(1.3 * var(--gooey-text-base))
+  );
+  --talk-heading: clamp(
+    var(--gooey-text-2xl),
+    3.6vw,
+    calc(2.2 * var(--gooey-text-2xl))
+  );
+  --talk-display: clamp(
+    calc(1.4 * var(--gooey-text-2xl)),
+    5.4vw,
+    calc(3.2 * var(--gooey-text-2xl))
+  );
+  --talk-gutter: clamp(
+    var(--gooey-space-6),
+    6vw,
+    calc(5 * var(--gooey-space-6))
+  );
+  --talk-gradient: linear-gradient(
+    100deg,
+    var(--gooey-brand),
+    var(--gooey-accent)
+  );
+  /* Match the pane reveal in RecipeWorkspace.css. */
+  --talk-motion: 180ms;
+  --talk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--gooey-ink);
+  background: var(--gooey-bg-page);
+  font-family: var(--gooey-font-ui);
+  font-size: var(--talk-body);
+  line-height: var(--gooey-leading-normal);
+  overflow-x: clip;
+}
+
+/* Font Awesome Free has no regular arrow; the app maps it the same way. */
+.beyond-accuracy .fa-arrow-up-right::before {
+  content: "\f08e";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+}
+
+/* ---------- Layout ---------- */
+
+.talk-section {
+  position: relative;
+  padding: var(--talk-gutter) max(var(--gooey-space-4), 6vw);
+}
+
+.talk-section-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 96rem;
+  margin-inline: auto;
+}
+
+.talk-section[data-section="work"],
+.talk-section[data-section="compare"] {
+  background: var(--gooey-surface-50);
+}
+
+.talk-section[data-section="ecocost"] {
+  background: linear-gradient(
+    180deg,
+    var(--gooey-bg-page),
+    var(--gooey-ok-wash)
+  );
+}
+
+.talk-section[data-section="measure"] {
+  color: var(--gooey-bg-page);
+  background: var(--gooey-ink);
+  overflow: clip;
+}
+
+.talk-section[data-section="measure"]::before {
+  content: "";
+  position: absolute;
+  inset: -30% -10% auto auto;
+  width: 60vw;
+  aspect-ratio: 1;
+  background: radial-gradient(
+    circle,
+    var(--gooey-accent-ring),
+    transparent 65%
+  );
+  pointer-events: none;
+}
+
+.talk-section[data-section="sovereignty"] {
+  background: var(--gooey-ok-wash);
+}
+
+.talk-section:is([data-section="hero"], [data-section="close"]) {
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  overflow: clip;
+  background: var(--gooey-surface-50);
+}
+
+.talk-section:is([data-section="hero"], [data-section="close"])::before,
+.talk-section:is([data-section="hero"], [data-section="close"])::after {
+  content: "";
+  position: absolute;
+  aspect-ratio: 1;
+  pointer-events: none;
+  animation: talk-glow calc(12 * var(--talk-motion)) var(--talk-ease) both;
+}
+
+.talk-section:is([data-section="hero"], [data-section="close"])::before {
+  width: 70vw;
+  right: -22vw;
+  top: -30vw;
+  background: radial-gradient(
+    circle,
+    var(--gooey-accent-ring),
+    transparent 62%
+  );
+}
+
+.talk-section:is([data-section="hero"], [data-section="close"])::after {
+  width: 56vw;
+  left: -24vw;
+  bottom: -28vw;
+  background: radial-gradient(
+    circle,
+    var(--gooey-status-running-bg),
+    transparent 62%
+  );
+}
+
+.talk-stack {
+  display: grid;
+  gap: var(--gooey-space-6);
+}
+
+/* ---------- Type ---------- */
+
+.beyond-accuracy.gooey-ds-page
+  :is(.talk-display, .talk-heading, .talk-subheading) {
+  font-family: var(--gooey-font-heading);
+  line-height: var(--gooey-leading-tight);
+  color: inherit;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.beyond-accuracy .talk-display {
+  font-size: var(--talk-display);
+  letter-spacing: -0.02em;
+}
+
+.beyond-accuracy .talk-heading {
+  font-size: var(--talk-heading);
+  letter-spacing: -0.015em;
+}
+
+.beyond-accuracy .talk-subheading {
+  font-size: calc(1.15 * var(--talk-body));
+  font-weight: var(--gooey-weight-semibold);
+}
+
+.talk-gradient-text {
+  display: block;
+  background: var(--talk-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.talk-eyebrow {
+  display: block;
+  font-size: var(--talk-small);
+  font-weight: var(--gooey-weight-semibold);
+  letter-spacing: var(--gooey-tracking-caps);
+  text-transform: uppercase;
+  color: var(--gooey-brand);
+}
+
+.talk-caption {
+  font-size: var(--talk-small);
+  color: var(--gooey-ink-muted);
+}
+
+.talk-prose {
+  max-width: 62ch;
+  font-size: calc(1.08 * var(--talk-body));
+  color: var(--gooey-ink-muted);
+}
+
+.talk-section-heading {
+  display: grid;
+  gap: var(--gooey-space-3);
+}
+
+.beyond-accuracy a {
+  color: var(--gooey-brand);
+}
+
+.beyond-accuracy :is(a, input, button):focus-visible {
+  outline: 2px solid var(--gooey-brand);
+  outline-offset: var(--gooey-space-1);
+}
+
+.talk-source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  font-size: var(--talk-small);
+  font-weight: var(--gooey-weight-medium);
+  text-decoration: none;
+}
+
+.talk-source i {
+  font-size: 0.75em;
+}
+
+.talk-source:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Shared pieces ---------- */
+
+.talk-card {
+  padding: var(--gooey-space-6);
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-bg-page);
+  color: var(--gooey-ink);
+}
+
+.talk-icon-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.4em;
+  height: 2.4em;
+  border-radius: var(--gooey-radius-md);
+  color: var(--gooey-brand);
+  background: var(--gooey-ok-wash);
+}
+
+.talk-icon-badge-lg {
+  width: 3.2em;
+  height: 3.2em;
+  font-size: 1.2em;
+  color: var(--gooey-ink);
+  background: var(--gooey-status-running);
+}
+
+.talk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gooey-space-2);
+  width: fit-content;
+  padding: var(--gooey-space-1) var(--gooey-space-3);
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-surface-100);
+  color: var(--gooey-ink-muted);
+  font-size: var(--talk-small);
+  font-weight: var(--gooey-weight-semibold);
+  white-space: nowrap;
+}
+
+.talk-chip-ok {
+  color: var(--gooey-status-running-ink);
+  background: var(--gooey-status-running-bg);
+  border-color: var(--gooey-status-running-line);
+}
+
+.talk-chip-missing {
+  color: var(--gooey-status-warn);
+  background: var(--gooey-status-warn-bg);
+  border-color: var(--gooey-status-warn-line);
+}
+
+.talk-callout {
+  display: flex;
+  gap: var(--gooey-space-4);
+  align-items: flex-start;
+  padding: var(--gooey-space-4) var(--gooey-space-5);
+  border-left: 4px solid var(--gooey-brand);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-bg-page);
+}
+
+.talk-callout > i {
+  margin-top: 0.2em;
+  font-size: 1.2em;
+  color: var(--gooey-brand);
+}
+
+/* ---------- Hero and close ---------- */
+
+.talk-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--talk-gutter);
+  align-items: center;
+}
+
+.talk-logo {
+  display: block;
+  width: clamp(7rem, 11vw, 13rem);
+  height: auto;
+}
+
+.talk-byline {
+  font-size: calc(1.1 * var(--talk-body));
+  font-weight: var(--gooey-weight-semibold);
+}
+
+.talk-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gooey-space-2);
+}
+
+.talk-contents a {
+  padding: var(--gooey-space-2) var(--gooey-space-4);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-bg-page);
+  color: var(--gooey-ink);
+  font-size: var(--talk-small);
+  font-weight: var(--gooey-weight-medium);
+  text-decoration: none;
+  transition:
+    border-color var(--talk-motion) var(--talk-ease),
+    color var(--talk-motion) var(--talk-ease);
+}
+
+.talk-contents a:hover {
+  border-color: var(--gooey-brand);
+  color: var(--gooey-brand);
+}
+
+.talk-scorecard {
+  padding: var(--gooey-space-6);
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-bg-page);
+  box-shadow: var(--gooey-shadow-overlay);
+}
+
+.talk-scorecard ul {
+  display: grid;
+  gap: var(--gooey-space-3);
+  margin-top: var(--gooey-space-4);
+}
+
+.talk-scorecard-row {
+  display: grid;
+  grid-template-columns: 1.6em 1fr auto;
+  align-items: center;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-3) var(--gooey-space-4);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-surface-100);
+  font-weight: var(--gooey-weight-semibold);
+}
+
+.talk-scorecard-row > i {
+  color: var(--gooey-brand);
+  text-align: center;
+}
+
+.talk-scorecard-row[data-known="false"] {
+  border: 1px dashed var(--gooey-line-default);
+  background: transparent;
+  color: var(--gooey-ink-muted);
+}
+
+.talk-scorecard-row[data-known="false"] > i {
+  color: var(--gooey-ink-muted);
+}
+
+.talk-close-questions {
+  display: grid;
+  gap: var(--gooey-space-3);
+  padding-left: 1.3em;
+  font-size: calc(1.1 * var(--talk-body));
+}
+
+.talk-close-questions li::marker {
+  color: var(--gooey-brand);
+  font-weight: var(--gooey-weight-bold);
+}
+
+.talk-qr-card {
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-6);
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-bg-page);
+  box-shadow: var(--gooey-shadow-overlay);
+  color: var(--gooey-ink);
+  font-size: calc(1.2 * var(--talk-body));
+  font-weight: var(--gooey-weight-bold);
+  text-decoration: none;
+}
+
+.talk-qr {
+  width: clamp(9rem, 16vw, 18rem);
+  height: auto;
+}
+
+/* ---------- What we build ---------- */
+
+.talk-work-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--gooey-space-6);
+}
+
+.talk-agent-card {
+  display: grid;
+  align-content: start;
+  gap: var(--gooey-space-3);
+  padding: calc(1.5 * var(--gooey-space-6));
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-ink);
+  color: var(--gooey-bg-page);
+  text-decoration: none;
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--talk-motion) var(--talk-ease);
+}
+
+.talk-agent-card::after {
+  content: "";
+  position: absolute;
+  inset: auto -20% -50% auto;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: var(--gooey-radius-full);
+  background: radial-gradient(
+    circle,
+    var(--gooey-accent-ring),
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.beyond-accuracy .talk-agent-card {
+  color: var(--gooey-bg-page);
+}
+
+.talk-agent-card:hover {
+  transform: translateY(calc(-1 * var(--gooey-space-1)));
+}
+
+.talk-agent-card .talk-eyebrow {
+  color: var(--gooey-status-running);
+}
+
+.talk-agent-title {
+  font-family: var(--gooey-font-heading);
+  font-size: var(--talk-heading);
+  line-height: var(--gooey-leading-tight);
+}
+
+.talk-agent-description {
+  max-width: 44ch;
+  font-size: calc(1.05 * var(--talk-body));
+  opacity: 0.85;
+}
+
+.talk-agent-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gooey-space-2);
+  margin-top: var(--gooey-space-3);
+}
+
+.talk-agent-features .talk-chip {
+  color: var(--gooey-bg-page);
+  background: transparent;
+  border-color: var(--gooey-ink-muted);
+}
+
+.talk-work-side {
+  display: grid;
+  gap: var(--gooey-space-6);
+}
+
+.talk-tool-card {
+  display: flex;
+  gap: var(--gooey-space-4);
+  align-items: flex-start;
+  text-decoration: none;
+  transition: border-color var(--talk-motion) var(--talk-ease);
+}
+
+.beyond-accuracy .talk-tool-card {
+  color: var(--gooey-ink);
+}
+
+.talk-tool-card:hover {
+  border-color: var(--gooey-brand);
+}
+
+.talk-tool-title {
+  display: block;
+  font-family: var(--gooey-font-heading);
+  font-size: calc(1.2 * var(--talk-body));
+}
+
+.talk-tool-description {
+  display: block;
+  margin-top: var(--gooey-space-1);
+  color: var(--gooey-ink-muted);
+  font-size: var(--talk-small);
+}
+
+.talk-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gooey-space-6);
+  margin: 0;
+  padding-top: var(--gooey-space-6);
+  border-top: 1px solid var(--gooey-line-soft);
+}
+
+.talk-stat dd {
+  display: grid;
+  gap: var(--gooey-space-2);
+  color: var(--gooey-ink-muted);
+  font-size: var(--talk-small);
+}
+
+.talk-stat-value {
+  font-family: var(--gooey-font-heading);
+  font-size: calc(1.2 * var(--talk-heading));
+  font-weight: var(--gooey-weight-regular);
+  line-height: 1;
+  background: var(--talk-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- The leaderboard ---------- */
+
+.talk-statement footer .talk-source {
+  color: var(--gooey-status-running);
+  margin-top: var(--gooey-space-3);
+}
+
+.talk-measure .talk-prose {
+  color: var(--gooey-line-default);
+}
+
+.talk-columns-graphic {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gooey-space-4);
+}
+
+.talk-columns-graphic li {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  gap: var(--gooey-space-2);
+  padding: var(--gooey-space-5);
+  border: 1px solid var(--gooey-ink-muted);
+  border-radius: var(--gooey-radius-lg);
+}
+
+.talk-columns-graphic li > i {
+  font-size: 1.4em;
+  color: var(--gooey-line-strong);
+}
+
+.talk-columns-graphic .talk-caption {
+  color: var(--gooey-line-strong);
+}
+
+.talk-columns-graphic li[data-ranked="true"] {
+  border-color: var(--gooey-status-running);
+  background: color-mix(in srgb, var(--gooey-accent) 16%, transparent);
+}
+
+.talk-columns-graphic li[data-ranked="true"] > i,
+.talk-columns-graphic li[data-ranked="true"] .talk-caption {
+  color: var(--gooey-status-running);
+}
+
+.talk-column-bars {
+  display: grid;
+  gap: var(--gooey-space-2);
+  margin-top: var(--gooey-space-3);
+}
+
+.talk-column-bars span {
+  height: var(--gooey-space-3);
+  border: 1px dashed var(--gooey-ink-muted);
+  border-radius: var(--gooey-radius-full);
+}
+
+[data-ranked="true"] .talk-column-bars span {
+  border: 0;
+  background: var(--talk-gradient);
+  transform-origin: left center;
+}
+
+[data-ranked="true"] .talk-column-bars span:nth-child(2) {
+  width: 82%;
+}
+
+[data-ranked="true"] .talk-column-bars span:nth-child(3) {
+  width: 64%;
+}
+
+/* ---------- EcoCost ---------- */
+
+.talk-eco-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--talk-gutter);
+  align-items: start;
+}
+
+.talk-eco-panel {
+  background: var(--gooey-bg-page);
+  box-shadow: var(--gooey-shadow-overlay);
+}
+
+/* EcoModal.css sizes the widget for a dialog; enlarge it for a projector. */
+@media (min-width: 1600px) {
+  .talk-eco-panel {
+    zoom: 1.3;
+  }
+}
+
+.talk-callout p {
+  font-size: var(--talk-small);
+  color: var(--gooey-ink-muted);
+}
+
+.talk-segmented {
+  display: grid;
+  gap: var(--gooey-space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.talk-segmented legend {
+  float: none;
+  margin-bottom: var(--gooey-space-2);
+}
+
+.talk-segmented label {
+  display: flex;
+  align-items: center;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-4) var(--gooey-space-5);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-md);
+  background: var(--gooey-bg-page);
+  cursor: pointer;
+  transition:
+    border-color var(--talk-motion) var(--talk-ease),
+    box-shadow var(--talk-motion) var(--talk-ease);
+}
+
+.talk-segmented input {
+  accent-color: var(--gooey-brand);
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+}
+
+.talk-segmented label:has(input:checked) {
+  border-color: var(--gooey-brand);
+  box-shadow: 0 0 0 3px var(--gooey-accent-ring);
+}
+
+.talk-segmented-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.talk-segmented-inline legend {
+  width: 100%;
+}
+
+.talk-segmented-inline label {
+  padding: var(--gooey-space-2) var(--gooey-space-5);
+  border-radius: var(--gooey-radius-full);
+}
+
+/* ---------- Sovereignty ---------- */
+
+.talk-quote {
+  position: relative;
+  display: grid;
+  gap: var(--gooey-space-4);
+  padding: calc(1.5 * var(--gooey-space-6));
+  border-radius: var(--gooey-radius-lg);
+  background: var(--gooey-ink);
+  color: var(--gooey-bg-page);
+}
+
+.talk-quote > i {
+  font-size: 2em;
+  color: var(--gooey-status-running);
+}
+
+.talk-quote p {
+  max-width: 58ch;
+  font-family: var(--gooey-font-heading);
+  font-size: calc(1.35 * var(--talk-body));
+  line-height: var(--gooey-leading-tight);
+}
+
+.talk-quote .talk-caption {
+  color: var(--gooey-line-strong);
+}
+
+.talk-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gooey-space-6);
+}
+
+.talk-pillar {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--gooey-space-3);
+  overflow: hidden;
+}
+
+.talk-pillar-index {
+  position: absolute;
+  top: var(--gooey-space-3);
+  right: var(--gooey-space-5);
+  font-family: var(--gooey-font-heading);
+  font-size: calc(1.6 * var(--talk-heading));
+  line-height: 1;
+  color: var(--gooey-ok-wash);
+}
+
+/* ---------- Try it ---------- */
+
+.talk-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--gooey-space-6);
+}
+
+.talk-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gooey-space-3);
+  padding: var(--gooey-space-2) var(--gooey-space-5) var(--gooey-space-2)
+    var(--gooey-space-3);
+  border: 1px solid var(--gooey-line-default);
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-bg-page);
+  font-weight: var(--gooey-weight-semibold);
+  cursor: pointer;
+}
+
+.talk-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.talk-switch-track {
+  position: relative;
+  width: 2.6em;
+  height: 1.5em;
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-line-default);
+  transition: background var(--talk-motion) var(--talk-ease);
+}
+
+.talk-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 0.15em;
+  left: 0.15em;
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: var(--gooey-radius-full);
+  background: var(--gooey-bg-page);
+  transition: transform var(--talk-motion) var(--talk-ease);
+}
+
+.talk-switch input:checked + .talk-switch-track {
+  background: var(--gooey-brand);
+}
+
+.talk-switch input:checked + .talk-switch-track::after {
+  transform: translateX(1.1em);
+}
+
+.talk-switch:has(input:focus-visible) {
+  outline: 2px solid var(--gooey-brand);
+  outline-offset: var(--gooey-space-1);
+}
+
+.talk-model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--gooey-space-6);
+}
+
+.talk-model-card {
+  display: grid;
+  align-content: start;
+  gap: var(--gooey-space-4);
+  animation: talk-enter calc(2 * var(--talk-motion)) var(--talk-ease) both;
+}
+
+.talk-model-card[hidden] {
+  display: none;
+}
+
+.talk-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gooey-space-3);
+}
+
+.talk-model-head h3 {
+  flex: 1;
+}
+
+.talk-model-facts {
+  display: grid;
+}
+
+.talk-model-facts > div {
+  padding-block: var(--gooey-space-3);
+  border-top: 1px solid var(--gooey-line-soft);
+}
+
+.talk-model-facts dt {
+  font-size: var(--talk-small);
+  font-weight: var(--gooey-weight-medium);
+  color: var(--gooey-ink-muted);
+}
+
+.talk-model-facts dd {
+  margin: 0;
+}
+
+/* ---------- Presenter window ---------- */
+
+.talk-presenter {
+  --talk-heading: var(--gooey-text-2xl);
+  --talk-body: var(--gooey-text-lg);
+  --talk-small: var(--gooey-text-md);
+  display: grid;
+  align-content: start;
+  gap: var(--gooey-space-4);
+  min-height: 100dvh;
+  padding: var(--gooey-space-6);
+}
+
+.talk-presenter .talk-timer {
+  font-family: var(--gooey-font-mono);
+  font-size: var(--gooey-text-2xl);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- One-time entrance motion ---------- */
+
+.talk-section-content:not(.talk-entered)
+  :is(
+    .talk-section-heading,
+    .talk-work-grid,
+    .talk-stats,
+    .talk-statement,
+    .talk-columns-graphic li,
+    .talk-eco-layout,
+    .talk-quote,
+    .talk-pillar,
+    .talk-scorecard-row,
+    .talk-hero-copy,
+    .talk-qr-card
+  ) {
+  opacity: 0;
+}
+
+.talk-entered
+  :is(
+    .talk-section-heading,
+    .talk-work-grid,
+    .talk-stats,
+    .talk-statement,
+    .talk-eco-layout,
+    .talk-quote,
+    .talk-hero-copy,
+    .talk-qr-card
+  ) {
+  animation: talk-enter calc(4 * var(--talk-motion)) var(--talk-ease) both;
+}
+
+.talk-entered :is(.talk-work-grid, .talk-eco-layout, .talk-qr-card) {
+  animation-delay: calc(0.8 * var(--talk-motion));
+}
+
+.talk-entered .talk-stats {
+  animation-delay: calc(1.6 * var(--talk-motion));
+}
+
+.talk-entered .talk-scorecard-row {
+  animation: talk-slide calc(4 * var(--talk-motion)) var(--talk-ease) both;
+}
+
+.talk-entered :is(.talk-columns-graphic li, .talk-pillar) {
+  animation: talk-enter calc(4 * var(--talk-motion)) var(--talk-ease) both;
+}
+
+.talk-entered :is(.talk-columns-graphic li, .talk-pillar):nth-child(2) {
+  animation-delay: calc(1 * var(--talk-motion));
+}
+
+.talk-entered :is(.talk-columns-graphic li, .talk-pillar):nth-child(3) {
+  animation-delay: calc(2 * var(--talk-motion));
+}
+
+.talk-entered .talk-columns-graphic li:nth-child(4) {
+  animation-delay: calc(3 * var(--talk-motion));
+}
+
+.talk-entered [data-ranked="true"] .talk-column-bars span {
+  animation: talk-bar calc(5 * var(--talk-motion)) var(--talk-ease) both;
+  animation-delay: calc(3 * var(--talk-motion));
+}
+
+@keyframes talk-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--gooey-space-6));
+  }
+}
+
+@keyframes talk-slide {
+  from {
+    opacity: 0;
+    transform: translateX(var(--gooey-space-6));
+  }
+}
+
+@keyframes talk-bar {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes talk-glow {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* ---------- Smaller screens ---------- */
+
+@media (max-width: 1100px) {
+  .talk-hero,
+  .talk-work-grid,
+  .talk-eco-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .talk-columns-graphic {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .talk-stats,
+  .talk-pillars,
+  .talk-columns-graphic {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .talk-scorecard-row {
+    grid-template-columns: 1.6em 1fr;
+  }
+
+  .talk-scorecard-row .talk-chip {
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beyond-accuracy *,
+  .beyond-accuracy *::before,
+  .beyond-accuracy *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .talk-section-content:not(.talk-entered) * {
+    opacity: 1 !important;
+  }
+}

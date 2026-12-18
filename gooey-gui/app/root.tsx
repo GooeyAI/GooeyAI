@@ -10,6 +10,7 @@ import {
   Scripts,
   ScrollRestoration,
   useLoaderData,
+  useMatches,
   useRouteError,
 } from "@remix-run/react";
 import { captureRemixErrorBoundaryError } from "@sentry/remix";
@@ -22,19 +23,7 @@ import settings from "./settings";
 import fontAwesomeFreeStyles from "~/styles/fontawesome-free.css";
 import type { ReactNode } from "react";
 
-export const links: LinksFunction = () => [
-  ...globalProgressStyles(),
-  {
-    rel: "icon",
-    href: "/favicon.ico",
-    media: "(prefers-color-scheme: light)",
-  },
-  {
-    rel: "icon",
-    href: "/favicon-dark.ico",
-    media: "(prefers-color-scheme: dark)",
-  },
-];
+export const links: LinksFunction = globalProgressStyles;
 
 declare global {
   interface Window {
@@ -60,20 +49,7 @@ export default function App() {
   const { ENV } = useLoaderData<typeof loader>();
   return (
     <Scaffold ENV={ENV}>
-      <div
-        id="portal"
-        style={{ position: "fixed", left: 0, top: 0, zIndex: 9999 }}
-      />
-      <script
-        // load client side env vars
-        dangerouslySetInnerHTML={{
-          __html: `window.ENV = ${JSON.stringify(ENV)};`,
-        }}
-      />
-      <HydrationUtilsPreRender />
       <Outlet />
-      <HydrationUtilsPostRender />
-      <ScrollRestoration />
     </Scaffold>
   );
 }
@@ -86,6 +62,22 @@ function Scaffold({
   ENV?: Partial<typeof settings>;
 }) {
   useGlobalProgress();
+  const standalone = useMatches().some(({ handle }) => handle?.standalone);
+  let faviconBase = "";
+  let icons;
+  let content = children;
+  if (standalone) {
+    faviconBase = "/talk-assets";
+  } else {
+    if (ENV?.FONTAWESOME_KIT_URL) {
+      icons = <script src={ENV.FONTAWESOME_KIT_URL} crossOrigin="anonymous" />;
+    } else {
+      icons = <link rel="stylesheet" href={fontAwesomeFreeStyles} />;
+    }
+    if (ENV) {
+      content = <AppSupport ENV={ENV}>{children}</AppSupport>;
+    }
+  }
 
   return (
     <html lang="en">
@@ -94,21 +86,51 @@ function Scaffold({
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <Meta />
         <Links />
-        {ENV?.FONTAWESOME_KIT_URL ? (
-          <script
-            src={ENV.FONTAWESOME_KIT_URL}
-            crossOrigin="anonymous"
-          ></script>
-        ) : (
-          <link rel="stylesheet" href={fontAwesomeFreeStyles} />
-        )}
+        <link
+          rel="icon"
+          href={`${faviconBase}/favicon.ico`}
+          media="(prefers-color-scheme: light)"
+        />
+        <link
+          rel="icon"
+          href={`${faviconBase}/favicon-dark.ico`}
+          media="(prefers-color-scheme: dark)"
+        />
+        {icons}
       </head>
       <body>
-        {children}
+        {content}
         <Scripts />
-        <LiveReload />
+        {!standalone && <LiveReload />}
       </body>
     </html>
+  );
+}
+
+function AppSupport({
+  children,
+  ENV,
+}: {
+  children?: ReactNode;
+  ENV: Partial<typeof settings>;
+}) {
+  return (
+    <>
+      <div
+        id="portal"
+        style={{ position: "fixed", left: 0, top: 0, zIndex: 9999 }}
+      />
+      <script
+        // load client side env vars
+        dangerouslySetInnerHTML={{
+          __html: `window.ENV = ${JSON.stringify(ENV)};`,
+        }}
+      />
+      <HydrationUtilsPreRender />
+      {children}
+      <HydrationUtilsPostRender />
+      <ScrollRestoration />
+    </>
   );
 }
 

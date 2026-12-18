@@ -88,8 +88,6 @@ export function EcoModal({
   cost_note: string;
   onClose: () => void;
 }) {
-  const [stepIdx, setStepIdx] = useState(0);
-  const runs = RUN_STEPS[stepIdx];
   const contentRef = useRef<HTMLDivElement>(null);
   useSwipeDownToClose(contentRef, onClose);
 
@@ -103,13 +101,6 @@ export function EcoModal({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
-
-  const g = eco_cost.co2e_grams * runs;
-  const ml = eco_cost.water_ml * runs;
-  const mlDataCenter = eco_cost.water_data_center_ml * runs;
-  const wh = eco_cost.energy_wh * runs;
-  const water = waterEquivalent(ml);
-  const energy = energyEquivalent(wh);
 
   const modal = (
     <div
@@ -177,169 +168,7 @@ export function EcoModal({
           </div>
 
           <div className="gooey-eco-modal-body">
-            <div className="gooey-eco-headline">
-              <div className="gooey-eco-stat">
-                <div className="gooey-eco-stat-label">
-                  Total cost{" "}
-                  <HelpTip
-                    content={<CostNote note={cost_note} />}
-                    label="How the cost adds up"
-                  />
-                </div>
-                <div className="gooey-eco-stat-value">
-                  {eco_cost.run_cost_usd == null
-                    ? eco_cost.run_cost
-                    : formatUsd(eco_cost.run_cost_usd * runs)}
-                </div>
-                {eco_cost.models.map((m) => (
-                  <div key={m.model_id} className="gooey-eco-stat-model">
-                    <div className="gooey-eco-stat-model-name">{m.label}</div>
-                    <div className="gooey-eco-stat-model-tokens">
-                      {formatTokens(m.input_tokens * runs)} in
-                      {m.cached_input_tokens > 0 &&
-                        ` (${formatTokens(m.cached_input_tokens * runs)} cached)`}{" "}
-                      · {formatTokens(m.output_tokens * runs)} out tokens
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="gooey-eco-stat">
-                <div className="gooey-eco-stat-label">Eco cost</div>
-                <div className="gooey-eco-stat-value gooey-eco-green">
-                  {formatGrams(g)}{" "}
-                  <span className="gooey-eco-unit">
-                    CO<sub>2</sub>e
-                  </span>
-                </div>
-                <div className="gooey-eco-stat-range">
-                  range {formatGrams(eco_cost.co2e_min * runs)} –{" "}
-                  {formatGrams(eco_cost.co2e_max * runs)}
-                </div>
-              </div>
-            </div>
-
-            <div className="gooey-eco-slider">
-              <label htmlFor="gooey-eco-runs">
-                <span className="gooey-eco-slider-unit">
-                  Conversation turns
-                </span>
-                <HelpTip
-                  content={<ScaleTable runs={runs} />}
-                  label="What the scale counts"
-                />
-              </label>
-              <div className="gooey-eco-slider-track">
-                <input
-                  id="gooey-eco-runs"
-                  type="range"
-                  min={0}
-                  max={RUN_STEPS.length - 1}
-                  step={1}
-                  value={stepIdx}
-                  onChange={(e) => setStepIdx(Number(e.target.value))}
-                  aria-valuetext={`${formatRuns(runs)} conversation turns`}
-                  // the page form re-submits on any change that bubbles to it
-                  data-submit-disabled=""
-                  style={
-                    {
-                      "--pct": `${stepFraction(runs) * 100}%`,
-                    } as React.CSSProperties
-                  }
-                />
-                <div className="gooey-eco-slider-ticks" aria-hidden="true">
-                  {RUN_TICKS.map((n) => (
-                    <span
-                      key={n}
-                      // centred under the thumb, which is 18px wide
-                      style={{
-                        left: `calc(9px + ${stepFraction(n) * 100}% - ${stepFraction(n) * 18}px)`,
-                      }}
-                    >
-                      {formatRuns(n)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              {/* Sized to the widest count so the track never resizes mid-drag. */}
-              <output
-                htmlFor="gooey-eco-runs"
-                className="gooey-eco-slider-value"
-              >
-                <span aria-hidden="true" className="gooey-eco-slider-sizer">
-                  500k
-                </span>
-                <span>{formatRuns(runs)}</span>
-              </output>
-            </div>
-
-            <h3 className="gooey-eco-h3">Environmental impact</h3>
-            <div className="gooey-eco-tiles">
-              <Tile
-                icon="fa-solid fa-cloud"
-                tone="ink"
-                value={formatGrams(g)}
-                unit={
-                  <>
-                    CO<sub>2</sub>e
-                  </>
-                }
-                line1={carbonEquivalent(g)}
-              />
-              <Tile
-                icon="fa-solid fa-droplet"
-                tone="blue"
-                value={`≈ ${water.value}`}
-                unit={water.unit}
-                line1="estimated water footprint"
-                line2={`${formatMl(mlDataCenter)} cooling · ${formatMl(ml - mlDataCenter)} power plants`}
-              />
-              <Tile
-                icon="fa-solid fa-bolt"
-                tone="amber"
-                value={energy.value}
-                unit={energy.unit}
-                line1={energy.caption}
-                line2={`${formatWh(wh)} at the meter`}
-              />
-            </div>
-
-            {eco_cost.region && <RegionBlock region={eco_cost.region} />}
-
-            <div className="gooey-eco-foot">
-              {/* ecocost's reason codes, most important first */}
-              <Tip
-                content={
-                  <>
-                    <div className="gooey-eco-reasons-title">
-                      Why the range is wide
-                    </div>
-                    <ul className="gooey-eco-reasons">
-                      {eco_cost.reasons.map((r) => (
-                        <li key={r}>{REASON_TEXT[r] ?? r}</li>
-                      ))}
-                    </ul>
-                  </>
-                }
-                disabled={!eco_cost.reasons.length}
-              >
-                <span
-                  className={`gooey-eco-pill gooey-eco-pill-${eco_cost.confidence}`}
-                  tabIndex={eco_cost.reasons.length ? 0 : undefined}
-                >
-                  <i className="fa-regular fa-circle-info" />
-                  <span>{eco_cost.confidence} confidence</span>
-                </span>
-              </Tip>
-              <a
-                href={eco_cost.methodology_url}
-                target="_blank"
-                rel="noreferrer"
-                className="gooey-eco-card-link"
-              >
-                How this is estimated{" "}
-                <i className="fa-regular fa-arrow-up-right" />
-              </a>
-            </div>
+            <EcoImpactPanel eco_cost={eco_cost} cost_note={cost_note} />
           </div>
         </div>
       </div>
@@ -348,6 +177,190 @@ export function EcoModal({
 
   if (typeof document === "undefined") return null;
   return ReactDOM.createPortal(modal, document.body);
+}
+
+/**
+ * The modal's figures, also shown inline: cost and CO2e, a runs slider that
+ * scales every figure, the resource tiles, the region's grid and the
+ * estimate's confidence.
+ */
+export function EcoImpactPanel({
+  eco_cost,
+  cost_note,
+}: {
+  eco_cost: EcoLabelProps;
+  cost_note: string;
+}) {
+  const [stepIdx, setStepIdx] = useState(0);
+  const runs = RUN_STEPS[stepIdx];
+  const g = eco_cost.co2e_grams * runs;
+  const ml = eco_cost.water_ml * runs;
+  const mlDataCenter = eco_cost.water_data_center_ml * runs;
+  const wh = eco_cost.energy_wh * runs;
+  const water = waterEquivalent(ml);
+  const energy = energyEquivalent(wh);
+
+  return (
+    <>
+      <div className="gooey-eco-headline">
+        <div className="gooey-eco-stat">
+          <div className="gooey-eco-stat-label">
+            Total cost{" "}
+            <HelpTip
+              content={<CostNote note={cost_note} />}
+              label="How the cost adds up"
+            />
+          </div>
+          <div className="gooey-eco-stat-value">
+            {eco_cost.run_cost_usd == null
+              ? eco_cost.run_cost
+              : formatUsd(eco_cost.run_cost_usd * runs)}
+          </div>
+          {eco_cost.models.map((m) => (
+            <div key={m.model_id} className="gooey-eco-stat-model">
+              <div className="gooey-eco-stat-model-name">{m.label}</div>
+              <div className="gooey-eco-stat-model-tokens">
+                {formatTokens(m.input_tokens * runs)} in
+                {m.cached_input_tokens > 0 &&
+                  ` (${formatTokens(m.cached_input_tokens * runs)} cached)`}{" "}
+                · {formatTokens(m.output_tokens * runs)} out tokens
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="gooey-eco-stat">
+          <div className="gooey-eco-stat-label">Eco cost</div>
+          <div className="gooey-eco-stat-value gooey-eco-green">
+            {formatGrams(g)}{" "}
+            <span className="gooey-eco-unit">
+              CO<sub>2</sub>e
+            </span>
+          </div>
+          <div className="gooey-eco-stat-range">
+            range {formatGrams(eco_cost.co2e_min * runs)} –{" "}
+            {formatGrams(eco_cost.co2e_max * runs)}
+          </div>
+        </div>
+      </div>
+
+      <div className="gooey-eco-slider">
+        <label htmlFor="gooey-eco-runs">
+          <span className="gooey-eco-slider-unit">Conversation turns</span>
+          <HelpTip
+            content={<ScaleTable runs={runs} />}
+            label="What the scale counts"
+          />
+        </label>
+        <div className="gooey-eco-slider-track">
+          <input
+            id="gooey-eco-runs"
+            type="range"
+            min={0}
+            max={RUN_STEPS.length - 1}
+            step={1}
+            value={stepIdx}
+            onChange={(e) => setStepIdx(Number(e.target.value))}
+            aria-valuetext={`${formatRuns(runs)} conversation turns`}
+            // the page form re-submits on any change that bubbles to it
+            data-submit-disabled=""
+            style={
+              {
+                "--pct": `${stepFraction(runs) * 100}%`,
+              } as React.CSSProperties
+            }
+          />
+          <div className="gooey-eco-slider-ticks" aria-hidden="true">
+            {RUN_TICKS.map((n) => (
+              <span
+                key={n}
+                // centred under the thumb, which is 18px wide
+                style={{
+                  left: `calc(9px + ${stepFraction(n) * 100}% - ${stepFraction(n) * 18}px)`,
+                }}
+              >
+                {formatRuns(n)}
+              </span>
+            ))}
+          </div>
+        </div>
+        {/* Sized to the widest count so the track never resizes mid-drag. */}
+        <output htmlFor="gooey-eco-runs" className="gooey-eco-slider-value">
+          <span aria-hidden="true" className="gooey-eco-slider-sizer">
+            500k
+          </span>
+          <span>{formatRuns(runs)}</span>
+        </output>
+      </div>
+
+      <h3 className="gooey-eco-h3">Environmental impact</h3>
+      <div className="gooey-eco-tiles">
+        <Tile
+          icon="fa-solid fa-cloud"
+          tone="ink"
+          value={formatGrams(g)}
+          unit={
+            <>
+              CO<sub>2</sub>e
+            </>
+          }
+          line1={carbonEquivalent(g)}
+        />
+        <Tile
+          icon="fa-solid fa-droplet"
+          tone="blue"
+          value={`≈ ${water.value}`}
+          unit={water.unit}
+          line1="estimated water footprint"
+          line2={`${formatMl(mlDataCenter)} cooling · ${formatMl(ml - mlDataCenter)} power plants`}
+        />
+        <Tile
+          icon="fa-solid fa-bolt"
+          tone="amber"
+          value={energy.value}
+          unit={energy.unit}
+          line1={energy.caption}
+          line2={`${formatWh(wh)} at the meter`}
+        />
+      </div>
+
+      {eco_cost.region && <RegionBlock region={eco_cost.region} />}
+
+      <div className="gooey-eco-foot">
+        {/* ecocost's reason codes, most important first */}
+        <Tip
+          content={
+            <>
+              <div className="gooey-eco-reasons-title">
+                Why the range is wide
+              </div>
+              <ul className="gooey-eco-reasons">
+                {eco_cost.reasons.map((r) => (
+                  <li key={r}>{REASON_TEXT[r] ?? r}</li>
+                ))}
+              </ul>
+            </>
+          }
+          disabled={!eco_cost.reasons.length}
+        >
+          <span
+            className={`gooey-eco-pill gooey-eco-pill-${eco_cost.confidence}`}
+            tabIndex={eco_cost.reasons.length ? 0 : undefined}
+          >
+            <i className="fa-regular fa-circle-info" />
+            <span>{eco_cost.confidence} confidence</span>
+          </span>
+        </Tip>
+        <a
+          href={eco_cost.methodology_url}
+          target="_blank"
+          rel="noreferrer"
+          className="gooey-eco-card-link"
+        >
+          How this is estimated <i className="fa-regular fa-arrow-up-right" />
+        </a>
+      </div>
+    </>
+  );
 }
 
 const SWIPE_MS = 200;

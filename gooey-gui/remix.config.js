@@ -36,10 +36,13 @@ module.exports = {
       // A common use for this is catchall _routes.
       // - The first argument is the React Router path to match against
       // - The second is the relative filename of the route handler
+      route("/beyond-accuracy", "beyond-accuracy.tsx");
       for (const path of wixUrls) {
+        if (path.replace(/^\/|\/$/g, "") === "beyond-accuracy") continue;
         route(path, "wix.tsx", { id: "wix-" + path });
       }
       route("/__/health", "health.ts");
+      route("/__/talk/model-picker-options", "talk-model-picker-options.ts");
       route("/__/*", "proxy.tsx");
       route("/__/realtime/*", "realtime.tsx");
       route("*", "app.tsx", { id: "app" });

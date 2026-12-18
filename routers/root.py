@@ -112,6 +112,14 @@ async def favicon_dark():
     return FileResponse("static/favicon-dark.ico")
 
 
+@app.get("/beyond-accuracy")
+async def beyond_accuracy(request: Request):
+    """Direct API-origin requests to the standalone Remix presentation."""
+    frontend = furl(settings.APP_BASE_URL) / "beyond-accuracy"
+    frontend.add(query_params=request.query_params.multi_items())
+    return RedirectResponse(frontend.url)
+
+
 @app.get("/docs")
 async def redoc_html():
     return get_redoc_html(

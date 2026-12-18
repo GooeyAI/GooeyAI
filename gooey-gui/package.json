@@ -16,6 +16,7 @@
     "gooey-gui-serve": "scripts/gooey-gui-serve.js"
   },
   "files": [
+    "app/styles/fonts/*-OFL.txt",
     "build",
     "public"
   ],
