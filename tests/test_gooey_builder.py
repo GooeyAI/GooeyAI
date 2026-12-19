@@ -227,6 +227,31 @@ def test_anyone_can_start_a_thread_from_a_private_builder(
     assert started.state["input_prompt"] == "follow up"
 
 
+def test_logged_out_send_from_an_agent_page_goes_through_login(
+    private_builder, force_authentication, owner
+):
+    from auth.auth_backend import authlocal
+    from daras_ai_v2.base import SUBMIT_AFTER_LOGIN_Q
+
+    workflow = _make_sr(user=owner)
+    anon = AppUser.objects.create(uid="anon-uid", is_anonymous=True, balance=0)
+    authlocal[:] = [anon]
+
+    # an empty panel sends the deployment's own url
+    r = _send(
+        workflow_url=workflow.get_app_url(),
+        builder_run_url=private_builder.get_app_url(),
+    )
+
+    assert r.status_code == 200, r.text
+    link = furl(r.json())
+    assert link.path.segments[0] == "new"
+    assert link.args[SUBMIT_AFTER_LOGIN_Q] == "1"
+    r = client.post(str(link.set(origin=None)), json={}, follow_redirects=False)
+    assert r.is_redirect, r.text
+    assert furl(r.headers["location"]).path == "/login/"
+
+
 def test_other_private_runs_cannot_be_sent_from(
     private_builder, force_authentication, non_admin, owner
 ):
