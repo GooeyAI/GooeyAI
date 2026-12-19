@@ -1,7 +1,7 @@
 import typing
 
 import gooey_gui as gui
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel
 
 from bots.models import Workflow
@@ -229,7 +229,7 @@ class ObjectInpaintingPage(BasePage):
 
         yield "Running Image Segmentation..."
 
-        img_bytes = requests.get(request.input_image).content
+        img_bytes = safe_requests.get(request.input_image).content
 
         padded_img_bytes = resize_img_scale(
             img_bytes,

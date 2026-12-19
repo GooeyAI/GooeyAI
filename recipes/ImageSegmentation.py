@@ -2,7 +2,7 @@ import typing
 
 import PIL
 import numpy as np
-import requests
+from daras_ai_v2 import safe_requests
 import gooey_gui as gui
 from pydantic import BaseModel
 
@@ -201,7 +201,7 @@ class ImageSegmentationPage(BasePage):
             case _:
                 mask_bytes = dis(request.input_image)
 
-        img_bytes = requests.get(request.input_image).content
+        img_bytes = safe_requests.get(request.input_image).content
 
         yield "Thresholding..."
 

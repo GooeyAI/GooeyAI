@@ -1,6 +1,7 @@
 import time
 
 import requests
+from daras_ai_v2 import safe_requests
 import yarl
 
 from daras_ai_v2 import settings
@@ -22,7 +23,7 @@ def sarvam_saaras_asr(
     if not settings.SARVAM_API_KEY:
         raise UserError("Sarvam AI ASR is not configured: missing SARVAM_API_KEY")
 
-    audio_response = requests.get(audio_url)
+    audio_response = safe_requests.get(audio_url)
     raise_for_status(audio_response, is_user_url=True)
 
     result = _sarvam_saaras_batch_asr(

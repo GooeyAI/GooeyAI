@@ -1,6 +1,6 @@
 import base64
 
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel
 
 from daras_ai.image_input import resize_img_scale
@@ -114,7 +114,7 @@ class VCARD(BaseModel):
 
 def vard_img(prop: str, img: str, compress_and_base64: bool, fmt: str = "PNG") -> str:
     if compress_and_base64:
-        r = requests.get(img)
+        r = safe_requests.get(img)
         raise_for_status(r, is_user_url=True)
         downscaled = resize_img_scale(r.content, (400, 400))
         img = base64.b64encode(downscaled).decode()

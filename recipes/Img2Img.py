@@ -1,7 +1,7 @@
 import typing
 
 import gooey_gui as gui
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel
 
 from bots.models import Workflow
@@ -227,7 +227,7 @@ class Img2ImgPage(BasePage):
         else:
             init_images_bytes = []
             for img_url in init_images:
-                r = requests.get(img_url)
+                r = safe_requests.get(img_url)
                 raise_for_status(r, is_user_url=True)
                 init_images_bytes.append(r.content)
             state["output_images"] = yield from img2img(
