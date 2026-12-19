@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
             field=models.BooleanField(
                 db_default=False,
                 default=False,
-                help_text="If set, the integrations API refuses all messages to the bot's web integration",
+                help_text="If set, the bot's web integration replies to every message that it has been disabled, without running the workflow",
             ),
         ),
     ]

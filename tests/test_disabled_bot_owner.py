@@ -9,11 +9,11 @@ from starlette.testclient import TestClient
 from app_users.models import AppUser
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
 from bots.admin import disable_web_integrations, enable_web_integrations
-from bots.models import BotIntegration, Platform
+from bots.models import BotIntegration, Platform, SavedRun, Workflow
 from bots.models.convo_msg import ConvoBlockedStatus
 from daras_ai_v2 import bots
+from daras_ai_v2.bots import WEB_DISABLED_ERROR
 from daras_ai_v2.integrations_tab import web_disabled_setting
-from routers.bots_api import DISABLED_WEB_INTEGRATION_ERROR_MESSAGE
 from server import app
 from workspaces.models import Workspace
 
@@ -67,21 +67,24 @@ def test_stream_rejects_non_web_integration(bi, platform):
     assert not bi.conversations.exists()
 
 
-def test_stream_rejects_disabled_web_integration(bi):
+def test_disabled_web_integration_replies_without_running(bi, owner):
+    sr = SavedRun.objects.create(workflow=Workflow.VIDEO_BOTS, uid=owner.uid)
+    bi.saved_run = sr
     bi.web_disabled = True
     bi.save()
 
     r = client.post(
         "/v3/integrations/stream/",
-        json={"integration_id": bi.api_integration_id(), "input_text": "hi"},
+        json={"integration_id": bi.api_integration_id(), "input_prompt": "hi"},
         follow_redirects=False,
     )
     assert r.is_success, r.text
 
     r = client.get(str(furl(r.headers["Location"]).path), follow_redirects=False)
-    assert r.status_code == 403, r.text
-    assert r.json()["detail"] == DISABLED_WEB_INTEGRATION_ERROR_MESSAGE
-    assert not bi.conversations.exists()
+    assert r.is_success, r.text
+    assert '"type":"conversation_start"' in r.text
+    assert WEB_DISABLED_ERROR in r.text
+    assert list(SavedRun.objects.all()) == [sr]
 
 
 def test_admin_actions_toggle_only_web_integrations(bi, owner):

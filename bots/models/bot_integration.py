@@ -364,7 +364,7 @@ class BotIntegration(models.Model):
     web_disabled = models.BooleanField(
         default=False,
         db_default=False,
-        help_text="If set, the integrations API refuses all messages to the bot's web integration",
+        help_text="If set, the bot's web integration replies to every message that it has been disabled, without running the workflow",
     )
 
     twilio_phone_number = phonenumber_field.modelfields.PhoneNumberField(

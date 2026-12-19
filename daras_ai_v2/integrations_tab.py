@@ -486,12 +486,14 @@ def web_disabled_setting(bi: BotIntegration):
     with col1:
         if bi.web_disabled:
             gui.write("###### Enable")
-            gui.caption("This integration is disabled and refuses all messages.")
+            gui.caption(
+                "This integration is disabled. Users see a message saying so when they chat."
+            )
             label = "▶️ Enable"
         else:
             gui.write("###### Disable")
             gui.caption(
-                "Refuse all messages from the web widget and API. You can enable it again at any time."
+                "Stop answering messages from the web widget and API. You can enable it again at any time."
             )
             label = "🚫 Disable"
     with col2:
