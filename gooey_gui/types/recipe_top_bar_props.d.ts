@@ -91,6 +91,7 @@ export interface RecipeTopBarProps {
   builder_photo_url: string | null;
   usage_href: string | null;
   active_document_tab: ("usage" | "deploy" | "api") | null;
+  page_controls: boolean;
   run_intent: (RunIntent | StopIntent) | null;
   cost_label: string | null;
   cost_href: string | null;

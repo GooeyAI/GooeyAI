@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from bots.admin_links import change_obj_url, open_in_new_tab
-from files.models import FileMetadata, UploadedFile
+from files.models import Artifact, FileMetadata, UploadedFile
 
 
 @admin.register(FileMetadata)
@@ -52,3 +52,28 @@ class UploadedFileAdmin(admin.ModelAdmin):
     @admin.display(description="File URL")
     def f_url_link(self, obj: UploadedFile):
         return open_in_new_tab(obj.f_url, label=obj.f_url)
+
+
+@admin.register(Artifact)
+class ArtifactAdmin(admin.ModelAdmin):
+    list_display = (
+        "__str__",
+        "workspace",
+        "created_by",
+        "workspace_access",
+        "public_access",
+        "updated_at",
+    )
+    list_filter = ("workspace_access", "public_access")
+    search_fields = ("title", "artifact_id")
+    autocomplete_fields = (
+        "workspace",
+        "created_by",
+        "cloned_from",
+        "builder_saved_run",
+    )
+    readonly_fields = ("artifact_id", "app_url", "created_at", "updated_at")
+
+    @admin.display(description="Page")
+    def app_url(self, obj: Artifact):
+        return open_in_new_tab(obj.get_app_url(), label=obj.get_app_url())

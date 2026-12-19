@@ -6,6 +6,7 @@ from daras_ai_v2.workflow_url_input import url_to_runs
 from functions.base_llm_tool import (
     BaseLLMTool,
 )
+from functions.create_artifact_tool import CreateArtifactLLMTool
 from functions.gooey_builder_deploy_tool import DeployWorkflowLLMTool
 from functions.gooey_builder_workflow_tools import (
     WORKFLOW_URL_KEY,
@@ -43,6 +44,7 @@ def get_current_builder_tools(builder_sr: SavedRun) -> dict[str, BaseLLMTool]:
         RunWorkflowLLMTool(page_cls, sr, pr, builder_sr),
         SaveWorkflowLLMTool(page_cls, sr, pr, builder_sr),
         SaveAsNewWorkflowLLMTool(page_cls, sr, pr, builder_sr),
+        CreateArtifactLLMTool(builder_sr),
     ]
     if workflow_url:
         tools += [
