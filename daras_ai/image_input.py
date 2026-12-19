@@ -396,18 +396,26 @@ def _get_gcs_public_media_path(url: str) -> str | None:
     for any other url.
 
     Parsed rather than matched as a substring (like is_user_uploaded_url), so a url
-    can't pass by containing the prefix in its query string. Percent-encoding and dot
-    segments are resolved before checking, so it can't climb out of the folder either.
+    can't pass by containing the prefix in its query string. Percent-encoding is
+    resolved before checking, and a path with dot or empty segments is refused: it
+    could climb out of the folder, and GCS object names are literal, so tidying it up
+    would name a different object.
     """
     if not settings.GCS_PUBLIC_BUCKET_NAME:
         return None
     f = furl(url)
     if f.origin != gcs_v2.GCS_BASE_URL:
         return None
+    # strip the slashes, because join() drops everything before an absolute part
     media_dir = os.path.join(
-        "/", settings.GCS_PUBLIC_BUCKET_NAME, settings.GCS_PUBLIC_MEDIA_PATH, ""
+        "/",
+        settings.GCS_PUBLIC_BUCKET_NAME.strip("/"),
+        settings.GCS_PUBLIC_MEDIA_PATH.strip("/"),
+        "",
     )
-    path = os.path.normpath(unquote(str(f.path)))
+    path = unquote(f.pathstr)
+    if path != os.path.normpath(path):
+        return None
     if not path.startswith(media_dir):
         return None
     return path
