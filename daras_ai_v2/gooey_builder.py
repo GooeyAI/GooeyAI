@@ -474,15 +474,25 @@ def get_builder_runs(
     """
     from daras_ai_v2.workflow_url_input import url_to_runs
 
-    builder_pr = get_default_builder_pr()
     if not builder_run_url:
+        builder_pr = get_default_builder_pr()
         return builder_pr.saved_run, builder_pr
     page_cls, sr, pr = url_to_runs(builder_run_url)
-    if sr.id == builder_pr.saved_run_id:
-        return sr, builder_pr
+    if sr.id == pr.saved_run_id and is_gooey_builder_pr(pr):
+        return sr, pr
     if not page_cls.is_user_authorized_for_run(user, sr, pr):
         raise fastapi.HTTPException(status_code=404)
     return sr, pr
+
+
+def is_gooey_builder_pr(pr: PublishedRun) -> bool:
+    """Whether `pr` is the Builder deployment's published run. False, rather than a 404,
+    when the deployment is unconfigured or missing: continuing a thread needs neither."""
+    if not settings.GOOEY_BUILDER_INTEGRATION_ID:
+        return False
+    return BotIntegration.objects.filter(
+        id=settings.GOOEY_BUILDER_INTEGRATION_ID, published_run=pr
+    ).exists()
 
 
 def url_to_authorized_runs(user: AppUser, url: str) -> tuple[SavedRun, PublishedRun]:

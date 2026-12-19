@@ -252,6 +252,18 @@ def test_logged_out_send_from_an_agent_page_goes_through_login(
     assert furl(r.headers["location"]).path == "/login/"
 
 
+def test_a_thread_continues_without_the_builder_deployment(
+    builder, force_authentication, non_admin
+):
+    source = _make_conversation(builder, user=force_authentication)
+
+    with patch("daras_ai_v2.settings.GOOEY_BUILDER_INTEGRATION_ID", ""):
+        r = _send(builder_run_url=source.get_app_url())
+
+    assert r.status_code == 200, r.text
+    assert _sr_from_url(r.json()).message_thread_id == source.message_thread_id
+
+
 def test_other_private_runs_cannot_be_sent_from(
     private_builder, force_authentication, non_admin, owner
 ):
