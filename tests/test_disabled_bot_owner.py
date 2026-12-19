@@ -45,6 +45,23 @@ def test_stream_rejects_disabled_owner(bi, owner):
     assert not bi.conversations.exists()
 
 
+@pytest.mark.parametrize("platform", [p for p in Platform if p != Platform.WEB])
+def test_stream_rejects_non_web_integration(bi, platform):
+    bi.platform = platform
+    bi.save()
+
+    r = client.post(
+        "/v3/integrations/stream/",
+        json={"integration_id": bi.api_integration_id(), "input_text": "hi"},
+        follow_redirects=False,
+    )
+    assert r.is_success, r.text
+
+    r = client.get(str(furl(r.headers["Location"]).path), follow_redirects=False)
+    assert r.status_code == 404, r.text
+    assert not bi.conversations.exists()
+
+
 def test_msg_handler_skips_disabled_owner(bi, owner, monkeypatch):
     calls = []
     monkeypatch.setattr(bots, "msg_handler_raw", calls.append)

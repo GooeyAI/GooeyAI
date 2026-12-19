@@ -258,8 +258,10 @@ class ApiInterface(BotInterface):
             self.bot_id = api_hashids.decode(request.integration_id)[0]
             bi = BotIntegration.objects.select_related(
                 "created_by", "workspace__created_by"
-            ).get(id=self.bot_id)
+            ).get(id=self.bot_id, platform=Platform.WEB)
         except (IndexError, BotIntegration.DoesNotExist):
+            # non-web integrations (whatsapp, twilio, slack...) get the same 404,
+            # so this endpoint can't be used to run them or to tell them apart
             raise HTTPException(
                 status_code=404,
                 detail=f"Bot Integration with id={request.integration_id} not found",
