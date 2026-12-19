@@ -137,6 +137,7 @@ def test_modal_asr_records_gpu_time(asr_tts_pricing, user):
                 requests=MagicMock(
                     **{"post.return_value.json.return_value": {"text": "hi"}}
                 ),
+                safe_requests=MagicMock(),
                 raise_for_status=MagicMock(),
             ),
             True,
@@ -158,7 +159,7 @@ def test_mansa_is_sent_the_wav_duration(asr_tts_pricing, user):
     mansa = MagicMock()
     mansa.return_value.json.return_value = {"data": {"transcript": "hi"}}
     audio = MagicMock(content=b"\0", status_code=200)
-    with patch("daras_ai_v2.asr.requests.get", return_value=audio):
+    with patch("daras_ai_v2.asr.safe_requests.get", return_value=audio):
         assert asr_run(sr, "mansa", 6, "en", _call_mansa_transcribe=mansa) == "hi"
     assert mansa.call_args.kwargs["json"]["durationSeconds"] == 6
 

@@ -539,6 +539,10 @@ MAX_MESSAGES_PER_DAY_BLOCK = config("MAX_MESSAGES_PER_DAY_BLOCK", 100, cast=int)
 # Cloudflare Worker that executes JavaScript/ESM functions via Dynamic Workers.
 # See functions/executor_cf/ for the worker code and deployment instructions.
 CF_FUNCTIONS_URL = config("CF_FUNCTIONS_URL", "")
+# Cloudflare Worker that makes outbound requests to user-provided urls for us,
+# so they can't reach our private network. See daras_ai_v2/safe_requests.py and
+# egress_proxy_cf/. When empty, those requests are sent directly.
+EGRESS_PROXY_URL = config("EGRESS_PROXY_URL", "")
 # Cloudflare Access service token, checked at the edge before the worker runs.
 CF_ACCESS_CLIENT_ID = config("CF_ACCESS_CLIENT_ID", "")
 CF_ACCESS_CLIENT_SECRET = config("CF_ACCESS_CLIENT_SECRET", "")

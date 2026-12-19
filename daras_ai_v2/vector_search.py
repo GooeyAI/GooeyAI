@@ -30,7 +30,7 @@ from daras_ai.image_input import (
     safe_filename,
     upload_file_from_bytes,
 )
-from daras_ai_v2 import gcs_v2, settings
+from daras_ai_v2 import gcs_v2, safe_requests, settings
 from daras_ai_v2.asr import (
     AsrModels,
     download_youtube_to_wav,
@@ -70,7 +70,6 @@ from daras_ai_v2.redis_cache import redis_lock
 from daras_ai_v2.scraping_proxy import (
     SCRAPING_PROXIES,
     get_scraping_proxy_cert_path,
-    requests_scraping_kwargs,
 )
 from daras_ai_v2.search_ref import (
     SearchReference,
@@ -493,13 +492,13 @@ def doc_url_to_file_metadata(f_url: str) -> FileMetadata:
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:
-            kwargs = requests_scraping_kwargs() | dict(
-                timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC
+            kwargs = dict(
+                use_scraping_proxy=True, timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC
             )
         try:
-            r = requests.head(f_url, **kwargs)
+            r = safe_requests.head(f_url, **kwargs)
             if r.status_code == 405:
-                r = requests.get(f_url, **kwargs, stream=True)
+                r = safe_requests.get(f_url, **kwargs, stream=True)
                 r.close()
             raise_for_status(r)
         except requests.RequestException as e:
@@ -980,8 +979,8 @@ def download_content_bytes(
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:
-            kwargs = requests_scraping_kwargs()
-        r = requests.get(f_url, **kwargs)
+            kwargs = dict(use_scraping_proxy=True)
+        r = safe_requests.get(f_url, **kwargs)
         raise_for_status(r, is_user_url=is_user_url)
     except requests.RequestException as e:
         logger.warning(f"ignore error while downloading {f_url}: {e}")
