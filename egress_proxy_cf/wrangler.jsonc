@@ -13,6 +13,9 @@
   "name": "gooey-egress-proxy",
   "main": "src/server.ts",
   "compatibility_date": "2026-07-08",
+  // Each deployed version otherwise gets its own public workers.dev hostname,
+  // which the Access application above doesn't cover.
+  "preview_urls": false,
   // Without this, a fetch to a hostname in the zone this worker runs on goes
   // straight to that zone's origin server, skipping Cloudflare Access and the
   // WAF. With it, such a fetch is routed like one from the public internet.

@@ -10,16 +10,16 @@
 // To deploy, see wrangler.jsonc in this directory.
 //
 
-// Set on every response from this worker, so the caller can tell it apart
-// from e.g. a Cloudflare Access login page.
-const PROXY_HEADER = "x-gooey-egress-proxy";
 // Set when this worker failed the request itself.
 const ERROR_HEADER = "x-gooey-egress-error";
-// The url that was finally fetched, after redirects.
-const FINAL_URL_HEADER = "x-gooey-final-url";
 // The target's Content-Length. Ours describes this response's own body, which
 // is empty for a HEAD however large the file is.
 const CONTENT_LENGTH_HEADER = "x-gooey-content-length";
+// Set on every response from this worker, so the caller can tell it apart
+// from e.g. a Cloudflare Access login page.
+const PROXY_HEADER = "x-gooey-egress-proxy";
+// The url that was finally fetched, after redirects.
+const FINAL_URL_HEADER = "x-gooey-final-url";
 
 // The callers only download, so nothing else is forwarded.
 const ALLOWED_METHODS = ["GET", "HEAD"];
@@ -48,6 +48,7 @@ export default {
     }
     let response = new Response(upstream.body, upstream);
     response.headers.delete(ERROR_HEADER);
+    response.headers.delete(CONTENT_LENGTH_HEADER);
     response.headers.set(PROXY_HEADER, "1");
     response.headers.set(FINAL_URL_HEADER, upstream.url);
     let contentLength = upstream.headers.get("content-length");
