@@ -18,6 +18,7 @@ from bots.models import (
     Workflow,
 )
 from bots.models.message_thread import MessageThread
+from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.bots import parse_bot_html
 from daras_ai_v2.gooey_builder import save_gooey_builder_msgs
@@ -43,6 +44,23 @@ def video_bots_root(transactional_db):
 def builder(video_bots_root, force_authentication):
     """A configured Builder deployment, with runs never actually executed."""
     pr = _make_published_run(force_authentication, title="builder")
+    bi = BotIntegration.objects.create(
+        platform=Platform.WEB, name="builder", published_run=pr
+    )
+    with (
+        patch("daras_ai_v2.settings.GOOEY_BUILDER_INTEGRATION_ID", bi.id),
+        patch.object(BasePage, "call_runner_task", return_value=None),
+    ):
+        yield pr
+
+
+@pytest.fixture
+def private_builder(video_bots_root, owner):
+    """The Builder deployment as production has it: a private published run, in a
+    workspace the sender is not a member of."""
+    pr = _make_published_run(
+        owner, title="builder", public_access=WorkflowAccessLevel.VIEW_ONLY
+    )
     bi = BotIntegration.objects.create(
         platform=Platform.WEB, name="builder", published_run=pr
     )
@@ -184,6 +202,41 @@ def test_viewer_rerun_of_the_latest_turn_forks(
     assert fork.state["input_prompt"] == "Hi there"
     assert _history(fork) == ["earlier", "earlier reply"]
     assert _snapshot(source) == before
+
+
+def test_anyone_can_start_a_thread_from_a_private_builder(
+    private_builder, force_authentication, non_admin, owner
+):
+    user = force_authentication
+    # a run in a free-tier workspace, which anyone holding its link can view
+    workflow = _make_sr(user=owner)
+
+    # an empty panel sends the deployment's own url
+    r = _send(
+        workflow_url=workflow.get_app_url(),
+        builder_run_url=private_builder.get_app_url(),
+    )
+
+    assert r.status_code == 200, r.text
+    child = _sr_from_url(r.json())
+    assert child.uid == user.uid
+    assert child.surface == SavedRun.Surface.builder_child
+    started = child.parent_builder_saved_run
+    assert started.uid == user.uid
+    assert started.surface == SavedRun.Surface.builder_prompt
+    assert started.state["input_prompt"] == "follow up"
+
+
+def test_other_private_runs_cannot_be_sent_from(
+    private_builder, force_authentication, non_admin, owner
+):
+    other = _make_published_run(
+        owner, title="other", public_access=WorkflowAccessLevel.VIEW_ONLY
+    )
+
+    r = _send(builder_run_url=other.get_app_url())
+
+    assert r.status_code == 404, r.text
 
 
 def test_new_link_requires_login(builder, owner):
@@ -497,7 +550,9 @@ def _make_workflow_child(builder_sr: SavedRun) -> SavedRun:
     )
 
 
-def _make_published_run(user: AppUser, *, title: str) -> PublishedRun:
+def _make_published_run(
+    user: AppUser, *, title: str, public_access: WorkflowAccessLevel | None = None
+) -> PublishedRun:
     return PublishedRun.objects.create_with_version(
         workflow=Workflow.VIDEO_BOTS,
         published_run_id=uuid.uuid4().hex[:12],
@@ -505,6 +560,7 @@ def _make_published_run(user: AppUser, *, title: str) -> PublishedRun:
         user=user,
         workspace=user.get_or_create_personal_workspace()[0],
         title=title,
+        public_access=public_access,
     )
 
 

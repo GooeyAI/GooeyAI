@@ -307,13 +307,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
     if not request.user:
         init_firebase_anonymous_user(request)
 
-    if body.builder_run_url:
-        builder_sr, builder_pr = url_to_authorized_runs(
-            request.user, body.builder_run_url
-        )
-    else:
-        builder_pr = get_default_builder_pr()
-        builder_sr = builder_pr.saved_run
+    builder_sr, builder_pr = get_builder_runs(request.user, body.builder_run_url)
 
     workspace = get_current_workspace(request.user, request.session)
     if builder_sr.error_type == exceptions.InsufficientCredits.__name__:
@@ -465,6 +459,30 @@ def clone_builder_workflow(
     workflow_sr.state.update(workflow_state or {})
     workflow_sr.save()
     return workflow_sr
+
+
+def get_builder_runs(
+    user: AppUser, builder_run_url: str | None
+) -> tuple[SavedRun, PublishedRun]:
+    """The Builder run a send continues, and the published run it is submitted under.
+
+    Every thread starts from the Builder deployment's own run - the panel sends its url
+    while the thread is empty - so anyone may send from it, as from no url at all. Its
+    published run is kept private, so checking it like any other run refused everyone
+    outside the Builder's workspace. Any other run is someone's thread, sent from only by
+    someone who could view it.
+    """
+    from daras_ai_v2.workflow_url_input import url_to_runs
+
+    builder_pr = get_default_builder_pr()
+    if not builder_run_url:
+        return builder_pr.saved_run, builder_pr
+    page_cls, sr, pr = url_to_runs(builder_run_url)
+    if sr.id == builder_pr.saved_run_id:
+        return sr, builder_pr
+    if not page_cls.is_user_authorized_for_run(user, sr, pr):
+        raise fastapi.HTTPException(status_code=404)
+    return sr, pr
 
 
 def url_to_authorized_runs(user: AppUser, url: str) -> tuple[SavedRun, PublishedRun]:
