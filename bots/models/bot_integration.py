@@ -444,6 +444,12 @@ class BotIntegration(models.Model):
         help_text="If set, the bot will stream messages to the frontend",
     )
 
+    is_disabled = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="If set, the bot replies to every message and call that it has been disabled, without running the workflow",
+    )
+
     disable_rate_limits = models.BooleanField(default=False)
 
     public_visibility = models.IntegerField(

@@ -14,7 +14,11 @@ from twilio.twiml.voice_response import VoiceResponse, Gather
 from bots.models import Conversation, BotIntegration, SavedRun
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import normalised_lang_in_collection
-from daras_ai_v2.bots import BotIntegrationLookupFailed, msg_handler
+from daras_ai_v2.bots import (
+    BOT_DISABLED_ERROR,
+    BotIntegrationLookupFailed,
+    msg_handler,
+)
 from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.fastapi_tricks import (
     fastapi_request_urlencoded_body,
@@ -79,6 +83,11 @@ def twilio_voice_call(
         return twiml_response(resp)
 
     bi = bot.bi
+
+    if bi.is_disabled:
+        resp = VoiceResponse()
+        resp.say(BOT_DISABLED_ERROR)
+        return twiml_response(resp)
 
     initial_text = bi.twilio_initial_text.strip()
     initial_audio_url = bi.twilio_initial_audio_url.strip()

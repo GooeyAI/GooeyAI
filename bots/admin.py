@@ -150,6 +150,18 @@ def create_personal_channels(modeladmin, request, queryset):
     )
 
 
+@admin.action(description="Disable selected bot integrations")
+def disable_bot_integrations(modeladmin, request, queryset):
+    count = queryset.update(is_disabled=True)
+    modeladmin.message_user(request, f"Disabled {count} bot integrations.")
+
+
+@admin.action(description="Enable selected bot integrations")
+def enable_bot_integrations(modeladmin, request, queryset):
+    count = queryset.update(is_disabled=False)
+    modeladmin.message_user(request, f"Enabled {count} bot integrations.")
+
+
 class BotIntegrationAnalysisRunInline(admin.TabularInline):
     model = BotIntegrationAnalysisRun
     autocomplete_fields = ["saved_run", "published_run"]
@@ -206,7 +218,7 @@ class BotIntegrationAdmin(GooeyModelAdmin):
         "published_run",
         "has_analysis_runs",
     ]
-    list_filter = ["platform"]
+    list_filter = ["platform", "is_disabled"]
 
     form = BotIntegrationAdminForm
 
@@ -310,6 +322,7 @@ class BotIntegrationAdmin(GooeyModelAdmin):
             "Settings",
             {
                 "fields": [
+                    "is_disabled",
                     "streaming_enabled",
                     "show_feedback_buttons",
                     "ask_detailed_feedback",
@@ -320,7 +333,11 @@ class BotIntegrationAdmin(GooeyModelAdmin):
         ),
     ]
 
-    actions = [create_personal_channels]
+    actions = [
+        create_personal_channels,
+        disable_bot_integrations,
+        enable_bot_integrations,
+    ]
 
     @admin.display(description="Messages")
     def view_messsages(self, bi: BotIntegration):

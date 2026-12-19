@@ -456,6 +456,8 @@ def render_integrations_settings(
             broadcast_input(bi)
             gui.write("---")
 
+        disabled_setting(bi)
+
         col1, col2 = gui.columns(2, style=dict(alignItems="center"))
         with col1:
             gui.write("###### Disconnect")
@@ -476,3 +478,26 @@ def render_integrations_settings(
                 bi.published_run = None
                 bi.save()
                 gui.rerun()
+
+
+def disabled_setting(bi: BotIntegration):
+    col1, col2 = gui.columns(2, style=dict(alignItems="center"))
+    with col1:
+        if bi.is_disabled:
+            gui.write("###### Enable")
+            gui.caption(
+                "This integration is disabled. Users are told so when they message or call."
+            )
+            label = "▶️ Enable"
+        else:
+            gui.write("###### Disable")
+            gui.caption(
+                "Stop answering messages and calls. You can enable it again at any time."
+            )
+            label = "🚫 Disable"
+    with col2:
+        if gui.button(label, key="btn_toggle_is_disabled"):
+            bi.is_disabled = not bi.is_disabled
+            # the settings above are only saved by their own buttons
+            bi.save(update_fields=["is_disabled", "updated_at"])
+            gui.rerun()

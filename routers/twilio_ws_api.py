@@ -15,7 +15,7 @@ from ai_models.models import AIModelSpec
 from bots.models import BotIntegration
 from bots.models.convo_msg import ConvoBlockedStatus
 from daras_ai_v2 import settings
-from daras_ai_v2.bots import msg_handler_raw
+from daras_ai_v2.bots import BOT_DISABLED_ERROR, msg_handler_raw
 from daras_ai_v2.fastapi_tricks import (
     fastapi_request_urlencoded_body,
     get_route_path,
@@ -74,6 +74,10 @@ def twilio_voice_ws(
     if bot.convo.blocked_status == ConvoBlockedStatus.BLOCKED:
         resp = VoiceResponse()
         resp.reject()
+        return twiml_response(resp)
+    if bot.bi.is_disabled:
+        resp = VoiceResponse()
+        resp.say(BOT_DISABLED_ERROR)
         return twiml_response(resp)
     try:
         ensure_bot_rate_limits(bot.convo)
