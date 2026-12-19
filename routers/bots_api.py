@@ -40,6 +40,14 @@ app = CustomAPIRouter()
 
 api_hashids = hashids.Hashids(salt=settings.HASHIDS_API_SALT)
 MSG_ID_PREFIX = "web-"
+ALLOWED_REQUEST_FIELDS = (
+    "input_prompt",
+    "input_audio",
+    "input_images",
+    "input_documents",
+    "messages",
+    "variables",
+)
 
 M = typing.TypeVar("M", bound=models.Model)
 
@@ -247,6 +255,7 @@ def iterqueue(api_queue: queue.Queue, thread: threading.Thread):
 
 class ApiInterface(BotInterface):
     platform = Platform.WEB
+    allowed_request_fields = ALLOWED_REQUEST_FIELDS
 
     run_id: str = None
     uid: str = None
