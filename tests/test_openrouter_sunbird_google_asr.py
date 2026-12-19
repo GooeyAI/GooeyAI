@@ -15,14 +15,14 @@ from daras_ai_v2.language_filters import (
     normalised_lang_in_collection,
 )
 
-WAV_PATH = f"speech-test/{settings.GS_MEDIA_PATH}/a.wav"
+WAV_PATH = f"speech-test/{settings.GCS_PUBLIC_MEDIA_PATH}/a.wav"
 WAV_URL = f"https://storage.googleapis.com/{WAV_PATH}"
 WAV = (WAV_URL, 32_044, 1.0)
 
 
 @pytest.fixture(autouse=True)
 def api_keys(monkeypatch):
-    monkeypatch.setattr(settings, "GS_BUCKET_NAME", "speech-test")
+    monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", "speech-test")
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "or-test")
     monkeypatch.setattr(settings, "SUNBIRD_API_KEY", "sb-test")
 

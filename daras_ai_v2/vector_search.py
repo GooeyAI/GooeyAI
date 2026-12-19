@@ -489,7 +489,7 @@ def doc_url_to_file_metadata(f_url: str) -> FileMetadata:
     else:
         if is_user_uploaded_url(f_url):
             kwargs = {}
-        elif f_url.startswith(gcs_v2.GCS_BUCKET_URL):
+        elif f_url.startswith(gcs_v2.GCS_PRIVATE_BUCKET_URL):
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:
@@ -976,7 +976,7 @@ def download_content_bytes(
         # download from url
         if is_user_uploaded_url(f_url):
             kwargs = {}
-        elif f_url.startswith(gcs_v2.GCS_BUCKET_URL):
+        elif f_url.startswith(gcs_v2.GCS_PRIVATE_BUCKET_URL):
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:

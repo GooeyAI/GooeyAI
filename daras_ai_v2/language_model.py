@@ -27,7 +27,7 @@ from openai.types.responses import Response, ResponseStreamEvent
 import gooey_gui as gui
 from ai_models.models import AIModelSpec, ModelProvider
 from bots.models import Platform
-from daras_ai.image_input import gs_url_to_uri
+from daras_ai.image_input import gcs_public_url_to_uri
 from daras_ai_v2.asr import audio_url_to_wav, get_google_auth_session
 from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.exceptions import UserError, raise_for_status
@@ -1516,7 +1516,7 @@ def _run_gemini_pro(
                     {
                         "fileData": {
                             "mimeType": mimetypes.guess_type(image)[0] or "image/png",
-                            "fileUri": gs_url_to_uri(image),
+                            "fileUri": gcs_public_url_to_uri(image),
                         },
                     }
                     for image in get_entry_images(entry)
@@ -1559,7 +1559,7 @@ def _run_gemini_pro_vision(
                 {
                     "fileData": {
                         "mimeType": mimetypes.guess_type(image)[0] or "image/png",
-                        "fileUri": gs_url_to_uri(image),
+                        "fileUri": gcs_public_url_to_uri(image),
                     },
                 }
                 for image in images

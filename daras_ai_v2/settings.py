@@ -253,7 +253,7 @@ if not DEBUG and SENTRY_DSN:
     )
 
 ENABLE_FIREBASE_AUTH = config("ENABLE_FIREBASE_AUTH", default=False, cast=bool)
-GS_BUCKET_NAME = config("GS_BUCKET_NAME", default="")
+GCS_PUBLIC_BUCKET_NAME = config("GS_BUCKET_NAME", default="")
 
 service_account_key_path = BASE_DIR / "serviceAccountKey.json"
 # save json file from env var if available
@@ -276,7 +276,7 @@ else:
     assert not ENABLE_FIREBASE_AUTH, (
         "serviceAccountKey.json or env.GOOGLE_APPLICATION_CREDENTIALS_JSON must be present to use firebase auth"
     )
-    assert not GS_BUCKET_NAME, (
+    assert not GCS_PUBLIC_BUCKET_NAME, (
         "serviceAccountKey.json or env.GOOGLE_APPLICATION_CREDENTIALS_JSON must be present to use google cloud storage"
     )
 
@@ -292,7 +292,7 @@ os.environ["REPLICATE_API_TOKEN"] = config("REPLICATE_API_TOKEN", default="")
 GCP_PROJECT = config("GCP_PROJECT", default="")
 GCP_REGION = config("GCP_REGION", default="")
 
-GS_MEDIA_PATH = config("GS_MEDIA_PATH", default="daras_ai/media")
+GCS_PUBLIC_MEDIA_PATH = config("GS_MEDIA_PATH", default="daras_ai/media")
 GS_STATIC_PATH = config("GS_STATIC_PATH", default="gooeyai/static")
 
 # Cloudflare Pages site that hosts our static html pages (e.g. /sovereign).
