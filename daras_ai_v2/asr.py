@@ -17,8 +17,8 @@ from furl import furl
 
 import gooey_gui as gui
 from daras_ai.image_input import (
-    gs_url_to_uri,
-    is_gs_upload_url,
+    gcs_public_url_to_uri,
+    is_gcs_public_media_url,
     upload_file_from_bytes,
 )
 from daras_ai_v2 import settings
@@ -1285,7 +1285,7 @@ def gemini_transcribe_asr(
                         {
                             "file_data": {
                                 "mime_type": "audio/wav",
-                                "file_uri": gs_url_to_uri(audio_url),
+                                "file_uri": gcs_public_url_to_uri(audio_url),
                             }
                         }
                     ],
@@ -1641,7 +1641,7 @@ def _run_asr_model(
             enable_automatic_punctuation=True,
         )
         audio = cloud_speech.BatchRecognizeFileMetadata()
-        audio.uri = gs_url_to_uri(audio_url)
+        audio.uri = gcs_public_url_to_uri(audio_url)
         # Specify that results should be inlined in the response (only possible for 1 audio file)
         output_config = cloud_speech.RecognitionOutputConfig()
         output_config.inline_response_config = cloud_speech.InlineOutputConfig()
@@ -2041,7 +2041,7 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int, float]:
     wavdata, size, duration = audio_bytes_to_wav(audio_bytes)
     # Providers download the returned url again, and we bill the duration measured
     # here, so only reuse a url whose contents the caller can't change in between.
-    if wavdata is audio_bytes and is_gs_upload_url(audio_url):
+    if wavdata is audio_bytes and is_gcs_public_media_url(audio_url):
         return audio_url, size, duration
     else:
         segments = furl(audio_url.strip("/")).path.segments or ["audio"]

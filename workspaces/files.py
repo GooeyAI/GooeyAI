@@ -47,7 +47,7 @@ def manage_workspace_files(
     else:
         next_page_url = None
 
-    prefix = gcs_v2.workspace_files_prefix(workspace.id)
+    prefix = gcs_v2.gcs_workspace_sandbox_path(workspace.id)
     gui.model_component(
         WorkspaceFileBrowserProps(
             description=(
@@ -77,8 +77,8 @@ def list_workspace_files(
 ) -> tuple[list[storage.Blob], str | None]:
     from firebase_admin import storage
 
-    prefix = gcs_v2.workspace_files_prefix(workspace.id)
-    iterator = storage.bucket(gcs_v2.GCS_BUCKET_NAME).list_blobs(
+    prefix = gcs_v2.gcs_workspace_sandbox_path(workspace.id)
+    iterator = storage.bucket(gcs_v2.GCS_PRIVATE_BUCKET_NAME).list_blobs(
         prefix=prefix, max_results=page_size, page_token=page_token
     )
     page = next(iterator.pages, None)
@@ -95,8 +95,8 @@ def get_workspace_file_blob(workspace: Workspace, path: str) -> storage.Blob | N
     path = path.strip("/")
     if not path or ".." in path.split("/"):
         return None
-    blob_name = gcs_v2.workspace_files_prefix(workspace.id) + path
-    return storage.bucket(gcs_v2.GCS_BUCKET_NAME).get_blob(blob_name)
+    blob_name = gcs_v2.gcs_workspace_sandbox_path(workspace.id) + path
+    return storage.bucket(gcs_v2.GCS_PRIVATE_BUCKET_NAME).get_blob(blob_name)
 
 
 def get_workspace_file_signed_url(blob: storage.Blob) -> str:

@@ -1,11 +1,12 @@
 import os
 import typing
 
-import gooey_gui as gui
-from app_users.models import AppUser
 from furl import furl
 from sentry_sdk import capture_exception
 
+import gooey_gui as gui
+from app_users.models import AppUser
+from daras_ai.image_input import is_gcs_public_media_url
 from daras_ai_v2 import settings
 from daras_ai_v2.embedding_model import EmbeddingModels
 from daras_ai_v2.enum_selector_widget import enum_selector
@@ -17,12 +18,8 @@ if typing.TYPE_CHECKING:
     from daras_ai_v2.base import BasePage
 
 
-if settings.GS_BUCKET_NAME:
-    _user_media_url_prefix = os.path.join(
-        "storage.googleapis.com", settings.GS_BUCKET_NAME, settings.GS_MEDIA_PATH
-    )
-else:
-    _user_media_url_prefix = os.path.join(settings.APP_BASE_URL, settings.MEDIA_URL)
+# where uploads are served from on a local install, without a GCS bucket
+_local_media_url_prefix = os.path.join(settings.APP_BASE_URL, settings.MEDIA_URL)
 
 SUPPORTED_SPREADSHEET_TYPES = (
     ".csv",
@@ -37,7 +34,10 @@ SUPPORTED_SPREADSHEET_TYPES = (
 
 
 def is_user_uploaded_url(url: str) -> bool:
-    return _user_media_url_prefix in url
+    if settings.GCS_PUBLIC_BUCKET_NAME:
+        return is_gcs_public_media_url(url)
+    else:
+        return _local_media_url_prefix in url
 
 
 def bulk_documents_uploader(
@@ -156,9 +156,8 @@ def cache_knowledge_widget(page: "BasePage"):
 
 
 def doc_extract_selector(current_user: AppUser | None):
-    from recipes.DocExtract import DocExtractPage
-
     from daras_ai_v2.workflow_url_input import workflow_url_input
+    from recipes.DocExtract import DocExtractPage
 
     gui.write("###### Create Synthetic Data")
     gui.caption(
