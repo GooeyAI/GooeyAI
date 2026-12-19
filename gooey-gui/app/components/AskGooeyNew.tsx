@@ -1,18 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useNavigate } from "@remix-run/react";
-import { fetchServerAPI } from "~/fetchServerAPI";
+import type { AskGooeyNewProps } from "@gooey-types/ask_gooey_new_props";
+import { fetchServerAPI, ServerAPIError } from "~/fetchServerAPI";
 import { useLiveTranscription } from "~/useLiveTranscription";
 import type { CustomComponentProps } from "~/components";
+import { AskGooeyModelMenu } from "./AskGooeyModelMenu";
 import "~/styles/gooey-orbit-border.css";
 import "./AskGooeyNew.css";
-
-type AskGooeyNewProps = CustomComponentProps & {
-  title?: string;
-  highlight?: string;
-  placeholder?: string;
-  initialText?: string;
-};
 
 type Attachment = {
   id: string;
@@ -31,11 +26,13 @@ const suggestions = [
 ];
 
 export function AskGooeyNew({
-  title = "What will you build today?",
-  highlight = "",
-  placeholder = "Build an agent for farmers in Kenya",
-  initialText = "",
-}: AskGooeyNewProps) {
+  title,
+  highlight,
+  placeholder,
+  initialText,
+  ai_models,
+  selected_model,
+}: CustomComponentProps & AskGooeyNewProps) {
   const navigate = useNavigate();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -47,6 +44,7 @@ export function AskGooeyNew({
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [selectedModel, setSelectedModel] = useState(selected_model);
   const { micState, toggleRecording, stopRecording } = useLiveTranscription({
     value,
     setValue,
@@ -127,16 +125,16 @@ export function AskGooeyNew({
         inputDocuments.push(a.url);
       }
     }
+    const inputData: Record<string, unknown> = {
+      input_prompt: prompt,
+      input_images: inputImages,
+      input_documents: inputDocuments,
+    };
+    if (selectedModel) inputData.selected_model = selectedModel;
     try {
       const redirectUrl = await fetchServerAPI<string | null>(
         "/__/gooey-builder/send-message",
-        {
-          input_data: {
-            input_prompt: prompt,
-            input_images: inputImages,
-            input_documents: inputDocuments,
-          },
-        }
+        { input_data: inputData }
       );
       if (!redirectUrl) {
         setIsSubmitting(false);
@@ -146,9 +144,7 @@ export function AskGooeyNew({
       navigate(url.pathname + url.search);
     } catch (err) {
       console.error(err);
-      setError(
-        err instanceof Error ? err.message : "Something went wrong. Try again."
-      );
+      setError(sendErrorMessage(err));
       setIsSubmitting(false);
     }
   };
@@ -295,15 +291,23 @@ export function AskGooeyNew({
                   onChange={(e) => onFilesSelected(e.target.files)}
                   className="ask-gooey-file-input"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isSubmitting}
-                  aria-label="Attach files"
-                  className="ask-gooey-attach-btn"
-                >
-                  <i className="fa-regular fa-plus" />
-                </button>
+                <div className="ask-gooey-toolbar-left">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isSubmitting}
+                    aria-label="Attach files"
+                    className="ask-gooey-attach-btn"
+                  >
+                    <i className="fa-regular fa-plus" />
+                  </button>
+                  <AskGooeyModelMenu
+                    options={ai_models}
+                    selected={selectedModel}
+                    onSelect={setSelectedModel}
+                    disabled={isSubmitting}
+                  />
+                </div>
                 <div className="ask-gooey-toolbar-right">
                   <button
                     type="button"
@@ -350,6 +354,11 @@ export function AskGooeyNew({
       </div>
     </div>
   );
+}
+
+function sendErrorMessage(err: unknown) {
+  if (err instanceof ServerAPIError && err.detail) return err.detail;
+  return "Something went wrong. Try again.";
 }
 
 function truncateSuggestion(prompt: string) {

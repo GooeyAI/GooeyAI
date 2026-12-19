@@ -386,7 +386,7 @@ button.gooey-topbar-cost-eco {
   gap: 1px;
   padding: 2px 6px;
   border: 0;
-  border-radius: var(--gooey-radius-sm);
+  border-radius: var(--gooey-radius-xs);
   background: transparent;
   font-weight: 400;
   line-height: 1.1;

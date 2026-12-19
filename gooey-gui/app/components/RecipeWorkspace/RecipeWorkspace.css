@@ -85,8 +85,8 @@
   margin: 0 !important;
   padding: var(--gooey-space-2) var(--gooey-space-3) !important;
   border: 1px solid var(--gooey-line-soft) !important;
-  /* the design's card radius, shared with the config card these sit on top of */
-  border-radius: var(--gooey-radius-md) !important;
+  /* shared with the config card these sit on top of */
+  border-radius: var(--gooey-radius-sm) !important;
   background: var(--gooey-bg-page) !important;
   color: var(--gooey-ink-muted) !important;
   font-size: 14px !important;
@@ -620,7 +620,7 @@
 .recipe-workspace-pane-skeleton-strip,
 .recipe-workspace-pane-skeleton-block {
   background-color: var(--gooey-surface-200);
-  border-radius: var(--gooey-radius-md);
+  border-radius: var(--gooey-radius-sm);
   animation: recipe-workspace-pane-skeleton-pulse 1.4s ease-in-out infinite;
 }
 

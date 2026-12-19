@@ -11,7 +11,7 @@
   height: var(--gooey-control-height);
   padding: 0 var(--gooey-space-3);
   border: 1px solid var(--gooey-line-default);
-  border-radius: var(--gooey-radius-sm);
+  border-radius: var(--gooey-radius-xs);
   background: var(--gooey-bg-page);
   color: var(--gooey-ink);
   font-family: var(--gooey-font-ui);
@@ -315,7 +315,7 @@ i.gooey-model-icon {
   margin: var(--gooey-space-3) var(--gooey-space-4) 0 var(--gooey-space-6);
   padding: var(--gooey-space-2) var(--gooey-space-3);
   border: 1px solid var(--gooey-line-default);
-  border-radius: var(--gooey-radius-sm);
+  border-radius: var(--gooey-radius-xs);
   background: var(--gooey-bg-page);
   color: var(--gooey-ink-muted);
 }
@@ -579,7 +579,7 @@ i.gooey-model-icon {
 .gooey-model-segmented {
   display: inline-flex;
   padding: 2px;
-  border-radius: var(--gooey-radius-sm);
+  border-radius: var(--gooey-radius-xs);
   background: var(--gooey-surface-200);
 }
 .gooey-model-segmented button {
@@ -617,7 +617,7 @@ i.gooey-model-icon {
   gap: var(--gooey-space-3);
   padding: var(--gooey-space-4);
   border: 1px solid var(--gooey-line-default);
-  border-radius: var(--gooey-radius-sm);
+  border-radius: var(--gooey-radius-xs);
   background: var(--gooey-bg-page);
   color: var(--gooey-ink);
   text-align: left;

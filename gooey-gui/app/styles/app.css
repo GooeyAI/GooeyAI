@@ -378,8 +378,8 @@ button .gui-html-container,
    older ad-hoc palette, so the two disagree on colour until it is converted. */
 :root {
   --gooey-ink: #0a1021; /* ink - titles, pill and drawer labels */
-  --gooey-line-default: #d9d9d9; /* line - root header rule, outline button border */
-  --gooey-line-soft: #e6e6e6; /* line-soft - sub-view rule, pill border, grab handle */
+  --gooey-line-default: #d1d3d9; /* line - root header rule, outline button border */
+  --gooey-line-soft: #e0e1e5; /* line-soft - sub-view rule, pill border, grab handle */
   --gooey-surface-50: #fbfaf8; /* surface-50 - navigation rail, app shell */
   --gooey-surface-100: #f7f5f2; /* surface-100 - selected pill fill */
   --gooey-surface-200: #f1f2f4; /* surface-200 - the tab group's track */
@@ -387,14 +387,16 @@ button .gui-html-container,
   --gooey-scrim: rgb(10 16 33 / 30%); /* the drawer's backdrop */
 
   --gooey-line-strong: #b9b9b9; /* line/strong - hover border, selected control */
-  --gooey-ink-muted: #4b587a; /* ink-muted (= text/secondary) - secondary label, cost readout */
+  --gooey-ink-muted: #565a66; /* ink-muted (= text/secondary) - secondary label, cost readout */
+  --gooey-text-tertiary: #717580; /* text/tertiary - menu row descriptions */
+  --gooey-ok-wash: #e6f2f0; /* bg/ok-wash - the run bar's cost tint */
+  --gooey-shadow-overlay: 0 1px 5px #0000001a; /* Elevation/3 Overlay - menus */
 
   /* Not in the Figma set - added because the v2 surfaces need them and had been carrying
      one-off hexes instead. Replace with the design's own once it defines them. */
   --gooey-brand: #027d70; /* the Ask Gooey mark's green - drawn as a raw hex in Figma */
   --gooey-danger: #c0392b; /* destructive action */
   --gooey-warn: #f0a020; /* the unpublished-changes dot */
-  --gooey-ok-wash: #eaf6ee; /* the run bar's cost tint */
   --gooey-row-selected: #eae7e3; /* the model picker's selected row - a step past surface-100 */
 
   --gooey-space-1: 4px; /* space/1 */
@@ -408,11 +410,9 @@ button .gui-html-container,
   --gooey-space-6: 24px;
 
   --gooey-radius-xs: 8px; /* radius/xs - buttons */
-  /* Also outside the Figma set, and the same story: the v2 surfaces round at 10, 12 and 16
-     and the scale jumped straight from 8 to 32. Ordered small to large with xs, so a reader
-     can pick one by size rather than by hunting for the hex. */
-  --gooey-radius-sm: 10px; /* controls that sit in a row - pane pills, the code editor */
-  --gooey-radius-md: 12px; /* cards */
+  --gooey-radius-sm: 12px; /* radius/sm - cards, menus */
+  --gooey-radius-md: 16px; /* radius/md */
+  /* Not in the Figma set; now equal to radius-md, kept so its users don't move. */
   --gooey-radius-lg: 16px; /* panels, the About portrait */
   --gooey-radius-pill: 32px; /* radius/pill - the drawer's top corners */
   --gooey-radius-full: 99px; /* radius/full - avatars, grab handle */
@@ -718,7 +718,7 @@ button .gui-html-container,
      is the marker; text uses the darkened -ink, which the cyan is far too light to do
      legibly at 0.75rem on its own tint. */
   --gooey-status-running: #03dac5;
-  --gooey-status-running-ink: #0a6d63;
+  --gooey-status-running-ink: #00665c; /* run/running-ink */
   --gooey-status-running-bg: #e6faf7;
   --gooey-status-running-line: #a6ebe2;
 
