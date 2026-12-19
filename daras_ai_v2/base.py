@@ -27,7 +27,7 @@ from starlette.datastructures import URL
 
 import gooey_gui as gui
 from ai_models.llm_openapi import patch_ai_model_schema_enums
-from app_users.models import AppUser, AppUserTransaction
+from app_users.models import AppUser, AppUserTransaction, FirebaseUserRefused
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
 from bots.models import (
     PublishedRun,
@@ -77,13 +77,19 @@ from functions.models import (
     VariableSchema,
 )
 from functions.workflow_tools import WorkflowLLMTool
+from gooey_gui.types.eco_label_props import RunBillingProps
 from gooey_gui.types.run_timeline_props import RunTimelineProps
 from gooeysite.custom_create import get_or_create_lazy
 from payments import credits
 from payments.plans import PricingPlan
 from routers.base_auth import get_login_url
 from routers.root import PREVIEW_ROUTE_WORKFLOWS, RecipeTabs
-from widgets.author import render_author_from_user, render_author_from_workspace
+from widgets.author import (
+    render_author_from_user,
+    render_author_from_workspace,
+    user_author,
+    workspace_author,
+)
 from widgets.base_header import (
     render_breadcrumbs_with_author,
     render_header_title,
@@ -1246,7 +1252,8 @@ class BasePage:
         if self.current_sr_user and self.current_sr_user.is_disabled:
             msg = DISABLED_ACCOUNT_ERROR_MESSAGE
             gui.error(msg, icon="😵")
-            gui.stop()
+            if not self.is_current_user_admin():
+                gui.stop()
 
     def get_tabs(self):
         tabs = [RecipeTabs.run, RecipeTabs.examples, RecipeTabs.run_as_api]
@@ -1688,6 +1695,31 @@ class BasePage:
         else:
             return "/account/"
 
+    def run_billing_props(self) -> RunBillingProps:
+        user = self.current_sr_user
+        workspace = self.current_sr.workspace
+        current_workspace = self._current_workspace_or_none()
+        # the balance only of the viewer's own workspace, and only when it paid
+        balance = balance_url = None
+        if current_workspace is not None and current_workspace == workspace:
+            balance = format_credits_as_dollars(current_workspace.balance)
+            balance_url = self.get_credits_click_url()
+        return RunBillingProps(
+            run_by=user and user_author(user),
+            charged_to=workspace
+            and workspace_author(workspace, current_workspace=current_workspace),
+            balance=balance,
+            balance_url=balance_url,
+        )
+
+    def _current_workspace_or_none(self) -> Workspace | None:
+        """`current_workspace` for somewhere that can do without one: it raises for a logged
+        out visitor, who now reaches surfaces that only members used to."""
+        try:
+            return self.current_workspace
+        except Workspace.DoesNotExist:
+            return None
+
     def render_submit_row(self):
         gui.write("---")
         with gui.div(
@@ -1699,6 +1731,8 @@ class BasePage:
                 marginLeft="-0.5rem",
                 marginRight="-0.5rem",
                 zIndex=10,
+                # the run cost's "…more" button covers the text under it with this color
+                **{"--line-clamp-bg": "rgb(249, 249, 249)"},
             ),
         ):
             col1, col2 = gui.columns([2, 1], responsive=False)
@@ -1706,13 +1740,7 @@ class BasePage:
                 " d-flex justify-content-end align-items-center"
             )
             col1.node.props["className"] += " d-flex flex-column justify-content-center"
-            with (
-                col1,
-                # make lineclamp button transparent
-                gui.styled(
-                    "& + span button { background-color: transparent !important; }"
-                ),
-            ):
+            with col1:
                 self.render_run_cost()
             with col2:
                 return self.render_submit_button()
@@ -2477,7 +2505,11 @@ class BasePage:
                     )
             gui.write(f"#### {tb.title_with_prefix()}")
 
-            author, _ = AppUser.objects.get_or_create_from_uid(saved_run.uid)
+            try:
+                author, _ = AppUser.objects.get_or_create_from_uid(saved_run.uid)
+            except FirebaseUserRefused:
+                # the author's Firebase account may not sign in; show no author
+                author = None
             updated_at = saved_run.updated_at
             left, right = left_and_right(className="container-margin-reset")
             with left:
@@ -2596,7 +2628,7 @@ class BasePage:
 
     def get_price_roundoff(self, state: dict) -> int:
         multiplier = self.workflow.get_or_create_metadata().price_multiplier
-        price = math.ceil(float(self.get_raw_price(state)) * multiplier)
+        price = math.ceil(round(float(self.get_raw_price(state)) * multiplier, 6))
         # don't allow fractional pricing for now, min 1 credit
         return max(1, price)
 
@@ -2611,12 +2643,16 @@ class BasePage:
             return default
         return total * settings.ADDON_CREDITS_PER_DOLLAR
 
-    def get_grouped_linked_usage_cost_in_credits(self):
-        """Return the linked usage costs grouped by model name in gooey credits."""
-        qs = self.current_sr.usage_costs.values("pricing__model_name").annotate(
+    def get_grouped_linked_usage_cost_in_credits(
+        self, usage_costs=None, *, group_by="pricing__model_name"
+    ):
+        """Return linked usage costs in credits, grouped by the requested field."""
+        if usage_costs is None:
+            usage_costs = self.current_sr.usage_costs
+        qs = usage_costs.values(group_by).annotate(
             total=Sum("dollar_amount") * settings.ADDON_CREDITS_PER_DOLLAR
         )
-        return {item["pricing__model_name"]: item["total"] for item in qs}
+        return {item[group_by]: item["total"] for item in qs}
 
     @classmethod
     def get_example_preferred_fields(cls, state: dict) -> list[str]:
@@ -2891,3 +2927,11 @@ NAV_TABS_CSS = """
     }
 }
 """
+
+
+def format_credits_as_dollars(credits: int | float) -> str:
+    """A credit count as the price a user pays, via the one conversion rate billing uses.
+    Less than one credit, e.g. a cost note part, shows as less than one credit's price."""
+    if 0 < credits < 1:
+        return f"<${1 / settings.ADDON_CREDITS_PER_DOLLAR:.2f}"
+    return f"${credits / settings.ADDON_CREDITS_PER_DOLLAR:.2f}"

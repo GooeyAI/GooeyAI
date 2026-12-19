@@ -25,31 +25,32 @@ import url_shortener.routers as url_shortener
 from auth.auth_backend import (
     SessionAuthBackend,
 )
-from daras_ai_v2 import settings, gooey_builder, language_model_settings_widgets
+from daras_ai_v2 import gooey_builder, language_model_settings_widgets, settings
 from daras_ai_v2.github_tools import github_url_for_exc
+from daras_ai_v2.openapi_tricks import patch_custom_schema_fastapi
 from daras_ai_v2.settings import templates
 from memory import routers as memory_routers
 from routers import (
     account,
-    ask_gooey_new,
-    facebook_api,
     api,
+    ask_gooey_new,
+    base_auth,
+    bots_api,
+    broadcast_api,
+    facebook_api,
+    live_transcribe_api,
+    onedrive_api,
+    paypal,
     root,
     slack_api,
-    paypal,
-    stripe,
-    broadcast_api,
-    bots_api,
-    twilio_api,
-    telegram_api,
     static_pages,
-    onedrive_api,
+    stripe,
+    telegram_api,
+    twilio_api,
+    twilio_ws_api,
     workspace,
 )
-from routers import live_transcribe_api, twilio_ws_api
-from daras_ai_v2.openapi_tricks import patch_custom_schema_fastapi
-from routers import base_auth
-from widgets import history, workflow_queries
+from widgets import bulk_eco_cost, history, workflow_queries
 
 
 @asynccontextmanager
@@ -69,7 +70,7 @@ app.mount(
 )
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-if not settings.GS_BUCKET_NAME:
+if not settings.GCS_PUBLIC_BUCKET_NAME:
     # local storage: ensure the media dir exists so freshly-uploaded files are
     # served without a restart (uploads create subdirs lazily)
     settings.MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
@@ -104,6 +105,7 @@ app_routers = [
     gooey_builder.router,
     language_model_settings_widgets.router,
     base_auth.app,
+    bulk_eco_cost.app,
     history.app,
     workflow_queries.router,
 ]

@@ -2,7 +2,7 @@ import base64
 import datetime
 import json
 import typing
-from functools import partial
+from functools import cached_property, partial
 from textwrap import dedent
 
 import pytz
@@ -45,6 +45,7 @@ from recipes.BulkRunner import list_view_editor
 from recipes.Functions import FunctionsPage
 from recipes.VideoBots import VideoBotsPage
 from widgets.author import render_author_from_user
+from workspaces.models import Workspace
 
 # calculate daily active users - using subquery to avoid Django limitation
 
@@ -84,24 +85,10 @@ class VideoBotsStatsPage(BasePage):
     def render(self):
         self.setup_sentry()
 
-        if not self.request.user or self.request.user.is_anonymous:
+        if not self.is_user_authorized(self.request.user):
             self.render_unauthorized()
             return
-        bi_id = self.request.query_params.get("bi_id") or gui.session_state.get("bi_id")
-        try:
-            bi = BotIntegration.objects.get(id=bi_id)
-        except BotIntegration.DoesNotExist:
-            raise HTTPException(status_code=404, detail="Bot Integration not found")
-        is_authorized = self.is_current_user_admin() or (
-            bi.workspace
-            and bi.workspace.memberships.filter(
-                user=self.request.user, deleted__isnull=True
-            ).exists()
-        )
-        if not is_authorized:
-            self.render_unauthorized(owner_workspace=bi.workspace)
-            return
-        self.bi = bi
+        bi = self.bi = self.requested_bi
 
         # for backwards compatibility with old urls
         if self.request.query_params.get("bi_id"):
@@ -124,6 +111,31 @@ class VideoBotsStatsPage(BasePage):
 
         with gui.expander("Export Options"):
             self.render_scheduled_export_options(bi)
+
+    def render_unauthorized(self, owner_workspace: Workspace | None = None):
+        if self.request.user and not self.request.user.is_anonymous:
+            owner_workspace = self.requested_bi.workspace
+        super().render_unauthorized(owner_workspace=owner_workspace)
+
+    def is_user_authorized(self, user: AppUser | None = None) -> bool:
+        """Stats belong to the bot's workspace, which may not be the agent's."""
+        if not user or user.is_anonymous:
+            return False
+        bi = self.requested_bi
+        return self.is_user_admin(user) or bool(
+            bi.workspace
+            and bi.workspace.memberships.filter(
+                user=user, deleted__isnull=True
+            ).exists()
+        )
+
+    @cached_property
+    def requested_bi(self) -> BotIntegration:
+        bi_id = self.request.query_params.get("bi_id") or gui.session_state.get("bi_id")
+        try:
+            return BotIntegration.objects.get(id=bi_id)
+        except BotIntegration.DoesNotExist:
+            raise HTTPException(status_code=404, detail="Bot Integration not found")
 
     def render_stats(self, bi: BotIntegration):
         run_url = VideoBotsPage.app_url(
@@ -661,7 +673,7 @@ def get_tabular_data(
             qs = qs.filter(
                 created_at__date__gte=start_date, created_at__date__lte=end_date
             )
-        qs |= qs.previous_by_created_at()
+        qs |= qs.previous_user_messages()
         df = qs.to_df(tz=tz, row_limit=rows)
     elif details == "Answered Unsuccessfully":
         qs = Message.objects.filter(
@@ -673,7 +685,7 @@ def get_tabular_data(
             qs = qs.filter(
                 created_at__date__gte=start_date, created_at__date__lte=end_date
             )
-        qs |= qs.previous_by_created_at()
+        qs |= qs.previous_user_messages()
         df = qs.to_df(tz=tz, row_limit=rows)
 
     if sort_by and sort_by in df.columns:

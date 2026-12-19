@@ -55,6 +55,14 @@ ADMIN_ONLY_SURFACES: set[SavedRun.Surface] = {
     SavedRun.Surface.internal,
 }
 
+# surfaces where any workspace member can list teammates' runs
+WORKSPACE_SHARED_SURFACES: set[SavedRun.Surface] = {
+    SavedRun.Surface.deployment,
+    SavedRun.Surface.api,
+    SavedRun.Surface.analysis,
+    SavedRun.Surface.export,
+}
+
 
 def parse_surface(slug: str | None) -> SavedRun.Surface:
     if not slug:

@@ -2,7 +2,7 @@ import ecocost
 import gooey_gui as gui
 from starlette.testclient import TestClient
 
-from ai_models.models import AIModelSpec, ModelProvider
+from ai_models.models import AIModelCreator, AIModelSpec, ModelProvider
 from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.language_model_settings_widgets import (
     _llm_prices_per_million,
@@ -45,6 +45,109 @@ def test_picker_trigger_and_options(transactional_db):
     # a deprecated pick stays listed, so the dialog can still show it
     assert _picker_option_names("retired") == ["first", "second", "retired"]
     assert _picker_option_names(None) == ["first", "second"]
+
+
+def test_picker_groups_creators_a_to_z(transactional_db):
+    creators = {
+        name: AIModelCreator.objects.create(name=name)
+        for name in ["xAI", "Anthropic", "meta"]
+    }
+    for name, creator, priority in [
+        ("grok", "xAI", 1),
+        ("no_creator", None, 1),
+        ("llama", "meta", 1),
+        ("haiku", "Anthropic", 1),
+        ("opus", "Anthropic", 2),
+    ]:
+        AIModelSpec.objects.create(
+            category=AIModelSpec.Categories.llm,
+            name=name,
+            label=name,
+            model_id=name,
+            provider=ModelProvider.openai,
+            creator=creator and creators[creator],
+            priority=priority,
+        )
+
+    # case-insensitive A→Z by creator, models without one last, and within a
+    # creator, higher priority first
+    assert _picker_option_names(None) == [
+        "opus",
+        "haiku",
+        "llama",
+        "grok",
+        "no_creator",
+    ]
+
+
+def test_picker_leads_with_featured_models(transactional_db):
+    creators = {
+        name: AIModelCreator.objects.create(name=name)
+        for name in ["OpenAI", "Anthropic", "Google"]
+    }
+    for name, creator, is_featured, priority in [
+        ("gemini", "Google", True, 5),
+        ("sonnet", "Anthropic", True, 3),
+        ("gpt_mini", "OpenAI", True, 1),
+        ("opus", "Anthropic", False, 1),
+        # a high priority must not lift an unfeatured model out of its creator group
+        ("gpt", "OpenAI", False, 9),
+    ]:
+        AIModelSpec.objects.create(
+            category=AIModelSpec.Categories.llm,
+            name=name,
+            label=name,
+            model_id=name,
+            provider=ModelProvider.openai,
+            creator=creators[creator],
+            is_featured=is_featured,
+            priority=priority,
+        )
+
+    options = llm_picker_options(None)
+    # featured lead in their own priority order, whoever made them; the rest group by
+    # creator A→Z as before
+    assert [o.name for o in options] == [
+        "gemini",
+        "sonnet",
+        "gpt_mini",
+        "opus",
+        "gpt",
+    ]
+    # featuring a model must not cost it its maker, so "Made by" still names one
+    assert [(o.name, o.creator) for o in options if o.featured] == [
+        ("gemini", "Google"),
+        ("sonnet", "Anthropic"),
+        ("gpt_mini", "OpenAI"),
+    ]
+    # the shared v1 ordering leads with them too, in its own Z→A creator order
+    specs = AIModelSpec.objects.order_for_frontend()
+    assert [s.name for s in specs] == [
+        "gemini",
+        "sonnet",
+        "gpt_mini",
+        "gpt",
+        "opus",
+    ]
+
+
+def test_picker_options_carry_descriptions(transactional_db):
+    for name, description in [("described", "Fast and cheap."), ("plain", "")]:
+        AIModelSpec.objects.create(
+            category=AIModelSpec.Categories.llm,
+            name=name,
+            label=name,
+            model_id=name,
+            provider=ModelProvider.openai,
+            description=description,
+        )
+
+    r = client.post(get_route_path(llm_picker_options), json={"selected": None})
+    r.raise_for_status()
+    assert {o["name"]: o["description"] for o in r.json()} == {
+        "described": "Fast and cheap.",
+        "plain": "",
+    }
 
 
 def test_picker_resets_a_deprecated_effort(transactional_db):

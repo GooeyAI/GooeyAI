@@ -1,38 +1,41 @@
+import hashlib
+import json
 import typing
 import uuid
 
-import gooey_gui as gui
 from furl import furl
 from pydantic import BaseModel, Field
 
-from bots.models import Workflow, SavedRun
+import gooey_gui as gui
+from bots.models import SavedRun, Workflow
 from daras_ai.image_input import upload_file_from_bytes
-from daras_ai_v2 import icons
-from daras_ai_v2 import breadcrumbs
+from daras_ai_v2 import breadcrumbs, icons, settings
 from daras_ai_v2.base import BasePage, StateKeys
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.doc_search_settings_widgets import (
-    bulk_documents_uploader,
     SUPPORTED_SPREADSHEET_TYPES,
+    bulk_documents_uploader,
 )
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import HttpUrlStr
 from daras_ai_v2.vector_search import (
-    download_content_bytes,
     doc_url_to_file_metadata,
+    download_content_bytes,
     tabular_bytes_to_any_df,
 )
 from daras_ai_v2.workflow_url_input import (
-    url_to_runs,
-    init_workflow_selector,
-    edit_button,
     del_button,
-    workflow_url_input,
-    get_published_run_options,
+    edit_button,
     edit_done_button,
+    get_published_run_options,
+    init_workflow_selector,
+    url_to_runs,
+    workflow_url_input,
 )
+from gooey_gui.types.bulk_eco_cost_props import BulkEcoCostProps
 from recipes.DocSearch import render_documents
+from widgets.bulk_eco_cost import get_bulk_eco_cost_args
 from widgets.bulk_progress_display import render_bulk_runner_progress
 from widgets.bulk_progress_state import (
     BulkEvalProgress,
@@ -95,7 +98,6 @@ _(optional)_ Add one or more Gooey.AI Evaluator Workflows to evaluate the result
         output_documents: list[HttpUrlStr]
         bulk_progress: BulkProgress | None = None
         eval_progress: BulkEvalProgress | None = None
-
         eval_runs: list[HttpUrlStr] | None = Field(
             None,
             title="Evaluation Run URLs",
@@ -223,7 +225,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         )
         selected_output_fields = gui.multiselect(
             "###### Output Columns",
-            help="""Please select which fields you'd like to include in the output CSV.
+            help="""Please select which fields you'd like to include in the output CSV. Include **Run URL** to see eco cost estimates.
 To understand what each field represents, check out our [API docs](https://api.gooey.ai/docs).""",
             options=list(output_fields),
             key="selected_output_fields",
@@ -250,10 +252,8 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_documents(state)
 
     def render_output(self):
-        render_bulk_runner_progress(
-            is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
-        )
-
+        sr = self.current_sr
+        render_bulk_runner_progress(is_cancelled=bool(sr and sr.is_cancelled))
         eval_runs = gui.session_state.get("eval_runs")
 
         if eval_runs:
@@ -296,6 +296,30 @@ To understand what each field represents, check out our [API docs](https://api.g
         if gui.session_state.get("bulk_progress"):
             return
         super().render_is_cancelled()
+
+    def render_run_cost(self):
+        credits = self.get_run_cost_credits()
+        if credits is None:
+            return
+        gui.model_component(
+            BulkEcoCostProps(
+                credits=credits,
+                cost_usd=credits / settings.ADDON_CREDITS_PER_DOLLAR,
+                billing=self.run_billing_props(),
+                bulk_run_url=self.current_app_url(),
+                cache_key=self._eco_cache_key(),
+                has_results=bool(gui.session_state.get("output_documents")),
+                has_run_url=bool(
+                    (self.current_sr.state.get("output_columns") or {}).get("run_url")
+                ),
+            )
+        )
+
+    def _eco_cache_key(self) -> str | None:
+        args = get_bulk_eco_cost_args(self.current_sr)
+        if not args:
+            return None
+        return hashlib.sha256(json.dumps(args).encode()).hexdigest()
 
     def get_run_cost_credits(self) -> int | None:
         progress = gui.session_state.get("bulk_progress")
@@ -583,7 +607,7 @@ def build_requests_for_df(df, request, df_ix, arr_len, array_columns):
 
 
 def slice_request_df(df, request):
-    from daras_ai_v2.all_pages import page_slug_map, normalize_slug
+    from daras_ai_v2.all_pages import normalize_slug, page_slug_map
 
     arr_cols = set()
     non_arr_cols = set()

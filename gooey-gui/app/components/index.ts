@@ -10,6 +10,7 @@ export type CustomComponentProps = {
 export * from "./WorkspaceMemoryTable";
 export * from "./WorkspaceFileBrowser";
 export * from "./bulkProgress/BulkProgressCard";
+export * from "./BulkEcoCost";
 export * from "./ComposioAuthRequired";
 export * from "./AskGooeyNew";
 export * from "./WorkflowErrorMessage";

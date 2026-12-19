@@ -2,15 +2,15 @@ from contextlib import contextmanager
 
 import pytest
 
-from daras_ai.image_input import gs_url_to_uri
+from daras_ai.image_input import gcs_public_url_to_uri
 from daras_ai_v2 import gemini_embedding, settings, vector_search
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.gemini_embedding import (
     MAX_EMBEDDING_MEDIA_BYTES,
     _download_media,
     _gemini_file_part,
     run_gemini_embedding,
 )
-from daras_ai_v2.exceptions import UserError
 from files.models import FileMetadata
 
 BUCKET = "gooey-test-bucket"
@@ -27,31 +27,77 @@ UNTRUSTED_URLS = [
     f"https://evil.example/x.png?storage.googleapis.com/{BUCKET}/daras_ai/media",
     # climbing out of the prefix once percent-decoded
     f"{MEDIA}/u%2F..%2F..%2F..%2Fother/x.png",
+    f"{MEDIA}/../private/secret.png",
+    f"{MEDIA}/%2e%2e/private/secret.png",
+    # the media folder itself, or a folder that only starts with its name
+    MEDIA,
+    f"{MEDIA}/",
+    f"{MEDIA}x/secret.png",
+    # not https, or our host as the username of another
+    f"http://storage.googleapis.com/{BUCKET}/daras_ai/media/u/x.png",
+    f"https://storage.googleapis.com@evil.example/{BUCKET}/daras_ai/media/u/x.png",
 ]
 
 
 @pytest.fixture(autouse=True)
 def gcs_settings(monkeypatch):
-    monkeypatch.setattr(settings, "GS_BUCKET_NAME", BUCKET)
-    monkeypatch.setattr(settings, "GS_MEDIA_PATH", "daras_ai/media")
+    monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", BUCKET)
+    monkeypatch.setattr(settings, "GCS_PUBLIC_MEDIA_PATH", "daras_ai/media")
 
 
 def test_gs_url_to_uri_accepts_our_uploads():
-    assert gs_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png?x=1") == (
+    assert gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png?x=1") == (
         f"gs://{BUCKET}/daras_ai/media/6b1f0c4e/cat.png"
     )
+
+
+def test_gs_url_to_uri_resolves_percent_encoding():
+    assert gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/my%20cat.png") == (
+        f"gs://{BUCKET}/daras_ai/media/6b1f0c4e/my cat.png"
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "u/../6b1f0c4e/cat.png",
+        "u/%2e%2e/6b1f0c4e/cat.png",
+        "6b1f0c4e//cat.png",
+        "6b1f0c4e/./cat.png",
+        "6b1f0c4e/cat.png/",
+    ],
+)
+def test_gs_url_to_uri_refuses_paths_that_name_another_object_when_tidied(path):
+    # GCS object names are literal, so u//cat.png and u/cat.png are different objects
+    with pytest.raises(UserError, match="isn't a file uploaded to Gooey"):
+        gcs_public_url_to_uri(f"{MEDIA}/{path}")
+
+
+@pytest.mark.parametrize("media_path", ["/daras_ai/media", "daras_ai/media/"])
+def test_gs_url_to_uri_keeps_the_bucket_whatever_slashes_the_media_path_has(
+    monkeypatch, media_path
+):
+    monkeypatch.setattr(settings, "GCS_PUBLIC_MEDIA_PATH", media_path)
+    assert gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png") == (
+        f"gs://{BUCKET}/daras_ai/media/6b1f0c4e/cat.png"
+    )
+    # a bucket named after the media folder isn't ours
+    with pytest.raises(UserError):
+        gcs_public_url_to_uri(
+            "https://storage.googleapis.com/daras_ai/media/6b1f0c4e/cat.png"
+        )
 
 
 @pytest.mark.parametrize("url", UNTRUSTED_URLS)
 def test_gs_url_to_uri_refuses_every_other_url(url):
     with pytest.raises(UserError, match="isn't a file uploaded to Gooey"):
-        gs_url_to_uri(url)
+        gcs_public_url_to_uri(url)
 
 
 def test_gs_url_to_uri_refuses_everything_without_a_bucket(monkeypatch):
-    monkeypatch.setattr(settings, "GS_BUCKET_NAME", "")
+    monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", "")
     with pytest.raises(UserError):
-        gs_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png")
+        gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png")
 
 
 @pytest.fixture
@@ -136,7 +182,7 @@ def test_copies_last_only_until_their_own_vertex_call_returns(monkeypatch, media
 
 
 def test_media_needs_a_bucket_and_checks_before_fetching(monkeypatch, media):
-    monkeypatch.setattr(settings, "GS_BUCKET_NAME", "")
+    monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", "")
     with pytest.raises(UserError, match="GS_BUCKET_NAME"):
         part_for("https://example.com/cat.png")
     assert media == []

@@ -1,0 +1,177 @@
+/* A bulk run's comparison of workflows, in the eco modal (EcoModal.css). */
+
+.gooey-bulk-eco-howto {
+  font-size: 14px;
+}
+.gooey-bulk-eco-howto :is(p, ol) {
+  margin: var(--gooey-space-2) 0 0;
+  font-size: inherit;
+}
+.gooey-bulk-eco-howto ol {
+  padding-left: 1.4em;
+}
+.gooey-bulk-eco-howto li + li {
+  margin-top: var(--gooey-space-1);
+}
+.gooey-bulk-eco-howto .gooey-bulk-eco-howto-note {
+  margin-top: var(--gooey-space-3);
+  font-size: 13px;
+  color: var(--gooey-ink-muted);
+}
+
+.gooey-bulk-eco-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gooey-bulk-eco-range {
+  font-size: 11.5px;
+  color: var(--gooey-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gooey-bulk-eco-table {
+  /* the modal body is a flex column, which would squash a scroll container */
+  flex-shrink: 0;
+  overflow-x: auto;
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-lg);
+}
+.gooey-bulk-eco-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.gooey-bulk-eco-table :is(th, td) {
+  padding: 10px var(--gooey-space-3);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.gooey-bulk-eco-table :is(th, td):first-child {
+  padding-left: var(--gooey-space-4);
+  text-align: left;
+}
+.gooey-bulk-eco-table :is(th, td):last-child {
+  padding-right: var(--gooey-space-4);
+}
+.gooey-bulk-eco-table thead th {
+  background: var(--gooey-surface-100);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gooey-ink-muted);
+}
+.gooey-bulk-eco-table tbody tr {
+  border-top: 1px solid var(--gooey-line-soft);
+}
+.gooey-bulk-eco-table tbody th {
+  min-width: 180px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.gooey-bulk-eco-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gooey-space-3);
+}
+.gooey-bulk-eco-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--gooey-space-4);
+  border: 1px solid var(--gooey-line-soft);
+  border-radius: var(--gooey-radius-lg);
+}
+/* the tiles' colours, so a chart reads as its tile broken down */
+.gooey-bulk-eco-green {
+  --tone: var(--gooey-status-running-ink);
+}
+.gooey-bulk-eco-blue {
+  --tone: #2f7fd6;
+}
+.gooey-bulk-eco-amber {
+  --tone: #e0a028;
+}
+.gooey-bulk-eco-cost {
+  --tone: #7a5bd0;
+}
+.gooey-bulk-eco-ink {
+  --tone: var(--gooey-ink-muted);
+}
+.gooey-bulk-eco-chart-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gooey-space-2);
+  margin: 0 0 2px;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.gooey-bulk-eco-chart-title i:first-child {
+  color: var(--tone);
+}
+.gooey-bulk-eco-row {
+  font-size: 12.5px;
+}
+.gooey-bulk-eco-row-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gooey-space-3);
+}
+.gooey-bulk-eco-row-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gooey-bulk-eco-track {
+  position: relative;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: var(--gooey-surface-100);
+}
+.gooey-bulk-eco-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 2px;
+  border-radius: 4px;
+  background: var(--tone);
+}
+/* a line with end caps; the white edge keeps it visible over the bar */
+.gooey-bulk-eco-whisker {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border: solid var(--gooey-ink);
+  border-width: 0 1.5px;
+}
+.gooey-bulk-eco-whisker::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1.5px;
+  background: var(--gooey-ink);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 60%);
+  transform: translateY(-50%);
+}
+.gooey-bulk-eco-point {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: var(--tone);
+  opacity: 0.75;
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 767.98px) {
+  .gooey-bulk-eco-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

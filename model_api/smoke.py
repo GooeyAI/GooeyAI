@@ -16,6 +16,8 @@ import openai
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8090"
 MODEL = "gpt-4.1-mini"
+# one cheap model per provider beyond OpenAI, by the native IDs clients send
+PROVIDER_MODELS = {"anthropic": "claude-haiku-4-5", "vertex_ai": "gemini-3.5-flash"}
 TOOLS = [
     {
         "type": "function",
@@ -30,7 +32,8 @@ TOOLS = [
         },
     }
 ]
-# the Proxy's admin routes, plus the Responses routes until they're stateless
+# the Proxy's admin routes, the Responses routes until they're stateless, and
+# Gemini's own routes, which can't bill an abandoned stream
 CLOSED_ROUTES = [
     ("POST", "/key/generate"),
     ("GET", "/key/list"),
@@ -46,6 +49,8 @@ CLOSED_ROUTES = [
     ("GET", "/v1/responses/resp_123"),
     ("DELETE", "/v1/responses/resp_123"),
     ("POST", "/cursor/chat/completions"),
+    ("POST", "/v1beta/models/gemini-3.5-flash:generateContent"),
+    ("POST", "/v1beta/models/gemini-3.5-flash:streamGenerateContent"),
 ]
 
 
@@ -55,6 +60,7 @@ def main():
 
     check_plain_stream(client)
     check_tool_call_round_trip(client)
+    check_providers(client)
     check_rejected(client, api_key)
     check_routes_closed(api_key)
     print("\nall smoke checks passed")
@@ -120,6 +126,23 @@ def check_tool_call_round_trip(client: openai.OpenAI):
     reply = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
     assert "18" in reply.choices[0].message.content, reply.choices[0].message.content
     print(f"ok  tool result round trip: {reply.choices[0].message.content!r}")
+
+
+def check_providers(client: openai.OpenAI):
+    listed = {model.id for model in client.models.list()}
+    for provider, model in PROVIDER_MODELS.items():
+        assert f"{provider}/{model}" in listed, f"/v1/models doesn't list {model}"
+        chunks = list(
+            client.chat.completions.create(
+                model=model,
+                stream=True,
+                stream_options={"include_usage": True},
+                messages=[{"role": "user", "content": "Say hi in 3 words."}],
+            )
+        )
+        text = "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
+        assert text, f"{model}: no text streamed"
+        print(f"ok  {model}: {text!r}")
 
 
 def check_rejected(client: openai.OpenAI, api_key: str):

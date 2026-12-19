@@ -274,6 +274,7 @@ def _resolve_platform_user(variables: dict) -> str | None:
         variables.get("slack_user_id")
         or variables.get("web_user_id")
         or variables.get("user_wa_phone_number")
+        or variables.get("user_wa_bsuid")
         or variables.get("user_twilio_phone_number")
     )
 

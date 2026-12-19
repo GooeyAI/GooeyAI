@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import datetime
 import os
 import typing
@@ -8,11 +9,11 @@ if typing.TYPE_CHECKING:
 
 
 GCS_BASE_URL = "https://storage.googleapis.com"
-GCS_BUCKET_NAME = "gooey.ai"
-GCS_BUCKET_URL = os.path.join(GCS_BASE_URL, GCS_BUCKET_NAME)
+GCS_PRIVATE_BUCKET_NAME = "gooey.ai"
+GCS_PRIVATE_BUCKET_URL = os.path.join(GCS_BASE_URL, GCS_PRIVATE_BUCKET_NAME)
 
 
-def workspace_files_prefix(workspace_id: int | str) -> str:
+def gcs_workspace_sandbox_path(workspace_id: int | str) -> str:
     """Bucket prefix for a workspace's files, mounted as /workspace in function sandboxes."""
     return f"workspaces/{workspace_id}/functions/"
 
@@ -42,8 +43,8 @@ dumb_content_types = ["application/octet-stream", "application/x-www-form-urlenc
 def private_url_to_blob(url: str) -> storage.Blob | None:
     from firebase_admin import storage
 
-    if not url.startswith(GCS_BUCKET_URL):
+    if not url.startswith(GCS_PRIVATE_BUCKET_URL):
         return None
-    return storage.bucket(GCS_BUCKET_NAME).blob(
-        url.removeprefix(GCS_BUCKET_URL).strip("/")
+    return storage.bucket(GCS_PRIVATE_BUCKET_NAME).blob(
+        url.removeprefix(GCS_PRIVATE_BUCKET_URL).strip("/")
     )

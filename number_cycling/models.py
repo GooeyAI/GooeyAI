@@ -155,6 +155,12 @@ class SharedPhoneNumberBotUser(models.Model):
         help_text="The user's WhatsApp phone number",
         validators=[validate_phonenumber],
     )
+    wa_bsuid = models.CharField(
+        max_length=256,
+        blank=True,
+        null=True,
+        help_text="WhatsApp business-scoped user ID",
+    )
     twilio_phone_number = phonenumber_field.modelfields.PhoneNumberField(
         blank=True,
         null=True,
@@ -178,16 +184,20 @@ class SharedPhoneNumberBotUser(models.Model):
         ]
         unique_together = [
             ("wa_phone_number", "shared_phone_number"),
+            ("wa_bsuid", "shared_phone_number"),
             ("twilio_phone_number", "shared_phone_number"),
         ]
 
         constraints = [
             models.CheckConstraint(
                 check=(
-                    models.Q(wa_phone_number__isnull=False)
+                    (
+                        models.Q(wa_phone_number__isnull=False)
+                        | models.Q(wa_bsuid__isnull=False)
+                    )
                     ^ models.Q(twilio_phone_number__isnull=False)
                 ),
-                name="exactly_one_of_wa_or_twilio_phone_number",
+                name="exactly_one_of_whatsapp_or_twilio_sender",
             ),
         ]
 
@@ -195,6 +205,7 @@ class SharedPhoneNumberBotUser(models.Model):
         phone_number = (
             (self.wa_phone_number and self.wa_phone_number.as_international)
             or (self.twilio_phone_number and self.twilio_phone_number.as_international)
+            or self.wa_bsuid
             or "No phone number"
         )
         return f"{phone_number} <> {self.bot_integration}"

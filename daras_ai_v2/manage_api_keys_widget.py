@@ -5,7 +5,7 @@ from django.contrib.humanize.templatetags.humanize import naturaltime
 
 from api_keys.models import ApiKey
 from app_users.models import AppUser
-from daras_ai_v2 import icons
+from daras_ai_v2 import icons, settings
 from daras_ai_v2.copy_to_clipboard_button_widget import copy_to_clipboard_button
 from daras_ai_v2.fastapi_tricks import get_route_path
 
@@ -34,7 +34,13 @@ Gooey.AI may also automatically rotate any API key that we've found has leaked p
         className="table-responsive text-nowrap container-margin-reset"
     )
 
-    if not workspace.is_paying:
+    can_create = workspace.is_paying and not settings.DISABLE_API_KEY_CREATION
+    if settings.DISABLE_API_KEY_CREATION:
+        gui.caption(
+            "Creating new API keys is temporarily disabled. "
+            "Your existing keys keep working.",
+        )
+    elif not workspace.is_paying:
         from routers.account import account_route
 
         gui.caption(
@@ -45,10 +51,10 @@ Gooey.AI may also automatically rotate any API key that we've found has leaked p
     pressed_create = gui.button(
         "＋ Create new API Key",
         key=CREATE_API_KEY_BUTTON_KEY,
-        disabled=not workspace.is_paying,
+        disabled=not can_create,
     )
     # the disabled button is only a hint, so check again before creating the key
-    if pressed_create and workspace.is_paying:
+    if pressed_create and can_create:
         api_key = generate_new_api_key(workspace=workspace, user=user)
         api_keys.insert(0, api_key)
 

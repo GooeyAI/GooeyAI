@@ -4,19 +4,20 @@ import json
 import time
 
 import aifail
-import gooey_gui as gui
 import requests
 from pydantic import BaseModel, Field
 
+import gooey_gui as gui
 from bots.models import Workflow
 from daras_ai.image_input import (
-    upload_file_from_bytes,
     generate_signed_url,
+    upload_file_from_bytes,
 )
 from daras_ai.text_format import unmarkdown
 from daras_ai_v2 import settings
 from daras_ai_v2.asr import GHANA_API_AUTH_HEADERS
 from daras_ai_v2.base import BasePage
+from daras_ai_v2.crypto import safe_preview
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.gpu_server import call_celery_task_outfile
 from daras_ai_v2.language_filters import (
@@ -37,16 +38,17 @@ from daras_ai_v2.text_to_speech_settings_widgets import (
     SARVAM_TTS_LANGUAGES,
     SARVAM_TTS_SPEAKERS,
     UBERDUCK_VOICES,
+    GeminiTTSModels,
     OpenAI_TTS_Models,
     OpenAI_TTS_Voices,
     TextToSpeechProviders,
-    GeminiTTSModels,
     azure_tts_voices,
     elevenlabs_load_state,
     text_to_speech_provider_selector,
     text_to_speech_settings,
 )
 from managed_secrets.models import ManagedSecret
+from usage_costs.models import ModelPricing, ModelSku
 from workspaces.models import Workspace
 
 BULBUL_V3_MAX_INPUT_CHARS = 2_500
@@ -148,13 +150,15 @@ class TextToSpeechPage(BasePage):
         text_to_speech_settings(self, gui.session_state.get("tts_provider"))
 
     def get_raw_price(self, state: dict):
-        tts_provider = self._get_tts_provider(state)
-        match tts_provider:
-            case TextToSpeechProviders.ELEVEN_LABS:
-                return self._get_elevenlabs_price(state)
-            # TODO: Intron hasn't published Sahara TTS pricing; uses the default price for now
-            case _:
-                return super().get_raw_price(state)
+        """What the run cost us: the characters or GPU time it recorded.
+        ElevenLabs keeps its own price; a provider with no published price
+        records nothing and keeps the flat price."""
+        if self._get_tts_provider(state) == TextToSpeechProviders.ELEVEN_LABS:
+            return self._get_elevenlabs_price(state)
+        usage = self.get_total_linked_usage_cost_in_credits(default=None)
+        if usage is not None:
+            return usage
+        return super().get_raw_price(state)
 
     def render_usage_guide(self):
         youtube_video("aD4N-g9qqhc")
@@ -183,11 +187,38 @@ class TextToSpeechPage(BasePage):
                 return "*No additional credit charge given we'll use your API key*"
             else:
                 return "*4 credits per 10 words*"
-        else:
+        tts_provider = self._get_tts_provider(gui.session_state)
+        # on our AKS GPUs, billed by GPU time in call_celery_task
+        if tts_provider == TextToSpeechProviders.BARK:
+            return "Billed by the GPU time of the speech"
+        pricing_key = get_tts_pricing_key(tts_provider, gui.session_state)
+        pricing = (
+            pricing_key
+            and ModelPricing.objects.filter(
+                model_id=pricing_key[0], sku=pricing_key[1]
+            ).first()
+        )
+        if not pricing:
             return ""
+        if pricing.sku == ModelSku.gpu_ms:
+            return "Billed by the GPU time of the speech"
+        multiplier = self.workflow.get_or_create_metadata().price_multiplier
+        credits_per_1k = (
+            float(pricing.unit_cost)
+            * 1000
+            / pricing.unit_quantity
+            * settings.ADDON_CREDITS_PER_DOLLAR
+            * multiplier
+        )
+        return (
+            f"{credits_per_1k:.3g} credits per 1,000 characters ({pricing.model_name})"
+        )
 
     def run(self, state: dict):
         import modal
+        import sentry_sdk
+
+        from usage_costs.cost_utils import record_cost_auto
 
         text = state["text_prompt"].strip()
 
@@ -195,7 +226,9 @@ class TextToSpeechPage(BasePage):
         text = unmarkdown(text)
 
         provider = self._get_tts_provider(state)
+        pricing_key = get_tts_pricing_key(provider, state)
         yield f"Generating audio using {provider.value} ..."
+        started_at = time.monotonic()
         match provider:
             case TextToSpeechProviders.BARK:
                 state["audio_url"] = call_celery_task_outfile(
@@ -254,9 +287,7 @@ class TextToSpeechPage(BasePage):
                 from google.cloud import texttospeech
 
                 voice_name = (
-                    state["google_voice_name"]
-                    if "google_voice_name" in state
-                    else "en-US-Neural2-F"
+                    state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME
                 ).strip()
                 pitch = state["google_pitch"] if "google_pitch" in state else 0.0
                 speaking_rate = (
@@ -265,9 +296,9 @@ class TextToSpeechPage(BasePage):
                     else 1.0
                 )
 
-                synthesis_input = texttospeech.SynthesisInput(
-                    text=emoji.replace_emoji(text)
-                )
+                # bill the characters Google receives
+                text = emoji.replace_emoji(text)
+                synthesis_input = texttospeech.SynthesisInput(text=text)
 
                 voice = texttospeech.VoiceSelectionParams()
                 voice.language_code = "-".join(voice_name.split("-")[:2])
@@ -354,7 +385,7 @@ class TextToSpeechPage(BasePage):
                     ) from e
                 import emoji
 
-                voice_name = state.get("azure_voice_name", "en-US")
+                voice_name = state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME
                 try:
                     voice = azure_tts_voices()[voice_name]["ShortName"]
                 except KeyError as e:
@@ -369,7 +400,9 @@ class TextToSpeechPage(BasePage):
                 )
                 config.speech_synthesis_voice_name = voice
                 speech_synthesizer = speechsdk.SpeechSynthesizer(config)
-                result = speech_synthesizer.speak_text(emoji.replace_emoji(text))
+                # bill the characters Azure receives
+                text = emoji.replace_emoji(text)
+                result = speech_synthesizer.speak_text(text)
                 if result.reason != speechsdk.ResultReason.SynthesizingAudioCompleted:
                     raise ValueError(
                         f"Azure TTS failed: (code: {result.reason}) {result.cancellation_details.error_details}"
@@ -399,11 +432,11 @@ class TextToSpeechPage(BasePage):
                 client = OpenAI()
 
                 model = (
-                    OpenAI_TTS_Models.get(gui.session_state.get("openai_tts_model"))
-                    or OpenAI_TTS_Models.tts_1
+                    OpenAI_TTS_Models.get(state.get("openai_tts_model"))
+                    or DEFAULT_OPENAI_TTS_MODEL
                 )
                 voice = (
-                    OpenAI_TTS_Voices.get(gui.session_state.get("openai_voice_name"))
+                    OpenAI_TTS_Voices.get(state.get("openai_voice_name"))
                     or OpenAI_TTS_Voices.alloy
                 )
 
@@ -527,7 +560,7 @@ class TextToSpeechPage(BasePage):
 
                 model = (
                     GeminiTTSModels.get(state.get("gemini_tts_model"))
-                    or GeminiTTSModels.gemini_3_8_flash_tts
+                    or DEFAULT_GEMINI_TTS_MODEL
                 )
                 voice = state.get("gemini_tts_voice") or "Kore"
                 if voice not in GEMINI_TTS_VOICES:
@@ -604,6 +637,23 @@ class TextToSpeechPage(BasePage):
                     "audio/wav",
                 )
 
+        # bill by what the provider charges us: GPU time on Modal, characters
+        # for an API. call_celery_task bills the GPU time of our AKS queues.
+        if not pricing_key:
+            return
+        model_id, sku = pricing_key
+        if sku == ModelSku.gpu_ms:
+            quantity = int((time.monotonic() - started_at) * 1000)
+        else:
+            quantity = len(text)
+        if not record_cost_auto(model_id, sku, quantity):
+            # the run keeps the flat price
+            sentry_sdk.capture_message(
+                f"No pricing for TTS provider {provider.name}: "
+                f"model_id={model_id}, sku={sku.label}",
+                level="warning",
+            )
+
     def _get_elevenlabs_voice_model(self, state: dict[str, str]):
         default_voice_model = next(iter(ELEVEN_LABS_MODELS))
         voice_model = state.get("elevenlabs_model", default_voice_model)
@@ -631,9 +681,13 @@ class TextToSpeechPage(BasePage):
                     workspace=self.current_workspace, name=api_key_or_name
                 )
             except (Workspace.DoesNotExist, ManagedSecret.DoesNotExist):
-                # avoid saving raw api keys
-                state.pop("elevenlabs_api_key", None)
-                gui.session_state.pop("elevenlabs_api_key", None)
+                if "..." in api_key_or_name or api_key_or_name == "****":
+                    raise UserError(
+                        "Please provide your ElevenLabs API key again. Only a masked preview was saved."
+                    )
+                preview = safe_preview(api_key_or_name)
+                state["elevenlabs_api_key"] = preview
+                gui.session_state["elevenlabs_api_key"] = preview
                 return api_key_or_name, True
             else:
                 managed_secret.load_value()
@@ -712,3 +766,80 @@ def _generate_intron_tts(*, json: dict) -> requests.Response:
         return response
     raise_for_status(response)
     return response
+
+
+def get_tts_pricing_key(
+    provider: TextToSpeechProviders, state: dict
+) -> tuple[str, ModelSku] | None:
+    """The price row the run is billed against, as (model_id, sku), from the
+    provider settings: GPU time on Modal, characters for an API. None for a run
+    that is not billed here: ElevenLabs keeps its own price, call_celery_task
+    bills Bark's GPU time on AKS, and a Google voice type with no price of its
+    own keeps the flat price."""
+    match provider:
+        case TextToSpeechProviders.MMS_TTS:
+            return "mms-tts", ModelSku.gpu_ms
+        case TextToSpeechProviders.OPEN_AI:
+            model = (
+                OpenAI_TTS_Models.get(state.get("openai_tts_model"))
+                or DEFAULT_OPENAI_TTS_MODEL
+            )
+            model_id = model.value
+        case TextToSpeechProviders.GOOGLE_TTS:
+            voice_name = (
+                state.get("google_voice_name") or DEFAULT_GOOGLE_VOICE_NAME
+            ).lower()
+            model_id = None
+            for voice_type, voice_model_id in GOOGLE_VOICE_TYPE_MODEL_IDS.items():
+                if voice_type in voice_name:
+                    model_id = voice_model_id
+                    break
+        case TextToSpeechProviders.AZURE_TTS:
+            # e.g. en-US-Ava:DragonHDLatestNeural
+            voice_name = state.get("azure_voice_name") or DEFAULT_AZURE_VOICE_NAME
+            if "HD" in voice_name:
+                model_id = "neural-hd"
+            else:
+                model_id = "neural"
+        case TextToSpeechProviders.GEMINI_TTS:
+            model = (
+                GeminiTTSModels.get(state.get("gemini_tts_model"))
+                or DEFAULT_GEMINI_TTS_MODEL
+            )
+            model_id = model.value
+        case _:
+            model_id = TTS_PROVIDER_MODEL_IDS.get(provider)
+    if not model_id:
+        return None
+    return model_id, ModelSku.characters
+
+
+# providers with one model billed by characters: the model_id of its price row
+TTS_PROVIDER_MODEL_IDS = {
+    TextToSpeechProviders.SARVAM: "bulbul:v3",
+    TextToSpeechProviders.INTRON: "sahara-v2.5",
+    # no published price: these have no price row, so the run keeps the flat
+    # price and Sentry hears of it
+    TextToSpeechProviders.GHANA_NLP: "ghana-nlp-tts",
+    TextToSpeechProviders.UBERDUCK: "uberduck",
+}
+
+
+# Google prices each voice type differently; older types share a newer one's
+# price. The type is part of the voice name: en-IN-Chirp3-HD-Aoede
+GOOGLE_VOICE_TYPE_MODEL_IDS = {
+    "studio": "Studio",
+    "chirp3-hd": "Chirp3-HD",
+    "chirp-hd": "Chirp3-HD",
+    "journey": "Chirp3-HD",
+    "neural2": "Neural2",
+    "polyglot": "Neural2",
+    "wavenet": "Wavenet",
+    "standard": "Standard",
+}
+
+# the defaults of the run's settings; get_tts_pricing_key prices the same ones
+DEFAULT_OPENAI_TTS_MODEL = OpenAI_TTS_Models.tts_1
+DEFAULT_GEMINI_TTS_MODEL = GeminiTTSModels.gemini_3_8_flash_tts
+DEFAULT_GOOGLE_VOICE_NAME = "en-US-Neural2-F"
+DEFAULT_AZURE_VOICE_NAME = "en-US"

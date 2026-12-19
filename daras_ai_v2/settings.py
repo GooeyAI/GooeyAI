@@ -253,7 +253,7 @@ if not DEBUG and SENTRY_DSN:
     )
 
 ENABLE_FIREBASE_AUTH = config("ENABLE_FIREBASE_AUTH", default=False, cast=bool)
-GS_BUCKET_NAME = config("GS_BUCKET_NAME", default="")
+GCS_PUBLIC_BUCKET_NAME = config("GS_BUCKET_NAME", default="")
 
 service_account_key_path = BASE_DIR / "serviceAccountKey.json"
 # save json file from env var if available
@@ -276,7 +276,7 @@ else:
     assert not ENABLE_FIREBASE_AUTH, (
         "serviceAccountKey.json or env.GOOGLE_APPLICATION_CREDENTIALS_JSON must be present to use firebase auth"
     )
-    assert not GS_BUCKET_NAME, (
+    assert not GCS_PUBLIC_BUCKET_NAME, (
         "serviceAccountKey.json or env.GOOGLE_APPLICATION_CREDENTIALS_JSON must be present to use google cloud storage"
     )
 
@@ -292,7 +292,7 @@ os.environ["REPLICATE_API_TOKEN"] = config("REPLICATE_API_TOKEN", default="")
 GCP_PROJECT = config("GCP_PROJECT", default="")
 GCP_REGION = config("GCP_REGION", default="")
 
-GS_MEDIA_PATH = config("GS_MEDIA_PATH", default="daras_ai/media")
+GCS_PUBLIC_MEDIA_PATH = config("GS_MEDIA_PATH", default="daras_ai/media")
 GS_STATIC_PATH = config("GS_STATIC_PATH", default="gooeyai/static")
 
 # Cloudflare Pages site that hosts our static html pages (e.g. /sovereign).
@@ -403,6 +403,9 @@ ENABLE_LAYOUT_V2 = config("ENABLE_LAYOUT_V2", default=True, cast=bool)
 CREDITS_TO_DEDUCT_PER_RUN = config("CREDITS_TO_DEDUCT_PER_RUN", 5, cast=int)
 
 ANON_USER_FREE_CREDITS = config("ANON_USER_FREE_CREDITS", 25, cast=int)
+
+# emergency switch: stops new API keys from being created (existing keys keep working)
+DISABLE_API_KEY_CREATION = config("DISABLE_API_KEY_CREATION", default=False, cast=bool)
 VERIFIED_EMAIL_USER_FREE_CREDITS = config(
     "VERIFIED_EMAIL_USER_FREE_CREDITS", 500, cast=int
 )
@@ -411,8 +414,6 @@ VERIFIED_EMAIL_DOMAINS = {
     "googlemail.com",
     "hotmail.com",
     "live.com",
-    "icloud.com",
-    "me.com",
     "zohomail.com",
 }
 FIRST_WORKSPACE_FREE_CREDITS = config("WORKSPACE_FREE_CREDITS", 500, cast=int)
@@ -424,6 +425,9 @@ ADDON_CREDITS_PER_DOLLAR = config("ADDON_CREDITS_PER_DOLLAR", 100, cast=int)
 ADDON_AMOUNT_CHOICES = [5, 10, 30, 50, 100, 300, 500, 1000]  # USD
 AUTO_RECHARGE_BALANCE_THRESHOLD_CHOICES = [300, 1000, 3000, 10000]  # Credit balance
 AUTO_RECHARGE_COOLDOWN_SECONDS = config("AUTO_RECHARGE_COOLDOWN_SECONDS", 60, cast=int)
+AUTO_RECHARGE_DECLINED_COOLDOWN_SECONDS = config(
+    "AUTO_RECHARGE_DECLINED_COOLDOWN_SECONDS", 24 * 60 * 60, cast=int
+)
 
 LOW_BALANCE_EMAIL_CREDITS = config("LOW_BALANCE_EMAIL_CREDITS", 200, cast=int)
 LOW_BALANCE_EMAIL_DAYS = config("LOW_BALANCE_EMAIL_DAYS", 7, cast=int)
@@ -497,11 +501,6 @@ AZURE_TTS_ENDPOINT = f"https://{AZURE_SPEECH_REGION}.tts.speech.microsoft.com"
 
 AZURE_KEY_VAULT_ENDPOINT = config("AZURE_KEY_VAULT_ENDPOINT", "")
 
-AZURE_OPENAI_ENDPOINT_CA = config("AZURE_OPENAI_ENDPOINT_CA", "")
-AZURE_OPENAI_KEY_CA = config("AZURE_OPENAI_KEY_CA", "")
-AZURE_OPENAI_ENDPOINT_EASTUS2 = config("AZURE_OPENAI_ENDPOINT_EASTUS2", "")
-AZURE_OPENAI_KEY_EASTUS2 = config("AZURE_OPENAI_KEY_EASTUS2", "")
-
 SARVAM_API_KEY = config("SARVAM_API_KEY", "")
 
 DEEPGRAM_API_KEY = config("DEEPGRAM_API_KEY", "")
@@ -512,6 +511,7 @@ GHANA_NLP_SUBKEY = config("GHANA_NLP_SUBKEY", "")
 LELAPA_API_KEY = config("LELAPA_API_KEY", "")
 INTRON_API_KEY = config("INTRON_API_KEY", "")
 MANSA_API_KEY = config("MANSA_API_KEY", "")
+SUNBIRD_API_KEY = config("SUNBIRD_API_KEY", "")
 
 VESPA_URL = config("VESPA_URL", "http://localhost:8085")
 VESPA_CONFIG_SERVER_URL = config("VESPA_CONFIG_SERVER_URL", "http://localhost:19071")
@@ -568,6 +568,9 @@ PUBLICAI_API_KEY = config("PUBLICAI_API_KEY", "")
 
 REQUESTY_API_KEY = config("REQUESTY_API_KEY", "")
 REQUESTY_BASE_URL = config("REQUESTY_BASE_URL", "https://router.eu.requesty.ai/v1")
+
+OPENROUTER_API_KEY = config("OPENROUTER_API_KEY", "")
+OPENROUTER_BASE_URL = config("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
 MODAL_TOKEN_ID = config("MODAL_TOKEN_ID", "")
 MODAL_TOKEN_SECRET = config("MODAL_TOKEN_SECRET", "")

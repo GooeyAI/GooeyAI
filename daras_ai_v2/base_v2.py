@@ -18,6 +18,7 @@ from daras_ai_v2.base import (
 from daras_ai_v2.base import (
     RecipeRunState,
     StateKeys,
+    format_credits_as_dollars,
 )
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.crypto import get_random_doc_id
@@ -85,7 +86,6 @@ from gooey_gui.types.recipe_workspace_props import (
 from gooey_gui.types.run_grid_props import RunGridProps
 from routers.root import RecipeTabs
 from usage_costs.eco import run_eco_cost
-from widgets.author import user_author, workspace_author
 from widgets.history import load_more_href
 from widgets.publish_form import clear_publish_form
 from widgets.about_marketing import (
@@ -105,11 +105,6 @@ RUN_GRID_PAGE_SIZE = 24
 # About's description, before it gives way to a "more" link. Enough to say what a workflow is
 # without pushing the cards below it off the screen unread.
 ABOUT_NOTES_LINE_CLAMP = 6
-
-
-def format_credits_as_dollars(credits: int) -> str:
-    """A credit count as the price a user pays, via the one conversion rate billing uses."""
-    return f"${credits / settings.ADDON_CREDITS_PER_DOLLAR:.2f}"
 
 
 PANE_LOAD_KEY_PREFIX = "--pane-load:"
@@ -303,10 +298,7 @@ class BasePage(BasePageV1):
         Availability, not presence: every tab offers the way in, because a tab that cannot
         hold the panel navigates to the workspace and opens it there.
         """
-        workspace = self._current_workspace_or_none()
-        if not workspace:
-            return False
-        return can_launch_gooey_builder(self.request, workspace)
+        return can_launch_gooey_builder(self.request, self._current_workspace_or_none())
 
     def _hosts_builder(self) -> bool:
         """Whether this page draws the panel itself.
@@ -1182,14 +1174,6 @@ class BasePage(BasePageV1):
         eco_cost = self._run_eco_cost
         if not eco_cost:
             return None
-        user = self.current_sr_user
-        workspace = self.current_sr.workspace
-        current_workspace = self._current_workspace_or_none()
-        # the balance only of the viewer's own workspace, and only when it paid
-        balance = balance_url = None
-        if current_workspace is not None and current_workspace == workspace:
-            balance = format_credits_as_dollars(current_workspace.balance)
-            balance_url = self.get_credits_click_url()
         credits = self.get_run_cost_credits()
         run_cost_usd = None
         if credits is not None:
@@ -1199,11 +1183,7 @@ class BasePage(BasePageV1):
             run_cost=run_cost,
             run_cost_usd=run_cost_usd,
             methodology_url=settings.ECO_COST_METHODOLOGY_URL,
-            run_by=user and user_author(user),
-            charged_to=workspace
-            and workspace_author(workspace, current_workspace=current_workspace),
-            balance=balance,
-            balance_url=balance_url,
+            billing=self.run_billing_props(),
         )
 
     @cached_property
@@ -1285,14 +1265,6 @@ class BasePage(BasePageV1):
         if not user or user.is_anonymous:
             return False
         return self._usage_workspace() in user.cached_workspaces
-
-    def _current_workspace_or_none(self) -> Workspace | None:
-        """`current_workspace` for somewhere that can do without one: it raises for a logged
-        out visitor, who now reaches surfaces that only members used to."""
-        try:
-            return self.current_workspace
-        except Workspace.DoesNotExist:
-            return None
 
     def _usage_workspace(self) -> Workspace:
         """Whose runs the tab lists: the app's workspace, or the viewer's on a root recipe."""

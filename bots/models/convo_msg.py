@@ -160,7 +160,14 @@ class Conversation(models.Model):
         blank=True,
         default="",
         db_index=True,
-        help_text="User's WhatsApp phone number (required if platform is WhatsApp)",
+        help_text="User's WhatsApp phone number, when available",
+    )
+
+    wa_bsuid = models.CharField(
+        max_length=256,
+        blank=True,
+        null=True,
+        help_text="WhatsApp business-scoped user ID",
     )
 
     slack_user_id = models.TextField(
@@ -253,6 +260,7 @@ class Conversation(models.Model):
         "slack_user_id",
         "web_user_id",
         "wa_phone_number",
+        "wa_bsuid",
         "twilio_phone_number",
         "telegram_user_id",
         "user",
@@ -261,6 +269,7 @@ class Conversation(models.Model):
     class Meta:
         unique_together = [
             ("slack_channel_id", "slack_user_id", "slack_team_id"),
+            ("bot_integration", "wa_bsuid"),
         ]
         indexes = [
             models.Index(fields=["bot_integration", "fb_page_id", "ig_account_id"]),
@@ -286,6 +295,7 @@ class Conversation(models.Model):
     def get_display_name(self):
         return (
             (self.wa_phone_number and self.wa_phone_number.as_international)
+            or self.wa_bsuid
             or " | ".join(
                 filter(
                     None,
@@ -355,11 +365,13 @@ class Conversation(models.Model):
 
 
 class MessageQuerySet(models.QuerySet):
-    def previous_by_created_at(self):
+    def previous_user_messages(self):
         return self.model.objects.filter(
             id__in=self.annotate(
                 prev_id=Subquery(
                     self.model.objects.filter(
+                        conversation_id=OuterRef("conversation_id"),
+                        role=CHATML_ROLE_USER,
                         created_at__lt=OuterRef("created_at"),
                     ).values("id")[:1]
                 )
@@ -618,6 +630,11 @@ class Message(models.Model):
     def __str__(self):
         return Truncator(self.content).words(30)
 
+    def get_previous_user_message(self) -> Message:
+        return self.get_previous_by_created_at(
+            conversation_id=self.conversation_id, role=CHATML_ROLE_USER
+        )
+
     def local_lang(self):
         return Truncator(self.display_content).words(30)
 
@@ -721,20 +738,24 @@ class FeedbackQuerySet(models.QuerySet):
         rows = []
         for feedback in qs[:row_limit]:
             feedback: Feedback
+            question = feedback.message.get_previous_user_message()
             row = {
                 "Name": feedback.message.conversation.get_display_name(),
-                "Question (EN)": feedback.message.get_previous_by_created_at().content,
+                "Question (EN)": question.content,
                 "Answer (EN)": feedback.message.content,
-                "Sent": feedback.message.get_previous_by_created_at()
-                .created_at.astimezone(tz)
+                "Sent": question.created_at.astimezone(tz)
                 .replace(tzinfo=None)
                 .strftime(settings.SHORT_DATETIME_FORMAT),
-                "Question (Local)": feedback.message.get_previous_by_created_at().display_content,
+                "Question (Local)": question.display_content,
                 "Answer (Local)": feedback.message.display_content,
                 "Rating": Feedback.Rating(feedback.rating).label,
                 "Feedback (EN)": feedback.text_english,
                 "Feedback (Local)": feedback.text,
-                "Run URL": feedback.message.saved_run.get_app_url(),
+                "Run URL": (
+                    feedback.message.saved_run.get_app_url()
+                    if feedback.message.saved_run
+                    else ""
+                ),
                 "Integration Name": feedback.message.conversation.bot_integration.name,
             }
             rows.append(row)

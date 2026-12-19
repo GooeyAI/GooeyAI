@@ -1,20 +1,18 @@
 import uuid
 
-from django.db import models, IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 
 from bots.custom_fields import CustomURLField
-from daras_ai.image_input import gs_url_to_uri, upload_file_from_bytes
+from daras_ai.image_input import gcs_public_url_to_uri, upload_file_from_bytes
 from daras_ai_v2 import settings
 from daras_ai_v2.doc_search_settings_widgets import is_user_uploaded_url
 from daras_ai_v2.glossary import (
-    get_langcodes_from_df,
     create_glossary,
+    get_langcodes_from_df,
 )
 from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.vector_search import (
     doc_url_to_file_metadata,
-)
-from daras_ai_v2.vector_search import (
     download_content_bytes,
     tabular_bytes_to_str_df,
 )
@@ -90,7 +88,7 @@ def create_glossary_cached(
     )
     create_glossary(
         language_codes=gr.language_codes,
-        input_uri=gs_url_to_uri(gr.glossary_url),
+        input_uri=gcs_public_url_to_uri(gr.glossary_url),
         project_id=gr.project_id,
         location=gr.location,
         glossary_name=gr.glossary_name,

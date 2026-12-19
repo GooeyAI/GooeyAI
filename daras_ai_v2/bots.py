@@ -7,6 +7,7 @@ from datetime import datetime
 
 import requests
 from django.db import IntegrityError, transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -186,6 +187,11 @@ class BotInterface:
                 raise UserError(
                     f"phone number {self.bot_id} is not configured for {self.platform.label}"
                 ) from e
+
+        if self.platform == Platform.WHATSAPP:
+            user_lookup = link_whatsapp_sender_ids(
+                shared_number.users.all(), user_lookup
+            )
 
         raw_input_text = self.get_input_text() or ""
         input_text = raw_input_text.strip().lower()
@@ -372,6 +378,34 @@ class BotInterface:
             )[0]
         else:
             return text or ""
+
+
+def link_whatsapp_sender_ids(scope: QuerySet, user_lookup: dict) -> dict:
+    """Link a phone and BSUID supplied together and return the sender lookup fields."""
+    phone = user_lookup.get("wa_phone_number")
+    bsuid = user_lookup.get("wa_bsuid")
+    if not phone or not bsuid:
+        return user_lookup
+
+    # Never merge separate histories or reassign a phone linked to another BSUID.
+    with transaction.atomic():
+        try:
+            row = scope.select_for_update().get(
+                Q(wa_bsuid=bsuid) | Q(wa_phone_number=phone)
+            )
+        except scope.model.DoesNotExist:
+            return user_lookup
+        except scope.model.MultipleObjectsReturned:
+            pass
+        else:
+            if not row.wa_bsuid:
+                row.wa_bsuid = bsuid
+                row.save(update_fields=["wa_bsuid"])
+            elif not row.wa_phone_number:
+                row.wa_phone_number = phone
+                row.save(update_fields=["wa_phone_number"])
+
+    return {"wa_bsuid": bsuid}
 
 
 def parse_bot_html(text: str | None) -> tuple[list[ReplyButton], str, str, bool]:
@@ -930,6 +964,7 @@ def build_system_vars(
             variables["user_ig_username"] = convo.ig_username
             variables["bot_ig_username "] = bi.ig_username
         case Platform.WHATSAPP:
+            variables["user_wa_bsuid"] = convo.wa_bsuid
             variables["user_wa_phone_number"] = (
                 convo.wa_phone_number and convo.wa_phone_number.as_international
             )

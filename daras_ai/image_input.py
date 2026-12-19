@@ -7,6 +7,7 @@ import typing
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
 import requests
@@ -68,8 +69,10 @@ def delete_uploaded_url(url: str):
 
     if not is_user_uploaded_url(url):
         return
-    if settings.GS_BUCKET_NAME:
-        blob = gcs_bucket().blob(url.split(settings.GS_BUCKET_NAME)[-1].strip("/"))
+    if settings.GCS_PUBLIC_BUCKET_NAME:
+        blob = gcs_bucket().blob(
+            url.split(settings.GCS_PUBLIC_BUCKET_NAME)[-1].strip("/")
+        )
         UploadedFile.objects.from_gcs_blob(blob).delete()
     else:
         try:
@@ -90,7 +93,7 @@ def temp_upload_file_from_bytes(
     user: typing.Optional["AppUser"] = None,
     is_user_uploaded: bool = False,
 ) -> typing.Iterator[str]:
-    if settings.GS_BUCKET_NAME:
+    if settings.GCS_PUBLIC_BUCKET_NAME:
         blob = gcs_blob_for(filename)
         uploaded_file, public_url = upload_gcs_blob_from_bytes(
             blob,
@@ -122,7 +125,7 @@ def upload_file_from_bytes(
     user: typing.Optional["AppUser"] = None,
     is_user_uploaded: bool = False,
 ) -> str:
-    if settings.GS_BUCKET_NAME:
+    if settings.GCS_PUBLIC_BUCKET_NAME:
         blob = gcs_blob_for(filename)
         return upload_gcs_blob_from_bytes(
             blob,
@@ -157,7 +160,7 @@ def gcs_blob_for(filename: str) -> "Blob":
     filename = safe_filename(filename)
     bucket = gcs_bucket()
     blob = bucket.blob(
-        os.path.join(settings.GS_MEDIA_PATH, str(uuid.uuid1()), filename)
+        os.path.join(settings.GCS_PUBLIC_MEDIA_PATH, str(uuid.uuid1()), filename)
     )
     return blob
 
@@ -280,12 +283,12 @@ def register_blob(
 
 
 def gcs_bucket() -> "Bucket":
-    if not settings.GS_BUCKET_NAME:
+    if not settings.GCS_PUBLIC_BUCKET_NAME:
         raise UserError("This feature is only available with GCS")
 
     from firebase_admin import storage
 
-    return storage.bucket(settings.GS_BUCKET_NAME)
+    return storage.bucket(settings.GCS_PUBLIC_BUCKET_NAME)
 
 
 def cv2_img_to_bytes(img: np.ndarray) -> bytes:
@@ -366,36 +369,53 @@ def get_mimetype_from_response(response: requests.Response) -> str:
     return content_type
 
 
-def gs_url_to_uri(url: str) -> str:
+def gcs_public_url_to_uri(url: str) -> str:
     """
     The gs:// uri of a file uploaded to our bucket, refusing any other url.
 
     Google APIs read gs:// uris with our own service account, so a uri built from any
     other url could name a bucket or object the caller has no business reading.
     """
-    if not is_gs_upload_url(url):
+    path = _get_gcs_public_media_path(url)
+    if not path:
         raise UserError(
             f"{url} isn't a file uploaded to Gooey, so it can't be passed to Google "
             "directly."
         )
-    return "gs://" + "/".join(furl(url).path.segments)
+    return "gs:/" + path
 
 
-def is_gs_upload_url(url: str) -> bool:
+def is_gcs_public_media_url(url: str) -> bool:
+    """Whether this is a file uploaded to our bucket's media folder."""
+    return bool(_get_gcs_public_media_path(url))
+
+
+def _get_gcs_public_media_path(url: str) -> str | None:
     """
-    Whether this is a file uploaded to our bucket's media folder.
+    The /bucket/path/to/file of a file uploaded to our bucket's media folder, or None
+    for any other url.
 
     Parsed rather than matched as a substring (like is_user_uploaded_url), so a url
-    can't pass by containing the prefix in its query string, or climb out of it with
-    percent-encoded slashes or dot segments.
+    can't pass by containing the prefix in its query string. Percent-encoding is
+    resolved before checking, and a path with dot or empty segments is refused: it
+    could climb out of the folder, and GCS object names are literal, so tidying it up
+    would name a different object.
     """
-    if not settings.GS_BUCKET_NAME:
-        return False
+    if not settings.GCS_PUBLIC_BUCKET_NAME:
+        return None
     f = furl(url)
-    prefix = [settings.GS_BUCKET_NAME, *settings.GS_MEDIA_PATH.strip("/").split("/")]
-    segments = f.path.segments
-    if f.scheme != "https" or f.netloc != furl(gcs_v2.GCS_BASE_URL).netloc:
-        return False
-    if segments[: len(prefix)] != prefix or len(segments) == len(prefix):
-        return False
-    return not any(s in ("", ".", "..") or "/" in s for s in segments)
+    if f.origin != gcs_v2.GCS_BASE_URL:
+        return None
+    # strip the slashes, because join() drops everything before an absolute part
+    media_dir = os.path.join(
+        "/",
+        settings.GCS_PUBLIC_BUCKET_NAME.strip("/"),
+        settings.GCS_PUBLIC_MEDIA_PATH.strip("/"),
+        "",
+    )
+    path = unquote(f.pathstr)
+    if path != os.path.normpath(path):
+        return None
+    if not path.startswith(media_dir):
+        return None
+    return path

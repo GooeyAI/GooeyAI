@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        python-version: [ "3.10.12" ]
+        python-version: [ "3.11.18" ]
         poetry-version: [ "1.8.3" ]
 
     steps:
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        python-version: [ "3.10.12" ]
+        python-version: [ "3.11.18" ]
         poetry-version: [ "1.8.3" ]
 
     # Service containers to run with `test`
@@ -112,6 +112,7 @@ jobs:
           python3-opencv
           postgresql-client
           libzbar0
+          ffmpeg
 
       - uses: actions/checkout@v4
 
@@ -143,11 +144,6 @@ jobs:
           GCP_REGION: ${{ vars.GCP_REGION }}
           GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          ELEVEN_LABS_API_KEY: ${{ secrets.ELEVEN_LABS_API_KEY }}
-          AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
-          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
-          AZURE_FORM_RECOGNIZER_ENDPOINT: ${{ secrets.AZURE_FORM_RECOGNIZER_ENDPOINT }}
-          AZURE_FORM_RECOGNIZER_KEY: ${{ secrets.AZURE_FORM_RECOGNIZER_KEY }}
           TEST_SLACK_TEAM_ID: ${{ secrets.TEST_SLACK_TEAM_ID }}
           TEST_SLACK_USER_ID: ${{ secrets.TEST_SLACK_USER_ID }}
           TEST_SLACK_AUTH_TOKEN: ${{ secrets.TEST_SLACK_AUTH_TOKEN }}

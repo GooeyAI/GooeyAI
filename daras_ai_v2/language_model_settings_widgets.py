@@ -2,7 +2,8 @@ from collections import defaultdict
 
 import fastapi
 import gooey_gui as gui
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
+from django.db.models.functions import Lower
 from ecocost.display import format_grams
 from gooey_gui.types.model_picker_props import (
     ModelPickerOption,
@@ -11,7 +12,7 @@ from gooey_gui.types.model_picker_props import (
 )
 from pydantic import BaseModel, Field
 
-from ai_models.models import AIModelSpec, ModelProvider
+from ai_models.models import FEATURED_PRIORITY, AIModelSpec, ModelProvider
 from ai_models.regions import GEOLOCATION_LABELS, Region, region_label
 from daras_ai_v2 import settings
 from daras_ai_v2.enum_selector_widget import enum_selector, BLANK_OPTION
@@ -120,7 +121,20 @@ def llm_picker_options(
     selected: str | None = fastapi.Body(None, embed=True),
 ) -> list[ModelPickerOption]:
     """Every option in "Choose a model", fetched when the dialog first opens."""
-    return _model_picker_options(list(_live_llms(selected)))
+    # the dialog groups consecutive models by creator, so this sets the groups' order:
+    # featured first by their own priority, then creators A→Z, each one's models as
+    # `order_for_frontend` has them
+    llms = _live_llms(selected).order_by(
+        "-is_featured",
+        FEATURED_PRIORITY.desc(),
+        F("creator__priority").desc(nulls_last=True),
+        Lower("creator__name").asc(nulls_last=True),
+        # makers whose names differ only by case stay contiguous
+        "creator_id",
+        "-priority",
+        "-label",
+    )
+    return _model_picker_options(list(llms))
 
 
 def _live_llms(selected: str | None) -> QuerySet[AIModelSpec]:
@@ -183,7 +197,10 @@ def _model_picker_option(
     return ModelPickerOption(
         name=llm.name,
         label=llm.label,
+        description=llm.description,
         creator=creator and creator.name,
+        # one featured spec features the model, as one spec naming the maker names it
+        featured=any(spec.is_featured for spec in specs),
         icon_url=(creator and creator.photo_url) or None,
         price=prices.get(llm.model_id),
         co2e=_co2e(llm),

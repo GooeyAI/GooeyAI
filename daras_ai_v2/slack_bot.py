@@ -122,7 +122,7 @@ class SlackBot(BotInterface):
         r = requests.get(url, headers={"Authorization": f"Bearer {self._access_token}"})
         raise_for_status(r)
         # convert to wav
-        data, _ = audio_bytes_to_wav(r.content)
+        data = audio_bytes_to_wav(r.content)[0]
         mime_type = "audio/wav"
         # upload file to firebase
         audio_url = upload_file_from_bytes(

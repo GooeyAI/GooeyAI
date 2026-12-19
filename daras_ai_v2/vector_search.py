@@ -489,7 +489,7 @@ def doc_url_to_file_metadata(f_url: str) -> FileMetadata:
     else:
         if is_user_uploaded_url(f_url):
             kwargs = {}
-        elif f_url.startswith(gcs_v2.GCS_BUCKET_URL):
+        elif f_url.startswith(gcs_v2.GCS_PRIVATE_BUCKET_URL):
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:
@@ -966,7 +966,7 @@ def download_content_bytes(
     if export_links is None:
         export_links = {}
     if is_yt_dlp_able_url(f_url):
-        return download_youtube_to_wav(f_url), "audio/wav"
+        return download_youtube_to_wav(f_url)[0], "audio/wav"
     f = furl(f_url)
     if is_gdrive_url(f):
         return gdrive_download(f, mime_type, export_links)
@@ -976,7 +976,7 @@ def download_content_bytes(
         # download from url
         if is_user_uploaded_url(f_url):
             kwargs = {}
-        elif f_url.startswith(gcs_v2.GCS_BUCKET_URL):
+        elif f_url.startswith(gcs_v2.GCS_PRIVATE_BUCKET_URL):
             f_url = gcs_v2.private_to_signed_url(f_url)
             kwargs = {}
         else:

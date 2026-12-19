@@ -12,6 +12,7 @@ from starlette.status import HTTP_308_PERMANENT_REDIRECT
 
 from app_users.models import AppUser
 from daras_ai_v2 import settings
+from daras_ai_v2.settings import templates
 from routers.custom_api_router import CustomAPIRouter
 
 app = CustomAPIRouter()
@@ -19,7 +20,8 @@ app = CustomAPIRouter()
 
 # Static pages must include this comment in their <head>. serve_static_file swaps
 # it for a <base> tag pointing at the cdn so relative asset urls don't proxy back
-# through here. See static/sovereign/index.html for an example.
+# through here, followed by the app's Google tag (gtag.html).
+# See static/sovereign/index.html for an example.
 BASE_HREF_PLACEHOLDER = "<!-- GOOEY-BASE-HREF -->"
 
 
@@ -31,12 +33,17 @@ def serve_static_file(request: Request) -> Response | None:
     file extension is redirected straight to the Cloudflare Pages cdn -- the proxied
     html points its own assets there via an injected `<base>` tag, so this is only a
     fallback for stray asset requests and avoids proxying large files.
+    The one exception is `pages-sitemap.xml`, proxied because crawlers only accept a
+    sitemap served from the host whose urls it lists.
     """
     if not settings.CLOUDFLARE_PAGES_URL:
         raise HTTPException(status_code=404)
 
     relpath = request.url.path.strip("/") or "index"
     cdn_url = os.path.join(settings.CLOUDFLARE_PAGES_URL, relpath)
+
+    if relpath == "pages-sitemap.xml":
+        return proxy_sitemap(cdn_url)
 
     # assets are served straight from the cdn
     if os.path.splitext(relpath)[1]:
@@ -51,6 +58,18 @@ def serve_static_file(request: Request) -> Response | None:
     )
 
 
+def proxy_sitemap(cdn_url: str) -> Response:
+    # A 503 makes crawlers retry later; an error page would be read as the sitemap.
+    try:
+        r = requests.get(cdn_url, timeout=10)
+        r.raise_for_status()
+    except requests.RequestException:
+        raise HTTPException(status_code=503)
+    if not r.content or "xml" not in r.headers.get("content-type", ""):
+        raise HTTPException(status_code=503)
+    return Response(r.content, media_type="application/xml")
+
+
 def inject_dynamic_html(user: AppUser | None, html: str, base_href: str) -> str:
     # Swap the `BASE_HREF_PLACEHOLDER` comment for a `<base>` tag.
 
@@ -58,7 +77,9 @@ def inject_dynamic_html(user: AppUser | None, html: str, base_href: str) -> str:
     # `https://gooey-static-pages.pages.dev/sovereign/`. Without this, the page's
     # relative asset urls would resolve against gooey.ai and round-trip back through
     # this proxy.
-    html = html.replace(BASE_HREF_PLACEHOLDER, f'<base href="{base_href}" />', 1)
+    # The Google tag follows it so GA sees these pages; it renders empty without IDs.
+    gtag = templates.get_template("gtag.html").render().strip()
+    html = html.replace(BASE_HREF_PLACEHOLDER, f'<base href="{base_href}" />{gtag}', 1)
 
     # replace login button with user's name if logged in
     if user and not user.is_anonymous:

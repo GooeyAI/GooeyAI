@@ -40,9 +40,23 @@ class EcoCostProps(BaseModel):
     co2e_min: float
     co2e_max: float
     energy_wh: float
+    energy_wh_min: float
+    energy_wh_max: float
     water_ml: float
+    water_ml_min: float
+    water_ml_max: float
     water_data_center_ml: float
     region: EcoRegionProps | None = None
+
+
+class RunBillingProps(BaseModel):
+    """Who ran it and who paid, for the line under the modal's title."""
+
+    run_by: AuthorProps | None = None
+    charged_to: AuthorProps | None = None
+    # only when the viewer's own workspace paid
+    balance: str | None = None
+    balance_url: str | None = None
 
 
 class EcoLabelProps(EcoCostProps):
@@ -53,7 +67,4 @@ class EcoLabelProps(EcoCostProps):
     run_cost: str
     run_cost_usd: float | None = None
     methodology_url: str
-    run_by: AuthorProps | None = None
-    charged_to: AuthorProps | None = None
-    balance: str | None = None
-    balance_url: str | None = None
+    billing: RunBillingProps

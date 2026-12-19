@@ -2,11 +2,13 @@ import json
 import math
 import traceback
 import typing
+from decimal import Decimal
 
 import sentry_sdk
 import typing_extensions
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import OuterRef, Sum, TextField
+from django.db.models.functions import Coalesce
 from pydantic import BaseModel, Field
 
 import gooey_gui as gui
@@ -113,6 +115,7 @@ from url_shortener.models import ShortenedURL
 from usage_costs.twilio_usage_cost import (
     get_ivr_price_credits_and_seconds,
     get_non_ivr_price_credits,
+    get_non_ivr_usage_costs,
 )
 from widgets.demo_button import render_demo_buttons_header
 from widgets.switch_with_section import switch_with_section
@@ -685,9 +688,14 @@ Translation Glossary for LLM Language (English) -> User Language
     def tts_step(self, model, request, response):
         if request.tts_provider and not model.llm_is_audio_model:
             response.output_audio = []
+            # Each TTS call masks the key in session state. Use the original for every reply.
             for text in response.raw_tts_text or response.raw_output_text:
                 tts_state = TextToSpeechPage.RequestModel.model_validate(
-                    {**gui.session_state, "text_prompt": text}
+                    {
+                        **gui.session_state,
+                        "elevenlabs_api_key": request.elevenlabs_api_key,
+                        "text_prompt": text,
+                    }
                 ).model_dump()
                 yield from TextToSpeechPage(request=self.request).run(tts_state)
                 response.output_audio.append(tts_state["audio_url"])
@@ -1276,11 +1284,13 @@ Translation Glossary for LLM Language (English) -> User Language
             output_text_list = state.get("raw_tts_text") or state.get(
                 "raw_output_text", []
             )
-            tts_state = {"text_prompt": "".join(output_text_list)}
-            total += TextToSpeechPage().get_raw_price(tts_state)
-
-        if state.get("selected_model") == "agrillm_qwen3_30b":
-            total += 100
+            tts_state = {
+                "tts_provider": TextToSpeechProviders.ELEVEN_LABS.name,
+                "elevenlabs_api_key": state.get("elevenlabs_api_key"),
+                "text_prompt": "".join(output_text_list),
+            }
+            # a float; total is a Decimal when the run recorded usage
+            total += Decimal(str(TextToSpeechPage().get_raw_price(tts_state)))
 
         if is_realtime_audio_url(state.get("input_audio")):
             total += get_ivr_price_credits_and_seconds(self.current_sr)[0]
@@ -1291,7 +1301,10 @@ Translation Glossary for LLM Language (English) -> User Language
         return total
 
     def additional_notes(self):
-        parts = [f"{credits} ({label})" for label, credits in self.get_cost_parts()]
+        parts = [
+            f"{'<1' if 0 < credits < 1 else round(credits, 2)} ({label})"
+            for label, credits in self.get_cost_parts()
+        ]
         notes = "\nBreakdown: " + " + ".join(parts)
         if (
             gui.session_state.get("tts_provider")
@@ -1300,19 +1313,20 @@ Translation Glossary for LLM Language (English) -> User Language
             notes += f" *+ {TextToSpeechPage().get_cost_note()} (11labs)*"
         return notes
 
-    def get_cost_parts(self) -> list[tuple[str, int]]:
+    def get_cost_parts(self) -> list[tuple[str, float]]:
         """The run cost item by item, in credits, for the cost note."""
-        llm_cost = get_non_ivr_price_credits(self.current_sr)
-        try:
-            model = AIModelSpec.objects.get(
-                name=gui.session_state.get("selected_model")
-            )
-            if model.name == "agrillm_qwen3_30b":
-                llm_cost += 100
-            label = model.label
-        except AIModelSpec.DoesNotExist:
-            label = "LLM"
-        parts = [(label, math.ceil(llm_cost))]
+        model_label = AIModelSpec.objects.filter(
+            name=OuterRef("pricing__model_name")
+        ).values("label")
+        usage_costs = get_non_ivr_usage_costs(self.current_sr).annotate(
+            label=Coalesce(model_label, "pricing__model_name", output_field=TextField())
+        )
+        grouped_costs = self.get_grouped_linked_usage_cost_in_credits(
+            usage_costs, group_by="label"
+        )
+        if not sum(grouped_costs.values()):
+            grouped_costs = {"LLM": 1}
+        parts = list(grouped_costs.items())
 
         if is_realtime_audio_url(gui.session_state.get("input_audio")):
             credits, duration_sec = get_ivr_price_credits_and_seconds(self.current_sr)

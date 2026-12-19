@@ -472,8 +472,8 @@ def execute_python(
         tempfile.TemporaryDirectory() as tmpdir,
         modal.Volume.ephemeral() as vol,
     ):
-        bucket_path = gcs_v2.workspace_files_prefix(workspace_id)
-        prefix_url = os.path.join(gcs_v2.GCS_BUCKET_URL, bucket_path)
+        bucket_path = gcs_v2.gcs_workspace_sandbox_path(workspace_id)
+        prefix_url = os.path.join(gcs_v2.GCS_PRIVATE_BUCKET_URL, bucket_path)
 
         input_json_path = os.path.join(tmpdir, "input.json")
         with open(input_json_path, "w") as f:
@@ -505,7 +505,7 @@ def execute_python(
                 "/app": vol,
                 "/workspace": modal.CloudBucketMount(
                     bucket_endpoint_url=gcs_v2.GCS_BASE_URL,
-                    bucket_name=gcs_v2.GCS_BUCKET_NAME,
+                    bucket_name=gcs_v2.GCS_PRIVATE_BUCKET_NAME,
                     key_prefix=bucket_path,
                     secret=modal.Secret.from_name("gooey-gcs-writer"),
                 ),
@@ -625,7 +625,7 @@ def execute_bash(
     env = variables_env | (env or {})
 
     app = modal.App.lookup("gooey-functions", create_if_missing=True)
-    bucket_path = gcs_v2.workspace_files_prefix(workspace_id)
+    bucket_path = gcs_v2.gcs_workspace_sandbox_path(workspace_id)
     image = modal.Image.debian_slim().apt_install("curl", "git", "jq")
     sb = modal.Sandbox.create(
         "bash",
@@ -638,7 +638,7 @@ def execute_bash(
         volumes={
             "/workspace": modal.CloudBucketMount(
                 bucket_endpoint_url=gcs_v2.GCS_BASE_URL,
-                bucket_name=gcs_v2.GCS_BUCKET_NAME,
+                bucket_name=gcs_v2.GCS_PRIVATE_BUCKET_NAME,
                 key_prefix=bucket_path,
                 secret=modal.Secret.from_name("gooey-gcs-writer"),
             ),

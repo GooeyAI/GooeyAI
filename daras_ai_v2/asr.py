@@ -10,28 +10,32 @@ from enum import Enum
 from functools import lru_cache
 
 import aifail
-import gooey_gui as gui
 import requests
 import typing_extensions
 from django.db.models import F
 from furl import furl
 
-from daras_ai.image_input import upload_file_from_bytes, gs_url_to_uri
+import gooey_gui as gui
+from daras_ai.image_input import (
+    gcs_public_url_to_uri,
+    is_gcs_public_media_url,
+    upload_file_from_bytes,
+)
 from daras_ai_v2 import settings
 from daras_ai_v2.azure_asr import azure_asr
 from daras_ai_v2.enum_selector_widget import enum_selector
 from daras_ai_v2.exceptions import (
-    raise_for_status,
     UserError,
-    ffmpeg,
     call_cmd,
+    ffmpeg,
     ffprobe,
+    raise_for_status,
 )
-from daras_ai_v2.functional import map_parallel, flatten
+from daras_ai_v2.functional import flatten, map_parallel
 from daras_ai_v2.gdrive_downloader import (
-    is_gdrive_url,
     gdrive_download,
     gdrive_metadata,
+    is_gdrive_url,
     url_to_gdrive_file_id,
 )
 from daras_ai_v2.google_asr import gcp_asr_v1
@@ -43,14 +47,21 @@ from daras_ai_v2.language_filters import (
     normalised_lang_in_collection,
     sort_language_options,
 )
+from daras_ai_v2.openrouter import openrouter_asr
 from daras_ai_v2.redis_cache import redis_cache_decorator
-from daras_ai_v2.sarvam_asr import sarvam_saaras_v3_asr
+from daras_ai_v2.sarvam_asr import sarvam_saaras_asr
 from daras_ai_v2.scraping_proxy import SCRAPING_PROXIES, get_scraping_proxy_cert_path
+from daras_ai_v2.sunbird import (
+    SUNFLOWER_ASR_SUPPORTED,
+    sunbird_asr,
+)
 from daras_ai_v2.text_splitter import text_splitter
 
 if typing.TYPE_CHECKING:
     import google.cloud.speech_v2
     from google.auth.transport.requests import AuthorizedSession
+
+    from usage_costs.models import ModelSku
 
 TRANSLATE_BATCH_SIZE = 8
 MAYURA_MAX_LEN = 1_000
@@ -140,7 +151,7 @@ SEAMLESS_v2_ASR_SUPPORTED = {
     "srp", "swe", "swh", "tam", "tel", "tgk", "tgl", "tha", "tur", "ukr", "urd", "uzn", "vie", "yor", "yue", "zul",
 }  # fmt: skip
 
-# Eleven Labs Scribe v1 - supports 99 languages with 3-letter ISO codes
+# Eleven Labs Scribe v1 and v3 - support 99 languages with 3-letter ISO codes
 ELEVENLABS_SUPPORTED = {
     "afr", "amh", "ara", "hye", "asm", "ast", "aze", "bel", "ben", "bos", "bul", "mya", "yue", "cat", "ceb", "nya",
     "hrv", "ces", "dan", "nld", "eng", "est", "fil", "fin", "fra", "ful", "glg", "lug", "kat", "deu", "ell", "guj",
@@ -315,9 +326,40 @@ VOXTRAL_SUPPORTED = {
     "en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "de", "ja", "ko", "it", "nl"
 }  # fmt: skip
 
-SAARAS_V3_SUPPORTED = {
+# Saaras v3 and v4: the 22 scheduled Indian languages and English
+SARVAM_SUPPORTED_LANGUAGES = {
     "as-IN", "bn-IN", "brx-IN", "doi-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "kok-IN", "ks-IN", "mai-IN",
     "ml-IN", "mni-IN", "mr-IN", "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN", "ur-IN",
+}  # fmt: skip
+
+# the first code of a language is the one used when no region is given
+# https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1
+GEMINI_TRANSCRIBE_SUPPORTED = [
+    "en-US", "en-GB", "en-IN", "en-AU", "es-ES", "es-US", "es-419", "fr-FR", "fr-CA", "pt-BR", "pt-PT", "bn-IN",
+    "bn-BD", "pa-IN", "pa-Guru-IN", "af-ZA", "am-ET", "ar-EG", "as-IN", "az-AZ", "be-BY", "bg-BG", "bs-BA", "ca-ES",
+    "ceb", "cmn-Hans-CN", "cs-CZ", "da-DK", "de-DE", "el-GR", "et-EE", "fa-IR", "fi-FI", "fil-PH", "gl-ES", "gu-IN",
+    "ha-NG", "he-IL", "hi-IN", "hr-HR", "hu-HU", "hy-AM", "id-ID", "is-IS", "it-IT", "ja-JP", "jv-ID", "ka-GE",
+    "kea-CV", "kk-KZ", "km-KH", "kn-IN", "ko-KR", "ky-KG", "ln-CD", "lt-LT", "lv-LV", "mk-MK", "ml-IN", "mn-MN",
+    "mr-IN", "ms-MY", "mt-MT", "my-MM", "nb-NO", "ne-NP", "nl-NL", "or-IN", "pl-PL", "ro-RO", "ru-RU", "rup-BG",
+    "sd-Arab-IN", "sk-SK", "sl-SI", "sr-RS", "sv-SE", "sw-KE", "te-IN", "tg-TJ", "th-TH", "tr-TR", "uk-UA", "uz-UZ",
+    "vi-VN", "yue-Hant-HK",
+]  # fmt: skip
+# https://cohere.com/blog/transcribe-2
+COHERE_TRANSCRIBE_2_SUPPORTED = {
+    "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh",
+}  # fmt: skip
+# https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe
+MAI_TRANSCRIBE_SUPPORTED = {
+    "af", "ar", "as", "az", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "fa", "fi", "fil",
+    "fr", "gl", "gu", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "jv", "kk", "kn", "ko", "lt", "lv", "mk",
+    "ml", "mr", "ms", "my", "nb", "ne", "nl", "or", "pa", "pl", "pt", "ro", "ru", "sk", "sl", "sr", "sv", "sw", "ta",
+    "te", "th", "tr", "uk", "ur", "vi", "yue", "zh",
+}  # fmt: skip
+# https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B
+NEMOTRON_TRANSCRIBE_SUPPORTED = {
+    "ar", "bg", "bn", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "he", "hi", "hr", "hu", "id", "it", "ja",
+    "ko", "lt", "lv", "mr", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "ta", "te", "th", "tl", "tr", "uk",
+    "vi", "zh",
 }  # fmt: skip
 
 # SraVaani 1.0 (ARTPARK, IISc) - 65 Indian languages & dialects (ISO 639-3), auto language identification
@@ -343,9 +385,15 @@ class AsrModels(Enum):
     gcp_v1 = "Google Cloud V1"
     usm = "Chirp / USM [Deprecated] (Google V2)"
     chirp_3 = "Chirp 3 (Google V2)"
+    gemini_transcribe_1 = "Gemini Transcribe 1 (Google)"
     deepgram = "Deepgram"
     azure = "Azure Speech"
+    mai_transcribe_2_5 = "MAI-Transcribe 2.5 (Microsoft)"
+    cohere_transcribe_2 = "Cohere Transcribe 2"
+    nemotron_3_5_transcribe = "Nemotron 3.5 Transcribe (NVIDIA)"
+    elevenlabs_scribe_v3 = "ElevenLabs Scribe v3"
     elevenlabs = "ElevenLabs Scribe v1"
+    saaras_v4 = "Saaras v4 (Sarvam AI)"
     saaras_v3 = "Saaras v3 (Sarvam AI)"
     intron = "Intron Voice API"
     seamless_m4t_v2 = "Seamless M4T v2 (Facebook Research)"
@@ -357,6 +405,7 @@ class AsrModels(Enum):
     ghana_nlp_asr_v2 = "Ghana NLP ASR v2"
     lelapa = "Vulavula (Lelapa AI)"
     mansa = "Mansa Transcribe (African Languages Lab)"
+    sunflower_asr = "Sunflower ASR (Sunbird AI)"
     whisper_sunbird_large_v3 = "Sunbird Ugandan Whisper v3 (Sunbird AI)"
     whisper_akera_large_v3 = "Kikuyu v2 Whisper (akera)"
     whisper_swahili_medium_v3 = "Jacaranda Health Swahili Whisper v3 (Jacaranda Health)"
@@ -381,6 +430,7 @@ class AsrModels(Enum):
             self.mms_1b_all,
             self.seamless_m4t_v2,
             self.ghana_nlp_asr_v2,
+            self.sunflower_asr,
         }
 
     @classmethod
@@ -405,6 +455,7 @@ class AsrModels(Enum):
 
     def supports_speech_translation(self) -> bool:
         return self in {
+            self.saaras_v4,
             self.saaras_v3,
             self.seamless_m4t_v2,
             self.whisper_large_v2,
@@ -420,29 +471,43 @@ class AsrModels(Enum):
 
 
 asr_model_ids = {
-    AsrModels.whisper_akera_large_v3: "akera/whisper-large-v3-kik-full_v2",
+    AsrModels.whisper_large_v2: "openai/whisper-large-v2",
+    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper",
     AsrModels.gpt_transcribe: "gpt-transcribe",
     AsrModels.gpt_4_o_audio: "gpt-4o-transcribe",
     AsrModels.gpt_4_o_mini_audio: "gpt-4o-mini-transcribe",
-    AsrModels.whisper_large_v3: "vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7",
-    AsrModels.whisper_large_v2: "openai/whisper-large-v2",
-    AsrModels.whisper_hindi_large_v2: "vasista22/whisper-hindi-large-v2",
-    AsrModels.whisper_telugu_large_v2: "vasista22/whisper-telugu-large-v2",
-    AsrModels.whisper_chichewa_large_v3: "dmatekenya/whisper-large-v3-chichewa",
-    AsrModels.vakyansh_bhojpuri: "Harveenchadha/vakyansh-wav2vec2-bhojpuri-bhom-60",
-    AsrModels.nemo_english: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/english_large_data_fixed.nemo",
-    AsrModels.nemo_hindi: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/stt_hi_conformer_ctc_large_v2.nemo",
+    AsrModels.gcp_v1: "speech-v1",
+    AsrModels.chirp_3: "chirp_3",
+    AsrModels.deepgram: "nova",
+    AsrModels.azure: "azure-speech",
+    AsrModels.elevenlabs_scribe_v3: "scribe_v3",
+    AsrModels.elevenlabs: "scribe_v1",
+    AsrModels.saaras_v4: "saaras:v4",
+    AsrModels.saaras_v3: "saaras:v3",
+    AsrModels.intron: "intron-voice",
     AsrModels.seamless_m4t_v2: "facebook/seamless-m4t-v2-large",
     AsrModels.mms_1b_all: "facebook/mms-1b-all",
     AsrModels.meta_omnilingual_asr_llm_7b: "omniASR_LLM_7B",
     AsrModels.sravaani_v1: "ARTPARK-IISc/SraVaani-1.0",
     AsrModels.voxtral_mini: "voxtral-mini-2602",
+    AsrModels.ghana_nlp_asr_v2: "ghana-nlp-asr-v2",
     AsrModels.lelapa: "lelapa-vulavula",
     AsrModels.mansa: "mansa-transcribe",
-    AsrModels.elevenlabs: "elevenlabs-scribe-v1",
+    AsrModels.gemini_transcribe_1: "gemini-transcribe-1",
+    AsrModels.mai_transcribe_2_5: "microsoft/mai-transcribe-2.5",
+    AsrModels.cohere_transcribe_2: "cohere/transcribe-2",
+    AsrModels.nemotron_3_5_transcribe: "nvidia/nemotron-3.5-transcribe",
+    AsrModels.sunflower_asr: "sunflower-asr",
     AsrModels.whisper_sunbird_large_v3: "Sunbird/asr-whisper-large-v3-salt",
+    AsrModels.whisper_akera_large_v3: "akera/whisper-large-v3-kik-full_v2",
     AsrModels.whisper_swahili_medium_v3: "Jacaranda-Health/ASR-STT",
     AsrModels.mbaza_ctc_large: "mbazaNLP/stt_rw_sw_lg_conformer_ctc_large",
+    AsrModels.whisper_chichewa_large_v3: "dmatekenya/whisper-large-v3-chichewa",
+    AsrModels.nemo_english: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/english_large_data_fixed.nemo",
+    AsrModels.nemo_hindi: "https://objectstore.e2enetworks.net/indic-asr-public/checkpoints/conformer/stt_hi_conformer_ctc_large_v2.nemo",
+    AsrModels.whisper_hindi_large_v2: "vasista22/whisper-hindi-large-v2",
+    AsrModels.whisper_telugu_large_v2: "vasista22/whisper-telugu-large-v2",
+    AsrModels.vakyansh_bhojpuri: "Harveenchadha/vakyansh-wav2vec2-bhojpuri-bhom-60",
 }
 
 forced_asr_languages = {
@@ -456,7 +521,8 @@ forced_asr_languages = {
 }
 
 asr_supported_languages = {
-    AsrModels.saaras_v3: SAARAS_V3_SUPPORTED,
+    AsrModels.saaras_v4: SARVAM_SUPPORTED_LANGUAGES,
+    AsrModels.saaras_v3: SARVAM_SUPPORTED_LANGUAGES,
     AsrModels.whisper_large_v3: WHISPER_LARGE_V3_SUPPORTED,
     AsrModels.gpt_transcribe: WHISPER_LARGE_V2_SUPPORTED,
     AsrModels.gpt_4_o_audio: WHISPER_LARGE_V2_SUPPORTED,  # https://platform.openai.com/docs/guides/speech-to-text#supported-languages
@@ -472,6 +538,7 @@ asr_supported_languages = {
     AsrModels.usm: CHIRP_SUPPORTED,
     AsrModels.chirp_3: CHIRP_3_SUPPORTED,
     AsrModels.deepgram: DEEPGRAM_SUPPORTED,
+    AsrModels.elevenlabs_scribe_v3: ELEVENLABS_SUPPORTED,
     AsrModels.elevenlabs: ELEVENLABS_SUPPORTED,
     AsrModels.intron: INTRON_SUPPORTED,
     AsrModels.seamless_m4t_v2: SEAMLESS_v2_ASR_SUPPORTED,
@@ -483,10 +550,21 @@ asr_supported_languages = {
     AsrModels.ghana_nlp_asr_v2: GHANA_NLP_ASR_V2_SUPPORTED,
     AsrModels.lelapa: LELAPA_ASR_SUPPORTED,
     AsrModels.mansa: MANSA_ASR_SUPPORTED,
+    AsrModels.gemini_transcribe_1: GEMINI_TRANSCRIBE_SUPPORTED,
+    AsrModels.mai_transcribe_2_5: MAI_TRANSCRIBE_SUPPORTED,
+    AsrModels.cohere_transcribe_2: COHERE_TRANSCRIBE_2_SUPPORTED,
+    AsrModels.nemotron_3_5_transcribe: NEMOTRON_TRANSCRIBE_SUPPORTED,
+    AsrModels.sunflower_asr: SUNFLOWER_ASR_SUPPORTED,
     AsrModels.whisper_sunbird_large_v3: SUNBIRD_SUPPORTED_LANGUAGES,
     AsrModels.whisper_swahili_medium_v3: {"sw", "en"},
     AsrModels.whisper_akera_large_v3: {"kik"},
     AsrModels.mbaza_ctc_large: {"sw", "rw", "lg"},
+}
+
+OPENROUTER_ASR_MODELS = {
+    AsrModels.mai_transcribe_2_5,
+    AsrModels.cohere_transcribe_2,
+    AsrModels.nemotron_3_5_transcribe,
 }
 
 
@@ -510,6 +588,7 @@ class AsrOutputFormat(Enum):
 
 class TranslationModel(typing.NamedTuple):
     label: str
+    model_id: str
     supports_glossary: bool = False
     supports_auto_detect: bool = False
     is_asr_model: bool = False
@@ -518,24 +597,45 @@ class TranslationModel(typing.NamedTuple):
 class TranslationModels(TranslationModel, Enum):
     google = TranslationModel(
         label="Google Translate",
+        model_id="google-translate-nmt",
         supports_glossary=True,
         supports_auto_detect=True,
     )
-    ghana_nlp = TranslationModel(label="Ghana NLP Translate")
-    lelapa = TranslationModel(label="Vulavula (Lelapa AI)")
+    ghana_nlp = TranslationModel(
+        label="Ghana NLP Translate", model_id="ghana-nlp-translate-v1"
+    )
+    lelapa = TranslationModel(
+        label="Vulavula (Lelapa AI)", model_id=asr_model_ids[AsrModels.lelapa]
+    )
     sarvam_mayura_v1 = TranslationModel(
         label="Mayura v1 (Sarvam AI)",
+        model_id="mayura:v1",
         supports_auto_detect=True,
     )
-    saaras_v3 = TranslationModel(label="Saaras v3 (Sarvam AI)", is_asr_model=True)
+    saaras_v4 = TranslationModel(
+        label="Saaras v4 (Sarvam AI)",
+        model_id=asr_model_ids[AsrModels.saaras_v4],
+        is_asr_model=True,
+    )
+    saaras_v3 = TranslationModel(
+        label="Saaras v3 (Sarvam AI)",
+        model_id=asr_model_ids[AsrModels.saaras_v3],
+        is_asr_model=True,
+    )
     whisper_large_v2 = TranslationModel(
-        label="Whisper Large v2 (inbuilt)", is_asr_model=True
+        label="Whisper Large v2 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.whisper_large_v2],
+        is_asr_model=True,
     )
     whisper_large_v3 = TranslationModel(
-        label="Whisper Large v3 (inbuilt)", is_asr_model=True
+        label="Whisper Large v3 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.whisper_large_v3],
+        is_asr_model=True,
     )
     seamless_m4t_v2 = TranslationModel(
-        label="Seamless M4T v2 (inbuilt)", is_asr_model=True
+        label="Seamless M4T v2 (inbuilt)",
+        model_id=asr_model_ids[AsrModels.seamless_m4t_v2],
+        is_asr_model=True,
     )
 
     @classmethod
@@ -915,6 +1015,7 @@ def _call_lelapa_translate_raw(
         },
     )
     raise_for_status(r)
+    record_translation_cost(TranslationModels.lelapa, text)
     return r.json()["translation"][0]["translated_text"]  # yes
 
 
@@ -970,10 +1071,11 @@ def _call_sarvam_translate_raw(
             "input": text,
             "source_language_code": source_language,
             "target_language_code": target_language,
-            "model": "mayura:v1",
+            "model": TranslationModels.sarvam_mayura_v1.model_id,
         },
     )
     raise_for_status(r)
+    record_translation_cost(TranslationModels.sarvam_mayura_v1, text)
     return r.json()["translated_text"]
 
 
@@ -1017,6 +1119,8 @@ def run_google_translate(
             for i in range(0, len(texts), TRANSLATE_BATCH_SIZE)
         )
         detected_source_languges = [detection["language"] for detection in detections]
+        # Google charges a separate detect call at the same rate as a translation
+        record_translation_cost(TranslationModels.google, "".join(texts))
 
     # fix for when sometimes google might detect a different language than the user provided one
     if source_language:
@@ -1081,6 +1185,7 @@ def _translate_text(
         json=config,
     )
     raise_for_status(res)
+    record_translation_cost(TranslationModels.google, text)
     data = res.json()
     try:
         result = data["glossaryTranslations"][0]["translatedText"]
@@ -1107,6 +1212,14 @@ def _MinT_translate_one_text(
     return tanslation.get("translation", text)
 
 
+def record_translation_cost(model: TranslationModels, text: str):
+    """Bill the running saved run for one successful call to the provider."""
+    from usage_costs.cost_utils import record_cost_auto
+    from usage_costs.models import ModelSku
+
+    record_cost_auto(model.model_id, ModelSku.characters, len(text))
+
+
 _session_lock = threading.Lock()
 
 
@@ -1123,7 +1236,7 @@ def get_google_auth_session(*scopes: str) -> tuple[AuthorizedSession, str]:
         return AuthorizedSession(credentials=creds), project
 
 
-def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
+def elevenlabs_asr(audio_url: str, language: str | None, model_id: str) -> dict:
     """
     Call ElevenLabs Speech-to-Text API
     """
@@ -1132,7 +1245,7 @@ def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
 
     # Set up the files and form data for the multipart request
     files = {"file": audio_r.content}
-    data = {"model_id": "scribe_v1"}
+    data = {"model_id": model_id}
     headers = {"xi-api-key": settings.ELEVEN_LABS_API_KEY}
 
     # Language parameter is sent in the form data
@@ -1148,6 +1261,64 @@ def elevenlabs_asr(audio_url: str, language: str = None) -> dict:
     raise_for_status(response)
 
     return response.json()
+
+
+def gemini_transcribe_asr(
+    audio_url: str, language: str | None, model_id: str, with_timestamps: bool
+) -> dict:
+    config = {}
+    if language:
+        config["language_codes"] = [
+            normalised_lang_in_collection(language, GEMINI_TRANSCRIBE_SUPPORTED)
+        ]
+    if with_timestamps:
+        config["word_timestamp"] = True
+    session, project = get_google_auth_session()
+    # served from the us and eu multi-regions only
+    response = session.post(
+        f"https://aiplatform.us.rep.googleapis.com/v1/projects/{project}/locations/us/publishers/google/models/{model_id}:generateContent",
+        json={
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "file_data": {
+                                "mime_type": "audio/wav",
+                                "file_uri": gcs_public_url_to_uri(audio_url),
+                            }
+                        }
+                    ],
+                }
+            ],
+            "generation_config": {"audio_transcription_config": config},
+        },
+    )
+    raise_for_status(response)
+
+    result = response.json()
+    candidate = (result.get("candidates") or [{}])[0]
+    reason = candidate.get("finishReason") or result.get("promptFeedback", {}).get(
+        "blockReason"
+    )
+    if reason != "STOP":
+        raise UserError(f"Gemini did not finish the transcription: {reason}")
+    # silent audio has no parts
+    parts = candidate.get("content", {}).get("parts", [])
+    chunks = [
+        {
+            # offsets look like "1.200s", and leave out zero
+            "timestamp": (
+                float(word.get("startOffset", "0s").removesuffix("s")),
+                float(word.get("endOffset", "0s").removesuffix("s")),
+            ),
+            "text": word["word"],
+            "speaker": None,
+        }
+        for part in parts
+        for word in part.get("audioTranscription", {}).get("words", [])
+    ]
+    return {"text": "".join(part.get("text", "") for part in parts), "chunks": chunks}
 
 
 def intron_asr(audio_url: str, language: str | None = None) -> dict:
@@ -1233,25 +1404,72 @@ def run_asr(
     Returns:
         str: Transcribed text.
     """
-    import google.cloud.speech_v2 as cloud_speech
-    from google.api_core import exceptions as google_exceptions
-    from google.api_core import retry as google_retry
-    from google.api_core.client_options import ClientOptions
-    from google.cloud.texttospeech_v1 import AudioEncoding
-    import langcodes
+    import sentry_sdk
+
+    from usage_costs.cost_utils import record_cost_auto
+    from usage_costs.models import ModelSku
 
     selected_model = AsrModels[selected_model]
     if selected_model in AsrModels._deprecated():
         raise UserError(f"Model {selected_model} is deprecated.")
     output_format = AsrOutputFormat[output_format]
-    audio_url, size = audio_url_to_wav_url(audio_url)
+    audio_url, size, duration = audio_url_to_wav_url(audio_url)
+    started_at = time.monotonic()
+    ret = _run_asr_model(
+        audio_url=audio_url,
+        size=size,
+        duration=duration,
+        selected_model=selected_model,
+        language=language,
+        output_format=output_format,
+        speech_translation_target=speech_translation_target,
+        input_prompt=input_prompt,
+    )
+    # bill by what the provider charges us: GPU time on Modal, audio seconds
+    # for an API. call_celery_task bills the GPU time of our AKS queues.
+    pricing_key = get_asr_pricing_key(selected_model)
+    if not pricing_key:
+        return ret
+    model_id, sku = pricing_key
+    if sku == ModelSku.gpu_ms:
+        quantity = int((time.monotonic() - started_at) * 1000)
+    else:
+        quantity = duration
+    if not record_cost_auto(model_id, sku, quantity):
+        # the run keeps its old price
+        sentry_sdk.capture_message(
+            f"No pricing for ASR model {selected_model.name}: "
+            f"model_id={model_id}, sku={sku.label}",
+            level="warning",
+        )
+    return ret
+
+
+def _run_asr_model(
+    *,
+    audio_url: str,
+    size: int,
+    duration: float,
+    selected_model: AsrModels,
+    language: str | None,
+    output_format: AsrOutputFormat,
+    speech_translation_target: str | None,
+    input_prompt: str | None,
+) -> str | AsrOutputJson:
+    import google.cloud.speech_v2 as cloud_speech
+    import langcodes
+    from google.api_core import exceptions as google_exceptions
+    from google.api_core import retry as google_retry
+    from google.api_core.client_options import ClientOptions
+    from google.cloud.texttospeech_v1 import AudioEncoding
+
     is_short = size < SHORT_FILE_CUTOFF
 
     if selected_model == AsrModels.azure:
         return azure_asr(audio_url, language)
-    elif selected_model == AsrModels.saaras_v3:
+    elif selected_model in {AsrModels.saaras_v3, AsrModels.saaras_v4}:
         language_code = (
-            normalised_lang_in_collection(language, SAARAS_V3_SUPPORTED)
+            normalised_lang_in_collection(language, SARVAM_SUPPORTED_LANGUAGES)
             if language
             else "unknown"
         )
@@ -1260,14 +1478,15 @@ def run_asr(
             mode = "translate"
         else:
             mode = "transcribe"
-        data = sarvam_saaras_v3_asr(
+        data = sarvam_saaras_asr(
+            model_id=asr_model_ids[selected_model],
             audio_url=audio_url,
             language_code=language_code,
             mode=mode,
             with_timestamps=output_format != AsrOutputFormat.text,
         )
-    elif selected_model == AsrModels.elevenlabs:
-        result = elevenlabs_asr(audio_url, language)
+    elif selected_model in {AsrModels.elevenlabs, AsrModels.elevenlabs_scribe_v3}:
+        result = elevenlabs_asr(audio_url, language, asr_model_ids[selected_model])
         chunks = []
         for word_data in result.get("words", []):
             if word_data.get("type") == "word":
@@ -1281,6 +1500,36 @@ def run_asr(
             }
             chunks.append(chunk)
         data = {"text": result["text"], "chunks": chunks}
+    elif selected_model == AsrModels.gemini_transcribe_1:
+        data = gemini_transcribe_asr(
+            audio_url,
+            language,
+            asr_model_ids[selected_model],
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
+    elif selected_model in OPENROUTER_ASR_MODELS:
+        if language:
+            language = normalised_lang_in_collection(
+                language, asr_supported_languages[selected_model]
+            )
+        audio_r = requests.get(audio_url)
+        raise_for_status(audio_r, is_user_url=True)
+        data = openrouter_asr(
+            model_id=asr_model_ids[selected_model],
+            audio=audio_r.content,
+            language=language,
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
+    elif selected_model == AsrModels.sunflower_asr:
+        if not language:
+            raise UserError(f"{selected_model.value} requires a language.")
+        audio_r = requests.get(audio_url)
+        raise_for_status(audio_r, is_user_url=True)
+        data = sunbird_asr(
+            audio=audio_r.content,
+            language=normalised_lang_in_collection(language, SUNFLOWER_ASR_SUPPORTED),
+            with_timestamps=output_format != AsrOutputFormat.text,
+        )
     elif selected_model == AsrModels.intron:
         result = intron_asr(audio_url, language)
         data = {"text": result.get("audio_transcript", "").strip()}
@@ -1296,8 +1545,9 @@ def run_asr(
             config["language"] = WHISPER_LARGE_V3_SUPPORTED[
                 normalised_lang_in_collection(language, WHISPER_LARGE_V3_SUPPORTED)
             ]
+        version = "c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7"
         data = replicate.run(
-            asr_model_ids[AsrModels.whisper_large_v3],
+            f"{asr_model_ids[selected_model]}:{version}",
             input=config,
         )
     elif selected_model == AsrModels.deepgram:
@@ -1307,7 +1557,7 @@ def run_asr(
                 "Authorization": f"Token {settings.DEEPGRAM_API_KEY}",
             },
             params={
-                "tier": "nova",
+                "tier": asr_model_ids[selected_model],
                 "model": "general",  # "phonecall"
                 "diarize": "true",
                 "language": language,
@@ -1381,7 +1631,7 @@ def run_asr(
             config.language_codes = [language]
         else:
             config.language_codes = ["auto"]
-            config.model = "chirp_3"
+            config.model = asr_model_ids[selected_model]
         config.explicit_decoding_config = cloud_speech.ExplicitDecodingConfig(
             encoding=AudioEncoding.LINEAR16,
             sample_rate_hertz=16000,
@@ -1391,7 +1641,7 @@ def run_asr(
             enable_automatic_punctuation=True,
         )
         audio = cloud_speech.BatchRecognizeFileMetadata()
-        audio.uri = gs_url_to_uri(audio_url)
+        audio.uri = gcs_public_url_to_uri(audio_url)
         # Specify that results should be inlined in the response (only possible for 1 audio file)
         output_config = cloud_speech.RecognitionOutputConfig()
         output_config.inline_response_config = cloud_speech.InlineOutputConfig()
@@ -1492,14 +1742,14 @@ def run_asr(
                 "language": MANSA_ASR_SUPPORTED[language],
                 "mimeType": "audio/wav",
                 "filename": "audio.wav",
-                # audio_url_to_wav_url gives 16kHz mono 16-bit wav (32000 bytes/sec)
-                "durationSeconds": max(len(audio_r.content) / 32000, 1),
+                "durationSeconds": max(duration, 1),
             },
         )
 
         return r.json()["data"]["transcript"]
     elif selected_model == AsrModels.meta_omnilingual_asr_llm_7b:
         import modal
+
         from modal_functions.meta_omnilingual_asr import app as modal_app
 
         # Ensure language is in the correct format (e.g., "eng_Latn")
@@ -1514,6 +1764,7 @@ def run_asr(
         return transcription
     elif selected_model == AsrModels.sravaani_v1:
         import modal
+
         from modal_functions.sravaani_asr import app as modal_app
 
         # SraVaani identifies the spoken language automatically, so the
@@ -1614,6 +1865,39 @@ def run_asr(
             raise UserError(f"Invalid output format: {output_format}")
 
 
+def get_asr_pricing_key(model: AsrModels) -> tuple[str, ModelSku] | None:
+    """The price row run_asr bills the model against, as (model_id, sku): GPU
+    time on Modal, audio seconds for an API. None for a model on our AKS GPUs:
+    call_celery_task bills its GPU time."""
+    from usage_costs.models import ModelSku
+
+    if model in AKS_ASR_MODELS:
+        return None
+    try:
+        model_id = asr_model_ids[model]
+    except KeyError:
+        return None
+    if model in MODAL_ASR_MODELS:
+        return model_id, ModelSku.gpu_ms
+    else:
+        return model_id, ModelSku.audio_seconds
+
+
+# on Modal, billed by GPU time
+MODAL_ASR_MODELS = {AsrModels.meta_omnilingual_asr_llm_7b, AsrModels.sravaani_v1}
+
+# on our AKS GPUs, billed by GPU time in call_celery_task
+AKS_ASR_MODELS = {
+    AsrModels.whisper_large_v2,
+    AsrModels.whisper_sunbird_large_v3,
+    AsrModels.whisper_akera_large_v3,
+    AsrModels.whisper_swahili_medium_v3,
+    AsrModels.seamless_m4t_v2,
+    AsrModels.mbaza_ctc_large,
+    AsrModels.mms_1b_all,
+}
+
+
 @aifail.retry_if(aifail.http_should_retry)
 def _call_mansa_transcribe(*, json: dict) -> requests.Response:
     response = requests.post(
@@ -1648,7 +1932,8 @@ def _get_or_create_recognizer(
                     parent=f"projects/{project}/locations/{location}",
                     recognizer_id=recognizer_id,
                     recognizer=cloud_speech.Recognizer(
-                        language_codes=[language], model="chirp_3"
+                        language_codes=[language],
+                        model=asr_model_ids[AsrModels.chirp_3],
                     ),
                 )
                 .result()
@@ -1664,21 +1949,23 @@ def _get_or_create_recognizer(
 FFMPEG_WAV_ARGS = ["-vn", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000"]
 
 
-def download_youtube_to_wav_url(youtube_url: str) -> tuple[str, int]:
+def download_youtube_to_wav_url(youtube_url: str) -> tuple[str, int, float]:
     """
     Convert a youtube video to wav audio file.
     Returns:
-        str: url of the wav audio file.
+        the url of the wav audio file, its size in bytes and its duration in seconds.
     """
-    wavdata = download_youtube_to_wav(youtube_url)
+    wavdata, duration = download_youtube_to_wav(youtube_url)
     # upload the wav file
-    return upload_file_from_bytes("yt_audio.wav", wavdata, "audio/wav"), len(wavdata)
+    wav_url = upload_file_from_bytes("yt_audio.wav", wavdata, "audio/wav")
+    return wav_url, len(wavdata), duration
 
 
 _yt_dlp_lock = multiprocessing.Semaphore(1)
 
 
-def download_youtube_to_wav(youtube_url: str) -> bytes:
+def download_youtube_to_wav(youtube_url: str) -> tuple[bytes, float]:
+    """The audio of a youtube video as a wav, and its duration in seconds."""
     with _yt_dlp_lock, tempfile.TemporaryDirectory() as tmpdir:
         infile = os.path.join(tmpdir, "infile")
         outfile = os.path.join(tmpdir, "outfile.wav")
@@ -1704,15 +1991,17 @@ def download_youtube_to_wav(youtube_url: str) -> bytes:
         # read wav file into memory
         with open(outfile, "rb") as f:
             wavdata = f.read()
-    return wavdata
+        duration = wav_duration_seconds(outfile)
+    return wavdata, duration
 
 
-def audio_url_to_wav(audio_url: str) -> tuple[bytes, int]:
+def audio_url_to_wav(audio_url: str) -> tuple[bytes, int, float]:
+    """The audio as a wav, its size in bytes and its duration in seconds."""
     from daras_ai_v2.vector_search import is_yt_dlp_able_url
 
     if is_yt_dlp_able_url(audio_url):
-        wavdata = download_youtube_to_wav(audio_url)
-        return wavdata, len(wavdata)
+        wavdata, duration = download_youtube_to_wav(audio_url)
+        return wavdata, len(wavdata), duration
 
     if is_gdrive_url(furl(audio_url)):
         meta: dict[str, str] = gdrive_metadata(url_to_gdrive_file_id(furl(audio_url)))
@@ -1726,7 +2015,8 @@ def audio_url_to_wav(audio_url: str) -> tuple[bytes, int]:
     return audio_bytes_to_wav(r.content)
 
 
-def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
+def audio_url_to_wav_url(audio_url: str) -> tuple[str, int, float]:
+    """The url of the audio as a wav, its size in bytes and its duration in seconds."""
     from daras_ai_v2.vector_search import is_yt_dlp_able_url
 
     if is_gdrive_url(furl(audio_url)):
@@ -1734,13 +2024,13 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
         anybytes, _ = gdrive_download(
             furl(audio_url), meta.get("mimeType", "audio/wav")
         )
-        wavbytes, size = audio_bytes_to_wav(anybytes)
+        wavbytes, size, duration = audio_bytes_to_wav(anybytes)
         audio_url = upload_file_from_bytes(
             filename=meta.get("name", "gdrive_audio") + ".wav",
             data=wavbytes,
             content_type="audio/wav",
         )
-        return audio_url, size
+        return audio_url, size, duration
 
     if is_yt_dlp_able_url(audio_url):
         return download_youtube_to_wav_url(audio_url)
@@ -1748,27 +2038,34 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int]:
     r = requests.get(audio_url)
     raise_for_status(r, is_user_url=True)
     audio_bytes = r.content
-    wavdata, size = audio_bytes_to_wav(audio_bytes)
-    if wavdata is audio_bytes:  # no change, don't re-upload
-        return audio_url, size
+    wavdata, size, duration = audio_bytes_to_wav(audio_bytes)
+    # Providers download the returned url again, and we bill the duration measured
+    # here, so only reuse a url whose contents the caller can't change in between.
+    if wavdata is audio_bytes and is_gcs_public_media_url(audio_url):
+        return audio_url, size, duration
     else:
-        filename = furl(audio_url.strip("/")).path.segments[-1] + ".wav"
-        return upload_file_from_bytes(filename, wavdata, "audio/wav"), len(wavdata)
+        segments = furl(audio_url.strip("/")).path.segments or ["audio"]
+        filename = segments[-1] + ".wav"
+        wav_url = upload_file_from_bytes(filename, wavdata, "audio/wav")
+        return wav_url, len(wavdata), duration
 
 
-def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int]:
+def audio_bytes_to_wav(audio_bytes: bytes) -> tuple[bytes, int, float]:
+    """The audio as a wav, its size in bytes and its duration in seconds."""
     with tempfile.NamedTemporaryFile() as infile:
         infile.write(audio_bytes)
         infile.flush()
 
         if check_wav_audio_format(infile.name):
             # already a wav file
-            return audio_bytes, os.path.getsize(infile.name)
+            size = os.path.getsize(infile.name)
+            return audio_bytes, size, wav_duration_seconds(infile.name)
 
         with tempfile.NamedTemporaryFile(suffix=".wav") as outfile:
             # convert audio to single channel wav
             ffmpeg("-i", infile.name, *FFMPEG_WAV_ARGS, outfile.name)
-            return outfile.read(), os.path.getsize(outfile.name)
+            size = os.path.getsize(outfile.name)
+            return outfile.read(), size, wav_duration_seconds(outfile.name)
 
 
 def check_wav_audio_format(filename: str) -> bool:
@@ -1779,6 +2076,13 @@ def check_wav_audio_format(filename: str) -> bool:
         and data["streams"][0]["channels"] == 1
         and data["streams"][0]["sample_rate"] == "16000"
     )
+
+
+def wav_duration_seconds(filename: str) -> float:
+    """The length of the audio in a local wav file. ffprobe reads it from the
+    data chunk, so other chunks (e.g. metadata) don't count. ffprobe leaves out
+    the duration of a wav with no audio."""
+    return float(ffprobe(filename)["streams"][0].get("duration", 0))
 
 
 # code stolen from https://github.com/openai/whisper/blob/248b6cb124225dd263bb9bd32d060b6517e067f8/whisper/utils.py#L239

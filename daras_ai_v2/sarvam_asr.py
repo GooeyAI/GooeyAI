@@ -6,13 +6,14 @@ import yarl
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError, raise_for_status
 
-SAARAS_V3_BATCH_MAX_POLLS = 360
-SAARAS_V3_BATCH_POLL_INTERVAL_SECONDS = 5
+SAARAS_BATCH_MAX_POLLS = 360
+SAARAS_BATCH_POLL_INTERVAL_SECONDS = 5
 SARVAM_ASR_BASE_URL = yarl.URL("https://api.sarvam.ai/speech-to-text")
 
 
-def sarvam_saaras_v3_asr(
+def sarvam_saaras_asr(
     *,
+    model_id: str,
     audio_url: str,
     language_code: str,
     mode: str,
@@ -24,7 +25,8 @@ def sarvam_saaras_v3_asr(
     audio_response = requests.get(audio_url)
     raise_for_status(audio_response, is_user_url=True)
 
-    result = _sarvam_saaras_v3_batch_asr(
+    result = _sarvam_saaras_batch_asr(
+        model_id=model_id,
         audio=audio_response.content,
         language_code=language_code,
         mode=mode,
@@ -36,8 +38,9 @@ def sarvam_saaras_v3_asr(
     }
 
 
-def _sarvam_saaras_v3_batch_asr(
+def _sarvam_saaras_batch_asr(
     *,
+    model_id: str,
     audio: bytes,
     language_code: str,
     mode: str,
@@ -52,7 +55,7 @@ def _sarvam_saaras_v3_batch_asr(
         headers=headers,
         json={
             "job_parameters": {
-                "model": "saaras:v3",
+                "model": model_id,
                 "mode": mode,
                 "language_code": language_code,
                 "with_timestamps": with_timestamps,
@@ -107,7 +110,7 @@ def _sarvam_saaras_v3_batch_asr(
 
 def _wait_for_sarvam_batch_job(*, job_id: str, headers: dict[str, str]) -> dict:
     status_url = str(SARVAM_ASR_BASE_URL / "job" / "v1" / job_id / "status")
-    for _ in range(SAARAS_V3_BATCH_MAX_POLLS):
+    for _ in range(SAARAS_BATCH_MAX_POLLS):
         response = requests.get(status_url, headers=headers)
         raise_for_status(response)
         status = response.json()
@@ -118,7 +121,7 @@ def _wait_for_sarvam_batch_job(*, job_id: str, headers: dict[str, str]) -> dict:
             raise UserError(
                 status.get("error_message") or "Sarvam AI transcription failed."
             )
-        time.sleep(SAARAS_V3_BATCH_POLL_INTERVAL_SECONDS)
+        time.sleep(SAARAS_BATCH_POLL_INTERVAL_SECONDS)
 
     raise TimeoutError("Sarvam AI batch transcription timed out.")
 

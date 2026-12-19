@@ -1,10 +1,12 @@
 import traceback
 
 import sentry_sdk
+import stripe
 from loguru import logger
 
 from app_users.models import PaymentProvider
-from daras_ai_v2.redis_cache import redis_lock
+from daras_ai_v2 import settings
+from daras_ai_v2.redis_cache import get_redis_cache, redis_lock
 from workspaces.models import Workspace
 from payments.tasks import send_monthly_budget_reached_email
 
@@ -87,6 +89,14 @@ def _auto_recharge_workspace(workspace: Workspace):
             spending=dollars_spent,
         )
 
+    # retrying a declined card on every run makes stripe cancel the payment intent
+    # after a few attempts, so wait until the card changes or the cooldown is over
+    pm = workspace.subscription.stripe_get_default_payment_method()
+    if pm and is_recently_declined(workspace, pm):
+        raise AutoRechargeCooldownException(
+            "The default payment method was declined recently"
+        )
+
     try:
         invoice = workspace.subscription.stripe_get_or_create_auto_invoice(
             amount_in_dollars=workspace.subscription.auto_recharge_topup_amount,
@@ -101,9 +111,7 @@ def _auto_recharge_workspace(workspace: Workspace):
             "An auto recharge invoice was paid recently"
         )
 
-    # get default payment method and attempt payment
     assert invoice.status == "open"  # sanity check
-    pm = workspace.subscription.stripe_get_default_payment_method()
     if not pm:
         logger.warning(
             f"{workspace} has no default payment method, cannot auto-recharge"
@@ -113,9 +121,28 @@ def _auto_recharge_workspace(workspace: Workspace):
     try:
         invoice_data = invoice.pay(payment_method=pm)
     except Exception as e:
+        if isinstance(e, stripe.CardError):
+            mark_declined(workspace, pm)
         raise PaymentFailedException(
             "Payment failed when attempting to auto-recharge"
         ) from e
     else:
         assert invoice_data.paid
         StripeWebhookHandler.handle_invoice_paid(workspace, invoice_data)
+
+
+def is_recently_declined(workspace: Workspace, pm: stripe.PaymentMethod) -> bool:
+    declined_pm_id = get_redis_cache().get(declined_pm_cache_key(workspace))
+    return declined_pm_id == pm.id.encode()
+
+
+def mark_declined(workspace: Workspace, pm: stripe.PaymentMethod):
+    get_redis_cache().set(
+        declined_pm_cache_key(workspace),
+        pm.id,
+        ex=settings.AUTO_RECHARGE_DECLINED_COOLDOWN_SECONDS,
+    )
+
+
+def declined_pm_cache_key(workspace: Workspace) -> str:
+    return f"gooey/auto_recharge_declined_pm/v1/{workspace.id}"

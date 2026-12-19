@@ -2,7 +2,7 @@ import html
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import Case, F, Q, Value, When
 
 from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
@@ -39,7 +39,7 @@ class ModelProvider(models.IntegerChoices):
     azure_openai = 4, "Azure OpenAI"
     google = 2, "Google"
     together_ai = 3, "TogetherAI"
-    anthropic = 6, "Anthropic [Deprecated]"
+    anthropic = 6, "Anthropic"
     groq = 7, "groq"
     fireworks = 8, "Fireworks AI"
     mistral = 9, "Mistral AI"
@@ -50,10 +50,19 @@ class ModelProvider(models.IntegerChoices):
     publicai = 14, "PublicAI"
     modal = 15, "Modal"
     aks = 5, "Azure Kubernetes Service"
+    deepgram = 20, "Deepgram"
+    azure_speech = 21, "Azure Speech"
+    elevenlabs = 22, "ElevenLabs"
+    intron = 23, "Intron"
+    lelapa = 25, "Lelapa AI"
+    replicate = 28, "Replicate"
+    openrouter = 29, "OpenRouter"
+    sunbird = 30, "Sunbird AI"
 
-    @classmethod
-    def _deprecated(cls):
-        return {cls.anthropic}
+
+# inside the Featured group a model's own priority decides the order; for every other
+# model this collapses to one value, leaving the creator grouping below it untouched
+FEATURED_PRIORITY = Case(When(is_featured=True, then="priority"), default=Value(0))
 
 
 class AIModelSpecQuerySet(models.QuerySet):
@@ -62,6 +71,8 @@ class AIModelSpecQuerySet(models.QuerySet):
             self.exclude_deprecated(selected_models=selected_models)
             .select_related("creator")
             .order_by(
+                "-is_featured",
+                FEATURED_PRIORITY.desc(),
                 F("creator__priority").desc(nulls_last=True),
                 F("creator__name").desc(nulls_last=True),
                 "-priority",
@@ -100,6 +111,12 @@ class AIModelSpec(models.Model):
     label = models.TextField(
         help_text="The label of the model to be used in the UI.",
     )
+    description = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="A short description of the model, shown in the model picker's detail panel.",
+    )
     creator = models.ForeignKey(
         "ai_models.AIModelCreator",
         on_delete=models.SET_NULL,
@@ -124,6 +141,12 @@ class AIModelSpec(models.Model):
     priority = models.IntegerField(
         default=1,
         help_text="Display priority for models within the same creator group. Higher priority appears first; ties are sorted by label descending.",
+    )
+    is_featured = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text='List this model above every creator group, under "Featured". '
+        "It keeps its creator, so the detail panel still names the real maker.",
     )
     is_deprecated = models.BooleanField(default=False)
     redirect_to = models.ForeignKey(

@@ -49,13 +49,15 @@ def authenticate_credentials(token: str) -> ApiKey:
     secret_key_hash = hasher.encode(token)
 
     try:
-        api_key = ApiKey.objects.select_related("workspace__created_by").get(
-            hash=secret_key_hash
-        )
+        api_key = ApiKey.objects.select_related(
+            "created_by", "workspace__created_by"
+        ).get(hash=secret_key_hash)
     except ApiKey.DoesNotExist:
         raise AuthorizationError("Invalid API Key.")
 
     if api_key.workspace.created_by.is_disabled:
+        raise AuthenticationError(DISABLED_ACCOUNT_ERROR_MESSAGE)
+    if api_key.created_by and api_key.created_by.is_disabled:
         raise AuthenticationError(DISABLED_ACCOUNT_ERROR_MESSAGE)
 
     return api_key

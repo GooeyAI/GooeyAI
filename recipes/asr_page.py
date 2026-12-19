@@ -1,31 +1,38 @@
 import typing
 
-import gooey_gui as gui
+from django.contrib.postgres.aggregates import BoolOr
+from django.db.models import Q, Sum
 from jinja2.lexer import whitespace_re
 from pydantic import BaseModel, Field
 
-from bots.models import Workflow, SavedRun, PublishedRun
+import gooey_gui as gui
+from bots.models import PublishedRun, SavedRun, Workflow
+from daras_ai_v2 import settings
 from daras_ai_v2.asr import (
-    asr_language_selector,
+    AKS_ASR_MODELS,
     AsrModels,
     AsrOutputFormat,
     AsrOutputJson,
-    forced_asr_languages,
+    TranslationModels,
+    asr_language_selector,
+    asr_model_ids,
     asr_model_selector,
+    forced_asr_languages,
+    get_asr_pricing_key,
     run_asr,
     run_translate,
     translation_language_selector,
     translation_model_selector,
-    TranslationModels,
 )
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.doc_search_settings_widgets import (
-    bulk_documents_uploader,
     SUPPORTED_SPREADSHEET_TYPES,
+    bulk_documents_uploader,
 )
 from daras_ai_v2.enum_selector_widget import enum_selector
-from daras_ai_v2.field_render import field_title_desc, field_title
+from daras_ai_v2.field_render import field_title, field_title_desc
 from daras_ai_v2.functional import map_parallel
+from daras_ai_v2.gpu_server import build_queue_name
 from daras_ai_v2.language_filters import (
     asr_languages_without_dialects,
     language_filter_selector,
@@ -34,6 +41,7 @@ from daras_ai_v2.pydantic_validation import HttpUrlStr
 from daras_ai_v2.text_output_widget import text_outputs
 from recipes.DocSearch import render_documents
 from recipes.Translation import TranslationOptions
+from usage_costs.models import ModelPricing, ModelSku
 
 
 class AsrPage(BasePage):
@@ -115,11 +123,10 @@ class AsrPage(BasePage):
         return " ".join(filter(None, [lang_or_model, cls.get_recipe_title()]))
 
     def related_workflows(self) -> list:
-        from recipes.VideoBots import VideoBotsPage
         from recipes.CompareLLM import CompareLLMPage
-        from recipes.TextToSpeech import TextToSpeechPage
-
         from recipes.LipsyncTTS import LipsyncTTSPage
+        from recipes.TextToSpeech import TextToSpeechPage
+        from recipes.VideoBots import VideoBotsPage
 
         return [
             VideoBotsPage,
@@ -284,9 +291,72 @@ class AsrPage(BasePage):
             state["output_text"] = asr_output
 
     def get_cost_note(self) -> str | None:
-        return "1 credit for 12.5 words ≈ 0.08 per word"
+        model = AsrModels.get(gui.session_state.get("selected_model"))
+        if model in AKS_ASR_MODELS:
+            pricing = ModelPricing.objects.filter(
+                model_id=build_queue_name("gooey-gpu", asr_model_ids[model]),
+                sku=ModelSku.gpu_ms,
+            ).first()
+            if not pricing:
+                return "Billed by GPU time" + self._get_translation_note()
+        elif model and (pricing_key := get_asr_pricing_key(model)):
+            model_id, sku = pricing_key
+            pricing = ModelPricing.objects.filter(model_id=model_id, sku=sku).first()
+        else:
+            pricing = None
+        if not pricing:
+            # the price per word includes the translation
+            return f"1 credit for {1 / CREDITS_PER_WORD:g} words ≈ {CREDITS_PER_WORD:g} per word"
+        if pricing.sku == ModelSku.gpu_ms:
+            units = 60_000
+            label = "GPU time"
+        else:
+            units = 60
+            label = "audio"
+        multiplier = self.workflow.get_or_create_metadata().price_multiplier
+        scale = units * settings.ADDON_CREDITS_PER_DOLLAR * multiplier
+        rate = float(pricing.unit_cost) * scale / pricing.unit_quantity
+        return (
+            f"{rate:.3g} credits per minute of {label} ({pricing.model_name})"
+            + self._get_translation_note()
+        )
 
     def get_raw_price(self, state: dict):
-        texts = state.get("output_text", [])
-        total_words = sum(len(whitespace_re.split(str(out))) for out in texts)
-        return 0.04 * total_words
+        """What the run cost us: the audio minutes or GPU time it recorded, and
+        its translation. An ASR model with no published price records nothing and
+        is billed by the output's words, which includes the translation."""
+        usage = self.current_sr.usage_costs.aggregate(
+            total=Sum("dollar_amount"),
+            asr_recorded=BoolOr(
+                Q(pricing__sku__in=[ModelSku.audio_seconds, ModelSku.gpu_ms])
+            ),
+        )
+        if usage["asr_recorded"] and usage["total"]:
+            return usage["total"] * settings.ADDON_CREDITS_PER_DOLLAR
+        else:
+            texts = state.get("output_text", [])
+            total_words = sum(len(whitespace_re.split(str(out))) for out in texts)
+            return CREDITS_PER_WORD * total_words
+
+    def _get_translation_note(self) -> str:
+        model = TranslationModels.get(gui.session_state.get("translation_model"))
+        if not model or model.is_asr_model:
+            return ""
+        pricing = ModelPricing.objects.filter(
+            model_id=model.model_id, sku=ModelSku.characters
+        ).first()
+        if not pricing:
+            return ""
+        multiplier = self.workflow.get_or_create_metadata().price_multiplier
+        credits_per_1k = (
+            float(pricing.unit_cost)
+            * 1000
+            / pricing.unit_quantity
+            * settings.ADDON_CREDITS_PER_DOLLAR
+            * multiplier
+        )
+        return f" + {credits_per_1k:.3g} credits per 1,000 characters ({pricing.model_name})"
+
+
+# the price of a model with no published price
+CREDITS_PER_WORD = 0.04

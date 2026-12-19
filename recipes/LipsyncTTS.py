@@ -101,7 +101,7 @@ class LipsyncTTSPage(LipsyncPage, TextToSpeechPage):
         if not self.request.user.disable_safety_checker:
             safety_checker(text=state["text_prompt"])
 
-        yield from TextToSpeechPage(request=self.request).run(state)
+        yield from TextToSpeechPage.run(self, state)
         # IMP: Copy output of TextToSpeechPage "audio_url" to Lipsync as "input_audio"
         state["input_audio"] = state["audio_url"]
         yield from LipsyncPage(request=self.request).run(state)
@@ -135,10 +135,11 @@ class LipsyncTTSPage(LipsyncPage, TextToSpeechPage):
         return "Lipsync cost + TTS cost"
 
     def additional_notes(self):
-        cost_notes = {
-            "Lipsync": LipsyncPage.get_cost_note(self),
-            "TTS": TextToSpeechPage.get_cost_note(self),
-        }
+        cost_notes = {"Lipsync": LipsyncPage.get_cost_note(self)}
+        # get_raw_price charges no other TTS provider
+        tts_provider = self._get_tts_provider(gui.session_state)
+        if tts_provider == TextToSpeechProviders.ELEVEN_LABS:
+            cost_notes["TTS"] = TextToSpeechPage.get_cost_note(self)
         notes = "\n".join(
             [f"- *{k} cost: {v.strip()}*" if v else "" for k, v in cost_notes.items()]
         )

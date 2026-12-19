@@ -66,6 +66,7 @@ def _firebase_user(uid: str, email: str):
     return SimpleNamespace(
         uid=uid,
         email=email,
+        email_verified=True,
         disabled=False,
         display_name="",
         phone_number=None,

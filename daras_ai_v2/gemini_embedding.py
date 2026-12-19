@@ -8,8 +8,8 @@ from furl import furl
 from loguru import logger
 
 from daras_ai.image_input import (
-    gs_url_to_uri,
-    is_gs_upload_url,
+    gcs_public_url_to_uri,
+    is_gcs_public_media_url,
     safe_filename,
     temp_upload_file_from_bytes,
 )
@@ -95,20 +95,28 @@ def _gemini_file_part(url: str) -> typing.Iterator[dict]:
     our bucket are referenced directly. Any other url is downloaded and re-uploaded
     for the call.
     """
-    if not settings.GS_BUCKET_NAME:
+    if not settings.GCS_PUBLIC_BUCKET_NAME:
         raise UserError(
             "Embedding files needs Google Cloud Storage (GS_BUCKET_NAME) configured."
         )
     mime_type = mimetypes.guess_type(_url_filename(url))[0]
-    if is_gs_upload_url(url) and mime_type:
-        yield {"file_data": {"mime_type": mime_type, "file_uri": gs_url_to_uri(url)}}
+    if is_gcs_public_media_url(url) and mime_type:
+        yield {
+            "file_data": {
+                "mime_type": mime_type,
+                "file_uri": gcs_public_url_to_uri(url),
+            }
+        }
         return
 
     data, mime_type = _download_media(url)
     filename = safe_filename(_url_filename(url) or "file")
     with temp_upload_file_from_bytes(filename, data, mime_type) as copy_url:
         yield {
-            "file_data": {"mime_type": mime_type, "file_uri": gs_url_to_uri(copy_url)}
+            "file_data": {
+                "mime_type": mime_type,
+                "file_uri": gcs_public_url_to_uri(copy_url),
+            }
         }
 
 

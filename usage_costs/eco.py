@@ -9,9 +9,11 @@ moving, and lets `ecocost` live in its own repo as a plain dependency.
 from __future__ import annotations
 
 import traceback
+import typing
 from collections import defaultdict
 
 import ecocost
+from django.db.models import Sum
 from ecocost.loader import get_kb
 from ecocost.schema import Provider
 from sentry_sdk import capture_exception
@@ -43,40 +45,59 @@ MODEL_PREFIX_TO_PROVIDER: tuple[tuple[str, str], ...] = (
 
 def run_eco_cost(sr: SavedRun) -> EcoCostProps | None:
     try:
-        return _run_eco_cost(sr)
+        return run_eco_costs([sr.run_id]).get(sr.run_id)
     except Exception as e:
         capture_exception(e)
         traceback.print_exc()
     return None
 
 
-def _run_eco_cost(sr: SavedRun) -> EcoCostProps | None:
-    from usage_costs.models import ModelSku
+def run_eco_costs(run_ids: typing.Iterable[str]) -> dict[str, EcoCostProps]:
+    """Each run's eco cost by run_id, loading usage and model specs once for them all."""
+    from usage_costs.models import ModelSku, UsageCost
 
     token_kwarg = {
         ModelSku.llm_prompt: "input_tokens",
         ModelSku.llm_completion: "output_tokens",
         ModelSku.llm_cached_prompt: "cached_input_tokens",
+        # cache writes are fresh input tokens
+        ModelSku.llm_cache_write: "input_tokens",
     }
-    tokens_by_model: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for model_id, sku, quantity in sr.usage_costs.filter(
-        pricing__sku__in=token_kwarg
-    ).values_list("pricing__model_id", "pricing__sku", "quantity"):
-        tokens_by_model[model_id][token_kwarg[sku]] += int(quantity)
-    if not tokens_by_model:
-        return None
-    # cached tokens are recorded apart from the prompt, but ecocost's input_tokens includes them
-    for tokens in tokens_by_model.values():
-        tokens["input_tokens"] += tokens["cached_input_tokens"]
+    by_run = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    model_ids = set()
+    totals = (
+        UsageCost.objects.filter(
+            saved_run__run_id__in=run_ids, pricing__sku__in=token_kwarg
+        )
+        .order_by()
+        .values_list("saved_run__run_id", "pricing__model_id", "pricing__sku")
+        .annotate(total_quantity=Sum("quantity"))
+    )
+    for run_id, model_id, sku, quantity in totals:
+        by_run[run_id][model_id][token_kwarg[sku]] += int(quantity)
+        model_ids.add(model_id)
 
     specs = {
         spec["model_id"]: spec
-        for spec in AIModelSpec.objects.filter(model_id__in=tokens_by_model)
+        for spec in AIModelSpec.objects.filter(model_id__in=model_ids)
         .order_by("-is_deprecated", "updated_at")
         .values("model_id", "label", "provider", "base_url", "region")
     }
+    costs = {}
+    for run_id, tokens_by_model in by_run.items():
+        try:
+            costs[run_id] = _estimate_run(tokens_by_model, specs)
+        except Exception as e:
+            capture_exception(e)
+            traceback.print_exc()
+    return costs
+
+
+def _estimate_run(tokens_by_model: dict, specs: dict) -> EcoCostProps:
     estimates: list[ecocost.EstimateResult] = []
     for model_id, tokens in tokens_by_model.items():
+        # ecocost includes cached reads in input_tokens.
+        tokens["input_tokens"] += tokens["cached_input_tokens"]
         spec = specs.get(model_id) or {}
         provider_enum = spec and ModelProvider(spec["provider"]).name
         route = ecocost_route(
@@ -94,7 +115,11 @@ def _run_eco_cost(sr: SavedRun) -> EcoCostProps | None:
         co2e_min=sum(e["carbon"]["min"] for e in estimates),
         co2e_max=sum(e["carbon"]["max"] for e in estimates),
         energy_wh=sum(e["energy"]["value"] for e in estimates),
+        energy_wh_min=sum(e["energy"]["min"] for e in estimates),
+        energy_wh_max=sum(e["energy"]["max"] for e in estimates),
         water_ml=sum(e["water"]["value"] for e in estimates),
+        water_ml_min=sum(e["water"]["min"] for e in estimates),
+        water_ml_max=sum(e["water"]["max"] for e in estimates),
         water_data_center_ml=sum(e["water"]["data_center"]["value"] for e in estimates),
         confidence=max(
             (e["confidence"]["level"] for e in estimates),

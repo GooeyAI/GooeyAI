@@ -34,9 +34,27 @@ export interface EcoCostProps {
   co2e_min: number;
   co2e_max: number;
   energy_wh: number;
+  energy_wh_min: number;
+  energy_wh_max: number;
   water_ml: number;
+  water_ml_min: number;
+  water_ml_max: number;
   water_data_center_ml: number;
   region: EcoRegionProps | null;
+}
+/**
+ * Who ran it and who paid, for the line under the modal's title.
+ */
+export interface RunBillingProps {
+  run_by: AuthorProps | null;
+  charged_to: AuthorProps | null;
+  balance: string | null;
+  balance_url: string | null;
+}
+export interface AuthorProps {
+  name: string;
+  photo_url: string | null;
+  url: string | null;
 }
 /**
  * Per-run figures for the "Run Cost & Environment Impact" modal, opened
@@ -51,19 +69,15 @@ export interface EcoLabelProps {
   co2e_min: number;
   co2e_max: number;
   energy_wh: number;
+  energy_wh_min: number;
+  energy_wh_max: number;
   water_ml: number;
+  water_ml_min: number;
+  water_ml_max: number;
   water_data_center_ml: number;
   region: EcoRegionProps | null;
   run_cost: string;
   run_cost_usd: number | null;
   methodology_url: string;
-  run_by: AuthorProps | null;
-  charged_to: AuthorProps | null;
-  balance: string | null;
-  balance_url: string | null;
-}
-export interface AuthorProps {
-  name: string;
-  photo_url: string | null;
-  url: string | null;
+  billing: RunBillingProps;
 }
