@@ -361,6 +361,10 @@ class BotIntegration(models.Model):
         blank=True,
         help_text="Extra configuration for the bot's web integration",
     )
+    web_disable_bot_protection = models.BooleanField(
+        default=False,
+        help_text="If set, the integrations API accepts messages to the bot's web integration without a bot protection token",
+    )
 
     twilio_phone_number = phonenumber_field.modelfields.PhoneNumberField(
         blank=True,
@@ -618,6 +622,7 @@ class BotIntegration(models.Model):
             target=target,
             integration_id=self.api_integration_id(),
             branding=self.get_web_widget_branding(),
+            enableBotProtection=self.is_bot_protection_enabled(),
         )
 
         if hostname in settings.GOOGLE_MAPS_API_KEY_HOSTNAMES:
@@ -640,6 +645,13 @@ class BotIntegration(models.Model):
 
             config["apiUrl"] = get_api_route_url(stream_create)
         return config
+
+    def is_bot_protection_enabled(self) -> bool:
+        return bool(
+            settings.TURNSTILE_SITE_KEY
+            and settings.TURNSTILE_SECRET_KEY
+            and not self.web_disable_bot_protection
+        )
 
     def get_web_widget_branding(self) -> dict:
         return self.web_config_extras.get("branding", {}) | dict(

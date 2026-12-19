@@ -543,6 +543,12 @@ CF_FUNCTIONS_URL = config("CF_FUNCTIONS_URL", "")
 CF_ACCESS_CLIENT_ID = config("CF_ACCESS_CLIENT_ID", "")
 CF_ACCESS_CLIENT_SECRET = config("CF_ACCESS_CLIENT_SECRET", "")
 
+# Cloudflare Turnstile widget that keeps bots out of web integrations. It only
+# needs the API_BASE_URL hostname, see bot_protection_challenge() in routers/bots_api.py.
+# When either is empty, web integrations don't ask for a token.
+TURNSTILE_SITE_KEY = config("TURNSTILE_SITE_KEY", "")
+TURNSTILE_SECRET_KEY = config("TURNSTILE_SECRET_KEY", "")
+
 TWILIO_ACCOUNT_SID = config("TWILIO_ACCOUNT_SID", "")
 TWILIO_API_KEY_SID = config("TWILIO_API_KEY_SID", "")
 TWILIO_API_KEY_SECRET = config("TWILIO_API_KEY_SECRET", "")

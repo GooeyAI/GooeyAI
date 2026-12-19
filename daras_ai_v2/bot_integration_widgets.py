@@ -127,6 +127,9 @@ def general_integration_settings(
                     className="mb-3",
                 )
 
+            if bi.platform == Platform.WEB:
+                bot_protection_settings(bi)
+
     input_analysis_runs = analysis_runs_list_view(user, bi)
 
     if gui.button(
@@ -141,6 +144,27 @@ def general_integration_settings(
                 save_analysis_runs_for_integration(bi, input_analysis_runs)
             except ValidationError as e:
                 gui.error(str(e))
+
+
+def bot_protection_settings(bi: BotIntegration):
+    bi.web_disable_bot_protection = gui.switch(
+        "###### 🚨 Disable Bot Protection",
+        value=bi.web_disable_bot_protection,
+        key=f"_bi_web_disable_bot_protection_{bi.id}",
+    )
+    gui.caption(
+        "Dangerous. Anyone on the internet will be able to run scripts against this bot and spend your credits.",
+        className="text-muted col-lg-9 col-12 px-0",
+    )
+    if not bi.web_disable_bot_protection:
+        return
+    gui.error(
+        "**Your bot is open to abuse.** Without bot protection, anyone who finds your Integration ID "
+        "(it is visible in your website's source code) can have scripts message it around the clock. "
+        "**This can drain your workspace's credits**, and you will be charged for every message. "
+        "Keep bot protection on unless you are certain you need to disable it.",
+        icon="🚨",
+    )
 
 
 def analysis_runs_list_view(
