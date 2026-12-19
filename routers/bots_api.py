@@ -1,3 +1,4 @@
+import logging
 import queue
 import threading
 import typing
@@ -5,30 +6,39 @@ import uuid
 from threading import Thread
 from typing import Any
 
-from django.db import models
 import hashids
-from fastapi import HTTPException
+import requests
+from django.db import models
+from fastapi import Header, HTTPException, Request
 from furl import furl
 from pydantic import BaseModel, Field
-from starlette.responses import StreamingResponse, Response
+from starlette.responses import Response, StreamingResponse
 
-from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
-from bots.models import Platform, Conversation, BotIntegration, Message, SavedRun
+from auth.token_authentication import (
+    DISABLED_ACCOUNT_ERROR_MESSAGE,
+    AuthorizationError,
+    api_auth_header,
+    auth_scheme,
+)
+from bots.models import BotIntegration, Conversation, Message, Platform, SavedRun
 from celeryapp.tasks import err_msg_for_exc
 from daras_ai_v2 import settings
 from daras_ai_v2.base import RecipeRunState, StateKeys
 from daras_ai_v2.bots import (
     BotInterface,
-    msg_handler,
     ButtonPressed,
+    msg_handler,
     parse_bot_html,
     save_msg_pair_to_db,
 )
-from daras_ai_v2.language_model import ConversationEntry
-from daras_ai_v2.language_model import get_entry_images, get_entry_text
+from daras_ai_v2.language_model import (
+    ConversationEntry,
+    get_entry_images,
+    get_entry_text,
+)
 from daras_ai_v2.redis_cache import get_redis_cache
 from daras_ai_v2.search_ref import SearchReference
-from recipes.VideoBots import VideoBotsPage, ReplyButton
+from recipes.VideoBots import ReplyButton, VideoBotsPage
 from routers.api import (
     AsyncApiResponseModelV3,
     AsyncStatusResponseModelV3,
@@ -36,10 +46,13 @@ from routers.api import (
 )
 from routers.custom_api_router import CustomAPIRouter
 
+logger = logging.getLogger(__name__)
+
 app = CustomAPIRouter()
 
 api_hashids = hashids.Hashids(salt=settings.HASHIDS_API_SALT)
 MSG_ID_PREFIX = "web-"
+TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 ALLOWED_REQUEST_FIELDS = (
     "input_prompt",
     "input_audio",
@@ -118,12 +131,31 @@ class CreateStreamResponse(BaseModel):
 @app.post(
     "/v3/integrations/stream",
     response_model=CreateStreamResponse,
-    responses={402: {}},
+    responses={402: {}, 403: {}},
+    # the empty requirement makes the API key optional
+    openapi_extra={"security": [{auth_scheme: []}, {}]},
     operation_id=VideoBotsPage.canonical_slug() + "__stream_create",
     tags=["Agent Integrations"],
     name="Agent Integrations Create Stream",
 )
-def stream_create(request: CreateStreamRequest, response: Response):
+def stream_create(
+    http_request: Request,
+    request: CreateStreamRequest,
+    response: Response,
+    bot_protection_token: str | None = Header(
+        None,
+        alias="X-Bot-Protection-Token",
+        max_length=2048,
+        description="A token proving that the message was sent by a human. It can only be used once.\n\n"
+        "The Gooey web widget sends this for you. "
+        "To call this endpoint from your own server, send your API key in the `Authorization` header instead. "
+        "Neither is needed if you disable bot protection in the Agent Deploy tab.",
+    ),
+):
+    verify_bot_protection_or_403(
+        http_request, request.integration_id, bot_protection_token
+    )
+
     request_id = str(uuid.uuid4())
     get_redis_cache().set(
         f"gooey/stream-init/v1/{request_id}",
@@ -137,6 +169,76 @@ def stream_create(request: CreateStreamRequest, response: Response):
     response.headers["Location"] = stream_url
     response.headers["Access-Control-Expose-Headers"] = "Location"
     return CreateStreamResponse(stream_url=stream_url)
+
+
+def verify_bot_protection_or_403(
+    http_request: Request, integration_id: str, token: str | None
+):
+    bi = BotIntegration.objects.filter(
+        id__in=api_hashids.decode(integration_id),
+        platform=Platform.WEB,
+    ).first()
+    # unknown integrations get their 404 from stream_response
+    if not (bi and bi.is_bot_protection_enabled()):
+        return
+
+    if http_request.headers.get("Authorization"):
+        api_key = api_auth_header(http_request)
+        if api_key.workspace_id != bi.workspace_id:
+            raise AuthorizationError(
+                "This API key is not from the workspace that owns this integration."
+            )
+        return
+
+    if not token:
+        raise bot_protection_error(
+            "This integration requires a bot protection token. "
+            "To call it from your own server, send your API key in the Authorization header."
+        )
+
+    try:
+        r = requests.post(
+            TURNSTILE_VERIFY_URL,
+            data=dict(secret=settings.TURNSTILE_SECRET_KEY, response=token),
+            timeout=10,
+        )
+        result = r.json()
+    except requests.RequestException as e:
+        logger.exception("turnstile siteverify failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not verify the bot protection token. Please try again.",
+        ) from e
+
+    if not result.get("success"):
+        logger.warning(f"turnstile token refused: {result.get('error-codes')}")
+        raise bot_protection_error(
+            "The bot protection token is invalid, expired or already used."
+        )
+
+
+def bot_protection_error(message: str) -> HTTPException:
+    # the web widget looks for this code to know when to solve a challenge
+    return HTTPException(
+        status_code=403, detail=dict(code="bot_protection_required", message=message)
+    )
+
+
+@app.get("/v3/integrations/bot-protection/", include_in_schema=False)
+def bot_protection_challenge(request: Request):
+    """
+    The page the web widget loads in an iframe to get a bot protection token.
+
+    Turnstile only runs on hostnames listed in the Cloudflare dashboard, but
+    the widget is embedded on our users' own websites. Running it in an iframe
+    on our domain means their hostnames don't need to be listed.
+    """
+    if not settings.TURNSTILE_SITE_KEY:
+        raise HTTPException(status_code=404)
+    return settings.templates.TemplateResponse(
+        "bot_protection_challenge.html",
+        {"request": request, "site_key": settings.TURNSTILE_SITE_KEY},
+    )
 
 
 class ConversationStart(BaseModel):

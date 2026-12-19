@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Verify you are human</title>
+    <style>body { margin: 0; overflow: hidden; }</style>
+</head>
+<body>
+<div id="turnstile"></div>
+<script>
+    // received by getBotProtectionToken() in gooey-web-widget
+    function send(event, data) {
+        // the widget can be embedded on any website
+        window.parent.postMessage({type: "gooey-bot-protection", event, ...data}, "*");
+    }
+
+    function onLoadTurnstile() {
+        turnstile.render("#turnstile", {
+            sitekey: {{ site_key | tojson }},
+            appearance: "interaction-only",
+            retry: "never",
+            callback: (token) => send("token", {token}),
+            "before-interactive-callback": () => send("interactive"),
+            "error-callback": (code) => {
+                send("error", {code});
+                return true;
+            },
+            "unsupported-callback": () => send("error", {code: "unsupported"}),
+        });
+    }
+</script>
+<script
+    src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onLoadTurnstile"
+    onerror="send('error', {code: 'script-blocked'})"
+    async defer
+></script>
+</body>
+</html>
