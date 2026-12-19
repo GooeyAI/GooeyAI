@@ -58,7 +58,12 @@ from daras_ai_v2.asr import (
     run_translate,
     should_translate_lang,
 )
-from daras_ai_v2.bots import BotIntegrationLookupFailed, BotInterface, build_system_vars
+from daras_ai_v2.bots import (
+    BOT_DISABLED_ERROR,
+    BotIntegrationLookupFailed,
+    BotInterface,
+    build_system_vars,
+)
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.language_model import ConversationEntry, ReasoningEffort
 from daras_ai_v2.language_model_openai_realtime import yield_from
@@ -679,6 +684,8 @@ class LivekitVoice(BotInterface):
             bot_lookup=dict(twilio_phone_number=self.bot_id),
             user_lookup=dict(twilio_phone_number=self.user_id),
         )
+        if bi.is_disabled:
+            raise UserError(BOT_DISABLED_ERROR)
         if bi.twilio_fresh_conversation_per_call:
             self.convo = Conversation.objects.get_or_create(
                 bot_integration=bi,

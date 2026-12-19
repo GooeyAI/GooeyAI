@@ -87,7 +87,6 @@ web_fields = [
     "website_url",
     "web_config_extras",
     "web_allowed_origins",
-    "web_disabled",
 ]
 twilio_fields = [
     "twilio_phone_number",
@@ -151,16 +150,16 @@ def create_personal_channels(modeladmin, request, queryset):
     )
 
 
-@admin.action(description="Disable web integrations")
-def disable_web_integrations(modeladmin, request, queryset):
-    count = queryset.filter(platform=Platform.WEB).update(web_disabled=True)
-    modeladmin.message_user(request, f"Disabled {count} web integrations.")
+@admin.action(description="Disable selected bot integrations")
+def disable_bot_integrations(modeladmin, request, queryset):
+    count = queryset.update(is_disabled=True)
+    modeladmin.message_user(request, f"Disabled {count} bot integrations.")
 
 
-@admin.action(description="Enable web integrations")
-def enable_web_integrations(modeladmin, request, queryset):
-    count = queryset.filter(platform=Platform.WEB).update(web_disabled=False)
-    modeladmin.message_user(request, f"Enabled {count} web integrations.")
+@admin.action(description="Enable selected bot integrations")
+def enable_bot_integrations(modeladmin, request, queryset):
+    count = queryset.update(is_disabled=False)
+    modeladmin.message_user(request, f"Enabled {count} bot integrations.")
 
 
 class BotIntegrationAnalysisRunInline(admin.TabularInline):
@@ -219,7 +218,7 @@ class BotIntegrationAdmin(GooeyModelAdmin):
         "published_run",
         "has_analysis_runs",
     ]
-    list_filter = ["platform", "web_disabled"]
+    list_filter = ["platform", "is_disabled"]
 
     form = BotIntegrationAdminForm
 
@@ -323,6 +322,7 @@ class BotIntegrationAdmin(GooeyModelAdmin):
             "Settings",
             {
                 "fields": [
+                    "is_disabled",
                     "streaming_enabled",
                     "show_feedback_buttons",
                     "ask_detailed_feedback",
@@ -335,8 +335,8 @@ class BotIntegrationAdmin(GooeyModelAdmin):
 
     actions = [
         create_personal_channels,
-        disable_web_integrations,
-        enable_web_integrations,
+        disable_bot_integrations,
+        enable_bot_integrations,
     ]
 
     @admin.display(description="Messages")

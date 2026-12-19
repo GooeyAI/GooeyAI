@@ -361,11 +361,6 @@ class BotIntegration(models.Model):
         blank=True,
         help_text="Extra configuration for the bot's web integration",
     )
-    web_disabled = models.BooleanField(
-        default=False,
-        db_default=False,
-        help_text="If set, the bot's web integration replies to every message that it has been disabled, without running the workflow",
-    )
 
     twilio_phone_number = phonenumber_field.modelfields.PhoneNumberField(
         blank=True,
@@ -447,6 +442,12 @@ class BotIntegration(models.Model):
     streaming_enabled = models.BooleanField(
         default=True,
         help_text="If set, the bot will stream messages to the frontend",
+    )
+
+    is_disabled = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="If set, the bot replies to every message and call that it has been disabled, without running the workflow",
     )
 
     disable_rate_limits = models.BooleanField(default=False)

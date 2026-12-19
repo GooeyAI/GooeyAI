@@ -8,12 +8,15 @@ from starlette.testclient import TestClient
 
 from app_users.models import AppUser
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
-from bots.admin import disable_web_integrations, enable_web_integrations
+from bots.admin import disable_bot_integrations, enable_bot_integrations
 from bots.models import BotIntegration, Platform, SavedRun, Workflow
 from bots.models.convo_msg import ConvoBlockedStatus
 from daras_ai_v2 import bots
-from daras_ai_v2.bots import WEB_DISABLED_ERROR
-from daras_ai_v2.integrations_tab import web_disabled_setting
+from daras_ai_v2.bots import BOT_DISABLED_ERROR
+from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.integrations_tab import disabled_setting
+from recipes.VideoBots import VideoBotsPage
+from routers import twilio_api
 from server import app
 from workspaces.models import Workspace
 
@@ -67,10 +70,10 @@ def test_stream_rejects_non_web_integration(bi, platform):
     assert not bi.conversations.exists()
 
 
-def test_disabled_web_integration_replies_without_running(bi, owner):
+def test_disabled_web_bot_replies_without_running(bi, owner):
     sr = SavedRun.objects.create(workflow=Workflow.VIDEO_BOTS, uid=owner.uid)
     bi.saved_run = sr
-    bi.web_disabled = True
+    bi.is_disabled = True
     bi.save()
 
     r = client.post(
@@ -83,41 +86,101 @@ def test_disabled_web_integration_replies_without_running(bi, owner):
     r = client.get(str(furl(r.headers["Location"]).path), follow_redirects=False)
     assert r.is_success, r.text
     assert '"type":"conversation_start"' in r.text
-    assert WEB_DISABLED_ERROR in r.text
+    assert BOT_DISABLED_ERROR in r.text
     assert list(SavedRun.objects.all()) == [sr]
 
 
-def test_admin_actions_toggle_only_web_integrations(bi, owner):
-    whatsapp_bi = BotIntegration.objects.create(
-        name="whatsapp bot", platform=Platform.WHATSAPP, created_by=owner
+@pytest.mark.parametrize("platform", list(Platform))
+def test_msg_handler_tells_user_bot_is_disabled(bi, platform):
+    bi.platform = platform
+    bi.is_disabled = True
+    bi.save()
+
+    sent = []
+    bot = SimpleNamespace(
+        bi=bi, page_cls=VideoBotsPage, send_msg=lambda **kwargs: sent.append(kwargs)
     )
+    bots.msg_handler_raw(bot)
+    assert sent == [dict(text=BOT_DISABLED_ERROR)]
+
+
+@pytest.mark.parametrize("twilio_use_missed_call", [False, True])
+@pytest.mark.parametrize("path", ["/__/twilio/voice/", "/__/twilio/voice/ws/"])
+def test_twilio_call_tells_user_bot_is_disabled(
+    twilio_bi, monkeypatch, path, twilio_use_missed_call
+):
+    twilio_bi.twilio_use_missed_call = twilio_use_missed_call
+    twilio_bi.save()
+    called_back = []
+    monkeypatch.setattr(
+        twilio_api, "callback_after_missed_call", lambda **kw: called_back.append(kw)
+    )
+
+    r = client.post(
+        path,
+        data=dict(
+            AccountSid="test_account",
+            CallSid="test_call",
+            From="+12125552368",
+            To="+13613043404",
+        ),
+    )
+    assert r.is_success, r.text
+    assert f"<Response><Say>{BOT_DISABLED_ERROR}</Say></Response>" in r.text
+    assert not called_back
+
+
+def test_livekit_call_refuses_disabled_bot(twilio_bi):
+    from livekit_agent import LivekitVoice
+
+    with pytest.raises(UserError) as exc_info:
+        LivekitVoice(
+            {
+                "sip.trunkPhoneNumber": "+13613043404",
+                "sip.phoneNumber": "+12125552368",
+            },
+            input_text="/extension ",
+        )
+    assert exc_info.value.message == BOT_DISABLED_ERROR
+    assert not twilio_bi.conversations.exists()
+
+
+@pytest.fixture
+def twilio_bi(bi):
+    bi.platform = Platform.TWILIO
+    bi.twilio_phone_number = "+13613043404"
+    bi.twilio_account_sid = "test_account"
+    bi.is_disabled = True
+    bi.save()
+    return bi
+
+
+def test_admin_actions_toggle_is_disabled(bi):
     modeladmin = SimpleNamespace(message_user=lambda request, message: None)
-    qs = BotIntegration.objects.filter(id__in=[bi.id, whatsapp_bi.id])
+    qs = BotIntegration.objects.filter(id=bi.id)
 
-    disable_web_integrations(modeladmin, None, qs)
+    disable_bot_integrations(modeladmin, None, qs)
     bi.refresh_from_db()
-    whatsapp_bi.refresh_from_db()
-    assert bi.web_disabled
-    assert not whatsapp_bi.web_disabled
+    assert bi.is_disabled
 
-    enable_web_integrations(modeladmin, None, qs)
+    enable_bot_integrations(modeladmin, None, qs)
     bi.refresh_from_db()
-    assert not bi.web_disabled
+    assert not bi.is_disabled
 
 
-@pytest.mark.parametrize("web_disabled", [False, True])
-def test_toggle_button_saves_only_web_disabled(bi, monkeypatch, web_disabled):
-    bi.web_disabled = web_disabled
+@pytest.mark.parametrize("is_disabled", [False, True])
+def test_toggle_button_saves_only_is_disabled(bi, monkeypatch, is_disabled):
+    bi.is_disabled = is_disabled
     bi.save()
     monkeypatch.setattr(gui, "button", lambda *args, **kwargs: True)
     monkeypatch.setattr(gui, "rerun", lambda: None)
 
     bi.name = "unsaved name"
     with NestingCtx(RenderTreeNode(name="root")):
-        web_disabled_setting(bi)
+        disabled_setting(bi)
 
     bi.refresh_from_db()
-    assert bi.web_disabled is not web_disabled
+    assert bi.is_disabled is not is_disabled
     assert bi.name == "test bot"
 
 

@@ -52,7 +52,7 @@ from recipes.VideoBots import ReplyButton
 from routers.api import create_new_run, submit_api_call
 from workspaces.models import Workspace
 
-WEB_DISABLED_ERROR = "🚫 This integration has been disabled."
+BOT_DISABLED_ERROR = "This integration has been disabled."
 PAGE_NOT_CONNECTED_ERROR = (
     "💔 Looks like you haven't connected this page to a gooey.ai workflow. "
     "Please go to the Deploy Tab and connect this page."
@@ -499,10 +499,10 @@ def msg_handler(bot: BotInterface):
 @db_middleware
 def msg_handler_raw(bot: BotInterface):
     received_time: datetime = timezone.now()
-    if bot.bi.web_disabled:
+    if bot.bi.is_disabled:
         # a reply and not an HTTP error, because browsers hide the error body
         # from the web widget
-        bot.send_msg(text=WEB_DISABLED_ERROR)
+        bot.send_msg(text=BOT_DISABLED_ERROR)
         return
     if not bot.page_cls:
         bot.send_msg(text=PAGE_NOT_CONNECTED_ERROR)
