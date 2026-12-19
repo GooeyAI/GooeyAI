@@ -42,6 +42,7 @@ from gooey_gui.types.recipe_workspace_props import (
     WorkspaceEditorPane,
 )
 from daras_ai_v2.text_to_speech_settings_widgets import TextToSpeechProviders
+from payments.credits import format_credits_as_dollars
 from recipes.TextToSpeech import TextToSpeechPage
 from recipes.VideoBots import VideoBotsPage
 from widgets.switch_with_section import switch_with_section
