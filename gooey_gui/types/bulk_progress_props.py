@@ -25,6 +25,7 @@ class BulkEvalProgress(BaseModel):
 
 class BulkProgressUnitCounts(BaseModel):
     completed_unit_runs: int = 0
+    failed_unit_runs: int = 0
     total_unit_runs: int = 0
     total_rows: int = 0
     current_row_number: int = 0
@@ -41,6 +42,7 @@ class BulkProgressCounts(BulkProgressUnitCounts):
 class BulkProgressCompletionInfo(BaseModel):
     credits_used: int | None = None
     total_eval_runs: int | None = None
+    failed_eval_runs: int = 0
     last_completed_workflow_title: str | None = None
     last_completed_workflow_url: str | None = None
     last_completed_run_time_seconds: float | None = None
@@ -96,3 +98,4 @@ class BulkProgressCardProps(BaseModel):
 
     snapshot: BulkProgressSnapshot
     rerun_all_key: str | None = None
+    resume_key: str | None = None
