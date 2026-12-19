@@ -40,6 +40,7 @@ app = CustomAPIRouter()
 
 api_hashids = hashids.Hashids(salt=settings.HASHIDS_API_SALT)
 MSG_ID_PREFIX = "web-"
+DISABLED_WEB_INTEGRATION_ERROR_MESSAGE = "This integration has been disabled."
 ALLOWED_REQUEST_FIELDS = (
     "input_prompt",
     "input_audio",
@@ -277,6 +278,10 @@ class ApiInterface(BotInterface):
             )
         if bi.is_owner_disabled():
             raise HTTPException(status_code=403, detail=DISABLED_ACCOUNT_ERROR_MESSAGE)
+        if bi.web_disabled:
+            raise HTTPException(
+                status_code=403, detail=DISABLED_WEB_INTEGRATION_ERROR_MESSAGE
+            )
 
         if request.conversation_id:
             try:

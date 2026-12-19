@@ -1,14 +1,19 @@
 from types import SimpleNamespace
 
+import gooey_gui as gui
 import pytest
 from furl import furl
+from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
 from starlette.testclient import TestClient
 
 from app_users.models import AppUser
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
+from bots.admin import disable_web_integrations, enable_web_integrations
 from bots.models import BotIntegration, Platform
 from bots.models.convo_msg import ConvoBlockedStatus
 from daras_ai_v2 import bots
+from daras_ai_v2.integrations_tab import web_disabled_setting
+from routers.bots_api import DISABLED_WEB_INTEGRATION_ERROR_MESSAGE
 from server import app
 from workspaces.models import Workspace
 
@@ -60,6 +65,57 @@ def test_stream_rejects_non_web_integration(bi, platform):
     r = client.get(str(furl(r.headers["Location"]).path), follow_redirects=False)
     assert r.status_code == 404, r.text
     assert not bi.conversations.exists()
+
+
+def test_stream_rejects_disabled_web_integration(bi):
+    bi.web_disabled = True
+    bi.save()
+
+    r = client.post(
+        "/v3/integrations/stream/",
+        json={"integration_id": bi.api_integration_id(), "input_text": "hi"},
+        follow_redirects=False,
+    )
+    assert r.is_success, r.text
+
+    r = client.get(str(furl(r.headers["Location"]).path), follow_redirects=False)
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == DISABLED_WEB_INTEGRATION_ERROR_MESSAGE
+    assert not bi.conversations.exists()
+
+
+def test_admin_actions_toggle_only_web_integrations(bi, owner):
+    whatsapp_bi = BotIntegration.objects.create(
+        name="whatsapp bot", platform=Platform.WHATSAPP, created_by=owner
+    )
+    modeladmin = SimpleNamespace(message_user=lambda request, message: None)
+    qs = BotIntegration.objects.filter(id__in=[bi.id, whatsapp_bi.id])
+
+    disable_web_integrations(modeladmin, None, qs)
+    bi.refresh_from_db()
+    whatsapp_bi.refresh_from_db()
+    assert bi.web_disabled
+    assert not whatsapp_bi.web_disabled
+
+    enable_web_integrations(modeladmin, None, qs)
+    bi.refresh_from_db()
+    assert not bi.web_disabled
+
+
+@pytest.mark.parametrize("web_disabled", [False, True])
+def test_toggle_button_saves_only_web_disabled(bi, monkeypatch, web_disabled):
+    bi.web_disabled = web_disabled
+    bi.save()
+    monkeypatch.setattr(gui, "button", lambda *args, **kwargs: True)
+    monkeypatch.setattr(gui, "rerun", lambda: None)
+
+    bi.name = "unsaved name"
+    with NestingCtx(RenderTreeNode(name="root")):
+        web_disabled_setting(bi)
+
+    bi.refresh_from_db()
+    assert bi.web_disabled is not web_disabled
+    assert bi.name == "test bot"
 
 
 def test_msg_handler_skips_disabled_owner(bi, owner, monkeypatch):
