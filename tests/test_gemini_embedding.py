@@ -51,15 +51,41 @@ def test_gs_url_to_uri_accepts_our_uploads():
     )
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["u/../6b1f0c4e/my%20cat.png", "6b1f0c4e//my%20cat.png", "6b1f0c4e/./my cat.png"],
-)
-def test_gs_url_to_uri_is_the_path_that_was_checked(path):
-    # the uri is built from the resolved path, so it can't differ from what was checked
-    assert gcs_public_url_to_uri(f"{MEDIA}/{path}") == (
+def test_gs_url_to_uri_resolves_percent_encoding():
+    assert gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/my%20cat.png") == (
         f"gs://{BUCKET}/daras_ai/media/6b1f0c4e/my cat.png"
     )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "u/../6b1f0c4e/cat.png",
+        "u/%2e%2e/6b1f0c4e/cat.png",
+        "6b1f0c4e//cat.png",
+        "6b1f0c4e/./cat.png",
+        "6b1f0c4e/cat.png/",
+    ],
+)
+def test_gs_url_to_uri_refuses_paths_that_name_another_object_when_tidied(path):
+    # GCS object names are literal, so u//cat.png and u/cat.png are different objects
+    with pytest.raises(UserError, match="isn't a file uploaded to Gooey"):
+        gcs_public_url_to_uri(f"{MEDIA}/{path}")
+
+
+@pytest.mark.parametrize("media_path", ["/daras_ai/media", "daras_ai/media/"])
+def test_gs_url_to_uri_keeps_the_bucket_whatever_slashes_the_media_path_has(
+    monkeypatch, media_path
+):
+    monkeypatch.setattr(settings, "GCS_PUBLIC_MEDIA_PATH", media_path)
+    assert gcs_public_url_to_uri(f"{MEDIA}/6b1f0c4e/cat.png") == (
+        f"gs://{BUCKET}/daras_ai/media/6b1f0c4e/cat.png"
+    )
+    # a bucket named after the media folder isn't ours
+    with pytest.raises(UserError):
+        gcs_public_url_to_uri(
+            "https://storage.googleapis.com/daras_ai/media/6b1f0c4e/cat.png"
+        )
 
 
 @pytest.mark.parametrize("url", UNTRUSTED_URLS)
