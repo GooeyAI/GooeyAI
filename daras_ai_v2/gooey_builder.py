@@ -161,9 +161,7 @@ def render_gooey_builder_embed(
 ):
     if not settings.GOOEY_BUILDER_INTEGRATION_ID:
         return
-    bi = BotIntegration.objects.select_related("published_run").get(
-        id=settings.GOOEY_BUILDER_INTEGRATION_ID
-    )
+    bi = BotIntegration.objects.get(id=settings.GOOEY_BUILDER_INTEGRATION_ID)
     config = bi.get_web_widget_config(
         hostname="gooey.ai", target="#gooey-builder-embed"
     )
@@ -199,7 +197,9 @@ def render_gooey_builder_embed(
         config=config,
         event_key=event_key,
         messages=messages,
-        builder_run_url=builder_run_url or bi.published_run.get_app_url(),
+        # None for an empty chat: send-message then starts from the default Builder,
+        # whose published run is private and so would 404 if named by url
+        builder_run_url=builder_run_url,
         workflow_state=workflow_state,
         builder_only=builder_only,
     )

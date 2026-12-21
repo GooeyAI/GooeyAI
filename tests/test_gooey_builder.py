@@ -16,13 +16,18 @@ from bots.models import (
     PublishedRun,
     SavedRun,
     Workflow,
+    WorkflowAccessLevel,
 )
 from bots.models.message_thread import MessageThread
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.bots import parse_bot_html
-from daras_ai_v2.gooey_builder import save_gooey_builder_msgs
+from daras_ai_v2.gooey_builder import (
+    render_gooey_builder_embed,
+    save_gooey_builder_msgs,
+)
 from files.models import FileMetadata
 from functions.inbuilt_tools import get_inbuilt_tools
+from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
 from recipes.VideoBots import VideoBotsPage
 from server import app
 from widgets.workflow_queries import recent_run_ids
@@ -43,6 +48,23 @@ def video_bots_root(transactional_db):
 def builder(video_bots_root, force_authentication):
     """A configured Builder deployment, with runs never actually executed."""
     pr = _make_published_run(force_authentication, title="builder")
+    bi = BotIntegration.objects.create(
+        platform=Platform.WEB, name="builder", published_run=pr
+    )
+    with (
+        patch("daras_ai_v2.settings.GOOEY_BUILDER_INTEGRATION_ID", bi.id),
+        patch.object(BasePage, "call_runner_task", return_value=None),
+    ):
+        yield pr
+
+
+@pytest.fixture
+def private_builder(video_bots_root, owner):
+    """The Builder deployment as production has it: private, in a workspace the sender
+    is not a member of."""
+    pr = _make_published_run(
+        owner, title="builder", public_access=WorkflowAccessLevel.VIEW_ONLY
+    )
     bi = BotIntegration.objects.create(
         platform=Platform.WEB, name="builder", published_run=pr
     )
@@ -184,6 +206,34 @@ def test_viewer_rerun_of_the_latest_turn_forks(
     assert fork.state["input_prompt"] == "Hi there"
     assert _history(fork) == ["earlier", "earlier reply"]
     assert _snapshot(source) == before
+
+
+def test_an_empty_chat_sends_no_builder_run_url(builder):
+    """Sending the deployment's own url would check access to it, and 404 when private."""
+    root = RenderTreeNode("root")
+    with NestingCtx(root):
+        render_gooey_builder_embed(
+            event_key="builder", builder_run_url=None, messages=[], workflow_state={}
+        )
+
+    [embed] = [n for n in root.children if n.name == "GooeyBuilderInlineEmbed"]
+    assert embed.props["builder_run_url"] is None
+
+
+def test_anyone_can_start_a_thread_from_a_private_builder(
+    private_builder, force_authentication, non_admin, owner
+):
+    # a run in a free-tier workspace, which anyone holding its link can view
+    workflow = _make_sr(user=owner)
+
+    # an empty chat on an agent page sends the page's url and no builder_run_url
+    r = _send(workflow_url=workflow.get_app_url())
+
+    assert r.status_code == 200, r.text
+    started = _sr_from_url(r.json()).parent_builder_saved_run
+    assert started.uid == force_authentication.uid
+    assert started.surface == SavedRun.Surface.builder_prompt
+    assert started.parent_version.published_run == private_builder
 
 
 def test_new_link_requires_login(builder, owner):
@@ -497,7 +547,9 @@ def _make_workflow_child(builder_sr: SavedRun) -> SavedRun:
     )
 
 
-def _make_published_run(user: AppUser, *, title: str) -> PublishedRun:
+def _make_published_run(
+    user: AppUser, *, title: str, public_access: WorkflowAccessLevel | None = None
+) -> PublishedRun:
     return PublishedRun.objects.create_with_version(
         workflow=Workflow.VIDEO_BOTS,
         published_run_id=uuid.uuid4().hex[:12],
@@ -505,6 +557,7 @@ def _make_published_run(user: AppUser, *, title: str) -> PublishedRun:
         user=user,
         workspace=user.get_or_create_personal_workspace()[0],
         title=title,
+        public_access=public_access,
     )
 
 

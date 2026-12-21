@@ -15,7 +15,8 @@ export function GooeyBuilderInlineEmbed(
     config: Record<string, any>;
     event_key: string;
     messages?: Record<string, any>[] | null;
-    builder_run_url: string;
+    // null while the chat is empty: the server then starts from the default Builder
+    builder_run_url: string | null;
     workflow_state: Record<string, any>;
     builder_only?: boolean;
   }
