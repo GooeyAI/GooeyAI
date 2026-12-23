@@ -81,7 +81,7 @@ def run_eco_costs(run_ids: typing.Iterable[str]) -> dict[str, EcoCostProps]:
         spec["model_id"]: spec
         for spec in AIModelSpec.objects.filter(model_id__in=model_ids)
         .order_by("-is_deprecated", "updated_at")
-        .values("model_id", "label", "provider", "base_url", "region")
+        .values("model_id", "label", "provider", "endpoint__base_url", "region")
     }
     costs = {}
     for run_id, tokens_by_model in by_run.items():
@@ -103,7 +103,7 @@ def _estimate_run(tokens_by_model: dict, specs: dict) -> EcoCostProps:
         route = ecocost_route(
             provider_enum=provider_enum,
             model_id=model_id,
-            base_url=spec.get("base_url") or None,
+            base_url=spec.get("endpoint__base_url") or None,
             region=spec.get("region") or "",
         )
         estimates.append(
@@ -149,7 +149,7 @@ def co2e_grams_per_million_output(llm: AIModelSpec) -> float | None:
         route = ecocost_route(
             provider_enum=provider_enum,
             model_id=llm.model_id,
-            base_url=llm.base_url or None,
+            base_url=llm.endpoint.base_url if llm.endpoint_id else None,
             region=llm.region,
         )
         model = ecocost_model(llm.model_id, provider_enum)

@@ -171,7 +171,12 @@ def create_embeddings(
         raise UserError("Please provide at least one text or file to embed.")
 
     if "openai" in model.name:
-        ret = _run_openai_embedding(texts=texts, model_id=model.model_id)
+        ret = _run_openai_embedding(
+            texts=texts,
+            model_id=model.model_id,
+            api_key=settings.OPENAI_API_KEY,
+            base_url="https://api.openai.com/v1",
+        )
     elif "mistral" in model.name:
         ret = _run_openai_embedding(
             texts=texts,

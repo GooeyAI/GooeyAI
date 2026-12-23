@@ -318,8 +318,6 @@ UBERDUCK_SECRET = config("UBERDUCK_SECRET", None)
 OPENAI_API_KEY = config("OPENAI_API_KEY", default="")
 os.environ["OPENAI_API_KEY"] = OPENAI_API_KEY
 
-GROQ_API_KEY = config("GROQ_API_KEY", default="")
-
 REPLICATE_API_KEY = config("REPLICATE_API_KEY", default="")
 FAL_API_KEY = config("FAL_API_KEY", default="")
 
@@ -517,9 +515,6 @@ VESPA_URL = config("VESPA_URL", "http://localhost:8085")
 VESPA_CONFIG_SERVER_URL = config("VESPA_CONFIG_SERVER_URL", "http://localhost:19071")
 VESPA_SCHEMA = config("VESPA_SCHEMA", "gooey")
 
-ANTHROPIC_API_KEY = config("ANTHROPIC_API_KEY", "")
-os.environ["ANTHROPIC_API_KEY"] = ANTHROPIC_API_KEY
-
 WEB_WIDGET_LIB = config(
     "WEB_WIDGET_LIB",
     "https://cdn.jsdelivr.net/gh/GooeyAI/gooey-web-widget@2/dist/lib.js",
@@ -561,13 +556,7 @@ SCRAPING_PROXY_USERNAME = config("SCRAPING_PROXY_USERNAME", "")
 SCRAPING_PROXY_PASSWORD = config("SCRAPING_PROXY_PASSWORD", "")
 SCRAPING_PROXY_CERT_URL = config("SCRAPING_PROXY_CERT_URL", "")
 
-FIREWORKS_API_KEY = config("FIREWORKS_API_KEY", "")
 MISTRAL_API_KEY = config("MISTRAL_API_KEY", "")
-SEA_LION_API_KEY = config("SEA_LION_API_KEY", "")
-PUBLICAI_API_KEY = config("PUBLICAI_API_KEY", "")
-
-REQUESTY_API_KEY = config("REQUESTY_API_KEY", "")
-REQUESTY_BASE_URL = config("REQUESTY_BASE_URL", "https://router.eu.requesty.ai/v1")
 
 OPENROUTER_API_KEY = config("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE_URL = config("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
@@ -577,8 +566,6 @@ MODAL_TOKEN_SECRET = config("MODAL_TOKEN_SECRET", "")
 if MODAL_TOKEN_ID and MODAL_TOKEN_SECRET:
     os.environ["MODAL_TOKEN_ID"] = MODAL_TOKEN_ID
     os.environ["MODAL_TOKEN_SECRET"] = MODAL_TOKEN_SECRET
-
-MODAL_VLLM_API_KEY = config("MODAL_VLLM_API_KEY", "")
 
 HF_TOKEN = config("HF_TOKEN", "")
 

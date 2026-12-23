@@ -8,9 +8,9 @@ from furl import furl
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect, ClientConnection
 
+from ai_models.llm_endpoints import get_llm_endpoint
 from ai_models.models import AIModelSpec
 from daras_ai.image_input import upload_file_from_bytes
-from daras_ai_v2 import settings
 from daras_ai_v2.asr import audio_url_to_wav
 from daras_ai_v2.exceptions import ffmpeg
 from daras_ai_v2.language_model_openai_realtime import RealtimeSession
@@ -106,13 +106,15 @@ def get_or_create_ws(model) -> tuple[ClientConnection, bool]:
         ws = threadlocal._realtime_ws
         created = False
     except AttributeError:
+        endpoint = get_llm_endpoint(model)
         ws = connect(
             furl(
-                "wss://api.openai.com/v1/realtime",
+                endpoint.base_url.rstrip("/") + "/realtime",
+                scheme="wss",
                 query_params={"model": model.model_id},
             ).url,
             additional_headers={
-                "Authorization": "Bearer " + settings.OPENAI_API_KEY,
+                "Authorization": "Bearer " + endpoint.get_api_key(),
             },
         )
         created = True
