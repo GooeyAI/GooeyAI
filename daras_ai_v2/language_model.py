@@ -13,6 +13,7 @@ import aifail
 import requests
 import typing_extensions
 from aifail import retry_if, try_all
+from furl import furl
 from loguru import logger
 from openai.types.chat import (
     ChatCompletion,
@@ -23,10 +24,10 @@ from openai.types.completion_usage import CompletionUsage
 from openai.types.responses import Response, ResponseStreamEvent
 
 import gooey_gui as gui
-from ai_models.llm_endpoints import endpoint_for_model_id, get_llm_endpoint
 from ai_models.models import AIModelSpec, ModelProvider
 from bots.models import Platform
 from daras_ai.image_input import gcs_public_url_to_uri
+from daras_ai_v2 import settings
 from daras_ai_v2.asr import audio_url_to_wav
 from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.exceptions import UserError, raise_for_status
@@ -179,7 +180,9 @@ def run_language_model(
     # Accept this deprecated option for backward compatibility, but ignore its value.
     avoid_repetition = False
 
-    model: AIModelSpec = AIModelSpec.objects.select_related("endpoint").get(name=model)
+    model: AIModelSpec = AIModelSpec.objects.select_related("endpoint__api_key").get(
+        name=model
+    )
 
     if "gemini_live" in model.name:
         raise UserError(
@@ -214,7 +217,9 @@ def run_language_model(
             ]
         if model.llm_is_audio_model and not stream:
             # audio is only supported in streaming mode, fall back to text
-            model = AIModelSpec.objects.select_related("endpoint").get(name="gpt_4_o")
+            model = AIModelSpec.objects.select_related("endpoint__api_key").get(
+                name="gpt_4_o"
+            )
         if not model.llm_is_vision_model:
             # remove images from the messages
             messages = list(
@@ -329,7 +334,7 @@ def _run_text_model(
     api, model = spec.provider, spec.model_id
     logger.info(f"{api=} {model=}, {len(prompt)=}, {max_tokens=}, {temperature=}")
     match api:
-        case ModelProvider.openai:
+        case ModelProvider.openai_chat:
             return _run_openai_text(
                 spec=spec,
                 prompt=prompt,
@@ -340,7 +345,7 @@ def _run_text_model(
                 avoid_repetition=avoid_repetition,
                 quality=quality,
             )
-        case ModelProvider.google:
+        case ModelProvider.gemini:
             return _run_gemini_pro_vision(
                 spec=spec,
                 prompt=prompt,
@@ -361,7 +366,7 @@ def _run_text_model(
                 )
             ]
         case _:
-            raise UserError(f"Unsupported text api: {api}")
+            raise UserError(f"Unsupported text provider: {spec.get_provider_display()}")
 
 
 def _run_chat_model(
@@ -399,24 +404,7 @@ def _run_chat_model(
                 tools=tools,
                 response_format_type=response_format_type,
             )
-        case ModelProvider.fireworks:
-            return run_openai_chat(
-                model=model,
-                avoid_repetition=avoid_repetition,
-                max_tokens=max_tokens,
-                messages=messages,
-                num_outputs=num_outputs,
-                stop=stop,
-                temperature=temperature,
-                tools=tools,
-                response_format_type=response_format_type,
-                reasoning_effort=reasoning_effort,
-                stream=stream,
-                start_chunk_size=start_chunk_size,
-                stop_chunk_size=stop_chunk_size,
-                step_chunk_size=step_chunk_size,
-            )
-        case ModelProvider.openai_audio:
+        case ModelProvider.openai_realtime:
             return run_openai_audio(
                 model=model,
                 audio_url=audio_url,
@@ -424,7 +412,9 @@ def _run_chat_model(
                 messages=messages,
                 tools=tools,
             )
-        case ModelProvider.openai | ModelProvider.requesty:
+        case (
+            ModelProvider.openai_chat | ModelProvider.requesty | ModelProvider.fireworks
+        ):
             return run_openai_chat(
                 model=model,
                 avoid_repetition=avoid_repetition,
@@ -455,7 +445,7 @@ def _run_chat_model(
                 stop_chunk_size=stop_chunk_size,
                 step_chunk_size=step_chunk_size,
             )
-        case ModelProvider.google:
+        case ModelProvider.gemini:
             if tools:
                 raise ValueError("Only OpenAI chat models support Tools")
             return _run_gemini_pro(
@@ -476,7 +466,7 @@ def _run_chat_model(
                 response_format_type=response_format_type,
                 stop=stop,
             )
-        case ModelProvider.anthropic:
+        case ModelProvider.anthropic_messages:
             from daras_ai_v2.language_model_anthropic import run_anthropic_chat
 
             return run_anthropic_chat(
@@ -508,7 +498,9 @@ def _run_chat_model(
                 },
             ]
         case _:
-            raise UserError(f"Unsupported chat api: {model.provider}")
+            raise UserError(
+                f"Unsupported chat provider: {model.get_provider_display()}"
+            )
 
 
 def _run_self_hosted_llm(
@@ -895,17 +887,13 @@ def _get_responses_create(
     stream: bool,
     **kwargs,
 ):
-    endpoint = get_llm_endpoint(spec)
-    upstream_model = model
-    gemini_base = endpoint.gemini_api_base
-    if spec.provider == ModelProvider.litellm_responses or gemini_base:
+    if spec.provider == ModelProvider.litellm_responses:
         import litellm
 
+        endpoint = spec.endpoint
         responses_create = litellm.responses
         kwargs["api_key"] = endpoint.get_api_key()
-        kwargs["api_base"] = gemini_base or endpoint.base_url.rstrip("/")
-        if gemini_base:
-            upstream_model = "gemini/" + model.split("/")[-1]
+        kwargs["api_base"] = endpoint.base_url
     else:
         responses_create = get_openai_client(model, spec=spec).responses.create
 
@@ -917,7 +905,7 @@ def _get_responses_create(
             chat_completion_msg_to_responses_input_msg(msg) for msg in messages
         )
         response = responses_create(
-            model=upstream_model, input=input_messages, stream=stream, **kwargs
+            model=model, input=input_messages, stream=stream, **kwargs
         )
         return response, model
 
@@ -970,11 +958,10 @@ def _get_chat_completions_create(
     **kwargs,
 ):
     create = get_openai_client(model, spec=spec).chat.completions.create
-    upstream_model = get_llm_endpoint(spec).openai_model_id(model)
 
     @wraps(create)
     def wrapper():
-        return create(model=upstream_model, **kwargs), model
+        return create(model=model, **kwargs), model
 
     return wrapper
 
@@ -1279,29 +1266,23 @@ def get_openai_client(
 ):
     import openai
 
-    # Embeddings and transcription also use this helper with explicit credentials.
-    if api_key is not None or base_url is not None:
-        if not api_key or not base_url:
-            raise UserError("Both an API key and base URL are required.")
-        return openai.OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
-
-    endpoint = (
-        get_llm_endpoint(spec)
-        if spec
-        else endpoint_for_model_id(
-            model, providers=[ModelProvider.openai], chat_only=False
-        )
-    )
-    url = endpoint.base_url.rstrip("/")
-    if model.startswith("claude-") and not url.endswith("/v1"):
-        url += "/v1"
+    if spec:
+        api_key = spec.endpoint.get_api_key()
+        base_url = spec.endpoint.base_url
+    elif not base_url:
+        api_key = settings.OPENAI_API_KEY
+        base_url = "https://api.openai.com/v1"
+    if not api_key:
+        raise UserError(f"No API key was given for {model}.")
+    if model.startswith("swiss-ai/"):
+        default_headers = {"User-Agent": "gooey/openai-sdk"}
+    else:
+        default_headers = None
     return openai.OpenAI(
-        api_key=endpoint.get_api_key(),
-        base_url=url,
+        api_key=api_key,
+        base_url=base_url,
         max_retries=0,
-        default_headers={"User-Agent": "gooey/openai-sdk"}
-        if model.startswith("swiss-ai/")
-        else None,
+        default_headers=default_headers,
     )
 
 
@@ -1321,7 +1302,7 @@ def _run_groq_chat(
     from usage_costs.models import ModelSku
 
     model = spec.model_id
-    endpoint = get_llm_endpoint(spec)
+    endpoint = spec.endpoint
     data = dict(
         model=model,
         messages=to_llm_body(messages),
@@ -1338,7 +1319,7 @@ def _run_groq_chat(
         data["frequency_penalty"] = 0.1
         data["presence_penalty"] = 0.25
     r = requests.post(
-        endpoint.base_url.rstrip("/") + "/chat/completions",
+        (furl(endpoint.base_url) / "chat/completions").url,
         headers={"Authorization": f"Bearer {endpoint.get_api_key()}"},
         json=data,
     )
@@ -1373,7 +1354,7 @@ def _run_mistral_chat(
     from usage_costs.models import ModelSku
 
     model = spec.model_id
-    endpoint = get_llm_endpoint(spec)
+    endpoint = spec.endpoint
     data = dict(
         model=model,
         messages=to_llm_body(messages),
@@ -1391,7 +1372,7 @@ def _run_mistral_chat(
     if response_format_type:
         data["response_format"] = {"type": response_format_type}
     r = requests.post(
-        endpoint.base_url.rstrip("/") + "/chat/completions",
+        (furl(endpoint.base_url) / "v1/chat/completions").url,
         headers={"Authorization": f"Bearer {endpoint.get_api_key()}"},
         json=data,
     )
@@ -1541,11 +1522,9 @@ def _call_gemini_api(
     if response_format_type == "json_object":
         generation_config["response_mime_type"] = "application/json"
     body = {"contents": contents, "generation_config": generation_config}
-    endpoint = get_llm_endpoint(spec)
-    base_url = endpoint.gemini_api_base or endpoint.base_url.rstrip("/")
-    model_name = model_id.split("/")[-1]
+    endpoint = spec.endpoint
     r = requests.post(
-        f"{base_url}/models/{model_name}:generateContent",
+        (furl(endpoint.base_url) / f"models/{model_id}:generateContent").url,
         headers={"x-goog-api-key": endpoint.get_api_key()},
         json=body,
     )

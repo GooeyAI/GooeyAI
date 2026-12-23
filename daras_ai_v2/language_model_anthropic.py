@@ -4,7 +4,6 @@ import json
 import typing
 from time import time
 
-from ai_models.llm_endpoints import get_llm_endpoint
 from ai_models.models import AIModelSpec
 from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.language_model import (
@@ -104,10 +103,10 @@ def run_anthropic_chat(
     if stop:
         kwargs["stop_sequences"] = stop
 
-    endpoint = get_llm_endpoint(model)
+    endpoint = model.endpoint
     client = anthropic.Anthropic(
         api_key=endpoint.get_api_key(),
-        base_url=endpoint.base_url.rstrip("/").removesuffix("/v1"),
+        base_url=endpoint.base_url,
     )
     message_stream = client.messages.stream(
         model=model.model_id,

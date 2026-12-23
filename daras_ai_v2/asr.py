@@ -1790,11 +1790,7 @@ def _run_asr_model(
 
         model_id = asr_model_ids[selected_model]
 
-        client = get_openai_client(
-            model_id,
-            api_key=settings.OPENAI_API_KEY,
-            base_url="https://api.openai.com/v1",
-        )
+        client = get_openai_client(model_id)
         return client.audio.transcriptions.create(
             model=model_id,
             file=(audio_url, audio_r.content),

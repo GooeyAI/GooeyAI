@@ -46,7 +46,7 @@ def run():
         unit_cost_input=4,
         unit_cost_output=16,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-realtime",
     )
 
@@ -57,7 +57,7 @@ def run():
         unit_cost_input=1.75,
         unit_cost_output=14,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5.2",
     )
 
@@ -68,7 +68,7 @@ def run():
         unit_cost_input=1.25,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5.1",
     )
 
@@ -79,7 +79,7 @@ def run():
         unit_cost_input=1.25,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5",
     )
     llm_pricing_create(
@@ -88,7 +88,7 @@ def run():
         unit_cost_input=0.25,
         unit_cost_output=2,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5-mini",
     )
     llm_pricing_create(
@@ -97,7 +97,7 @@ def run():
         unit_cost_input=0.05,
         unit_cost_output=0.4,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5-nano",
     )
     llm_pricing_create(
@@ -106,7 +106,7 @@ def run():
         unit_cost_input=1.25,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-5-chat",
     )
 
@@ -117,7 +117,7 @@ def run():
         unit_cost_input=2.0,
         unit_cost_output=8.0,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-4.1",
     )
     llm_pricing_create(
@@ -126,7 +126,7 @@ def run():
         unit_cost_input=0.4,
         unit_cost_output=1.6,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-4.1-mini",
     )
     llm_pricing_create(
@@ -135,7 +135,7 @@ def run():
         unit_cost_input=0.1,
         unit_cost_output=0.4,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/gpt-4.1-nano",
     )
 
@@ -147,7 +147,7 @@ def run():
         unit_cost_input=75.00,
         unit_cost_output=37.50,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -159,7 +159,7 @@ def run():
         unit_cost_input=1.10,
         unit_cost_output=4.4,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -170,7 +170,7 @@ def run():
         unit_cost_input=10.00,
         unit_cost_output=40.00,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/models/o3",
     )
 
@@ -191,7 +191,7 @@ def run():
         unit_cost_input=1.10,
         unit_cost_output=4.4,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -212,7 +212,7 @@ def run():
         unit_cost_input=15,
         unit_cost_output=60,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -224,7 +224,7 @@ def run():
         unit_cost_input=15,
         unit_cost_output=60,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -236,7 +236,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=12,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
     llm_pricing_create(
@@ -245,7 +245,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=12,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing/",
     )
 
@@ -257,7 +257,7 @@ def run():
         unit_cost_input=0.150,
         unit_cost_output=0.600,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
     )
     llm_pricing_create(
@@ -266,7 +266,7 @@ def run():
         unit_cost_input=0.150,
         unit_cost_output=0.600,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
     )
     llm_pricing_create(
@@ -275,7 +275,7 @@ def run():
         unit_cost_input=0.150,
         unit_cost_output=0.600,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://platform.openai.com/docs/pricing",
     )
 
@@ -287,7 +287,7 @@ def run():
         unit_cost_input=5,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
     )
 
@@ -306,7 +306,7 @@ def run():
         unit_cost_input=2.5,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
     )
     llm_pricing_create(
@@ -315,7 +315,7 @@ def run():
         unit_cost_input=2.5,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
     )
 
@@ -330,7 +330,7 @@ def run():
                 unit_cost=0.01,
                 unit_quantity=1000,
                 category=category,
-                provider=ModelProvider.openai,
+                provider=ModelProvider.openai_chat,
                 pricing_url="https://openai.com/api/pricing",
             ),
         )
@@ -342,7 +342,7 @@ def run():
                 unit_cost=0.03,
                 unit_quantity=1000,
                 category=category,
-                provider=ModelProvider.openai,
+                provider=ModelProvider.openai_chat,
                 pricing_url="https://openai.com/api/pricing",
             ),
         )
@@ -382,7 +382,7 @@ def run():
             unit_cost=0.01,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -394,7 +394,7 @@ def run():
             unit_cost=0.03,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -409,7 +409,7 @@ def run():
             unit_cost=0.01,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -421,7 +421,7 @@ def run():
             unit_cost=0.03,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -436,7 +436,7 @@ def run():
             unit_cost=0.03,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -448,7 +448,7 @@ def run():
             unit_cost=0.06,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -488,7 +488,7 @@ def run():
             unit_cost=0.06,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -500,7 +500,7 @@ def run():
             unit_cost=0.12,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -540,7 +540,7 @@ def run():
             unit_cost=0.0015,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -552,7 +552,7 @@ def run():
             unit_cost=0.0020,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -567,7 +567,7 @@ def run():
             unit_cost=0.0005,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -579,7 +579,7 @@ def run():
             unit_cost=0.0015,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -594,7 +594,7 @@ def run():
             unit_cost=0.0015,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -606,7 +606,7 @@ def run():
             unit_cost=0.002,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -646,7 +646,7 @@ def run():
             unit_cost=0.003,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -658,7 +658,7 @@ def run():
             unit_cost=0.004,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             pricing_url="https://openai.com/api/pricing",
         ),
     )
@@ -696,7 +696,7 @@ def run():
         unit_cost_input=0.5,
         unit_cost_output=2,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash-native-audio",
     )
 
@@ -706,7 +706,7 @@ def run():
         unit_cost_input=2,
         unit_cost_output=12,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-3-pro-preview",
     )
     llm_pricing_create(
@@ -715,7 +715,7 @@ def run():
         unit_cost_input=0.1,
         unit_cost_output=0.4,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash-lite",
     )
     llm_pricing_create(
@@ -724,7 +724,7 @@ def run():
         unit_cost_input=1.25,
         unit_cost_output=10,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-pro",
     )
     llm_pricing_create(
@@ -733,7 +733,7 @@ def run():
         unit_cost_input=1.25,  # actually 2.5 when len(input) >= 200K
         unit_cost_output=10,  # actually 15 when len(input) >= 200K
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-pro-preview",
     )
     llm_pricing_create(
@@ -742,7 +742,7 @@ def run():
         unit_cost_input=0.30,
         unit_cost_output=2.5,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash",
     )
     llm_pricing_create(
@@ -751,7 +751,7 @@ def run():
         unit_cost_input=0.15,
         unit_cost_output=3.5,  # thinking cost, non-thinking is 0.6
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.5-flash",
     )
     llm_pricing_create(
@@ -760,7 +760,7 @@ def run():
         unit_cost_input=0.075,
         unit_cost_output=0.30,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/gemini-api/docs/pricing#gemini-2.0-flash-lite",
     )
     llm_pricing_create(
@@ -769,7 +769,7 @@ def run():
         unit_cost_input=0.1,
         unit_cost_output=0.4,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/pricing",
     )
     llm_pricing_create(
@@ -778,7 +778,7 @@ def run():
         unit_cost_input=0.075,
         unit_cost_output=0.30,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/pricing",
     )
     llm_pricing_create(
@@ -787,7 +787,7 @@ def run():
         unit_cost_input=3.50,
         unit_cost_output=10.50,
         unit_quantity=10**6,
-        provider=ModelProvider.google,
+        provider=ModelProvider.gemini,
         pricing_url="https://ai.google.dev/pricing",
     )
 
@@ -799,7 +799,7 @@ def run():
             unit_cost=0.000125,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -811,7 +811,7 @@ def run():
             unit_cost=0.000375,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -824,7 +824,7 @@ def run():
             unit_cost=0.000125,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -836,7 +836,7 @@ def run():
             unit_cost=0.000375,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -851,7 +851,7 @@ def run():
             unit_cost=0.00025,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -863,7 +863,7 @@ def run():
             unit_cost=0.0005,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -876,7 +876,7 @@ def run():
             unit_cost=0.00025,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -888,7 +888,7 @@ def run():
             unit_cost=0.0005,
             unit_quantity=1000,
             category=category,
-            provider=ModelProvider.google,
+            provider=ModelProvider.gemini,
             pricing_url="https://cloud.google.com/vertex-ai/docs/generative-ai/pricing#text_generation",
         ),
     )
@@ -1042,7 +1042,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
     )
     llm_pricing_create(
@@ -1051,7 +1051,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
     )
     llm_pricing_create(
@@ -1060,7 +1060,7 @@ def run():
         unit_cost_input=15,
         unit_cost_output=75,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
     )
     llm_pricing_create(
@@ -1069,7 +1069,7 @@ def run():
         unit_cost_input=15,
         unit_cost_output=75,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
     )
     llm_pricing_create(
@@ -1078,7 +1078,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/claude/docs/models-overview#model-comparison",
     )
     llm_pricing_create(
@@ -1087,7 +1087,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/claude/docs/models-overview#model-comparison",
     )
     llm_pricing_create(
@@ -1096,7 +1096,7 @@ def run():
         unit_cost_input=15,
         unit_cost_output=75,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/claude/docs/models-overview#model-comparison",
     )
     llm_pricing_create(
@@ -1105,7 +1105,7 @@ def run():
         unit_cost_input=3,
         unit_cost_output=15,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/claude/docs/models-overview#model-comparison",
     )
     llm_pricing_create(
@@ -1114,7 +1114,7 @@ def run():
         unit_cost_input=0.25,
         unit_cost_output=1.25,
         unit_quantity=10**6,
-        provider=ModelProvider.anthropic,
+        provider=ModelProvider.anthropic_messages,
         pricing_url="https://docs.anthropic.com/claude/docs/models-overview#model-comparison",
     )
 

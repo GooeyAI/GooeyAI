@@ -3,7 +3,11 @@ from django.contrib import admin
 from django.db import models
 from django.utils.safestring import mark_safe
 
-from ai_models.models import AIModelCreator, AIModelEndpoint, AIModelSpec
+from ai_models.models import (
+    AIModelCreator,
+    AIModelEndpoint,
+    AIModelSpec,
+)
 from bots.admin_links import list_related_html_url
 from gooeysite.admin import GooeyModelAdmin
 from gooeysite.custom_widgets import JSONEditorWidget

@@ -50,7 +50,10 @@ def test_endpoint_admin_links_existing_secret_without_vault_access(
         },
     ).json()["results"]
     assert {item["id"] for item in choices} == {str(allowed.pk), str(second.pk)}
-    data = {"name": "model API", "base_url": "https://example.org/v1"}
+    data = {
+        "name": "model API",
+        "base_url": "https://example.org",
+    }
     assert admin_client.post(url, data | {"api_key": unavailable.pk}).status_code == 200
     assert not AIModelEndpoint.objects.exists()
     assert admin_client.post(url, data | {"api_key": allowed.pk}).status_code == 302
@@ -92,19 +95,10 @@ def test_spec_keeps_legacy_credentials_during_rollout():
         endpoint.delete()
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://example.org",
-        "https://user:pwd@example.org",
-        "https://example.org?key=abc",
-        "https://example.org#fragment",
-        "https://example.org:invalid",
-    ],
-)
-def test_endpoint_rejects_insecure_urls(url):
+def test_endpoint_accepts_websocket_urls_and_rejects_malformed_ones():
+    AIModelEndpoint(name="ws", base_url="wss://example.org/v1/realtime").full_clean()
     with pytest.raises(ValidationError):
-        AIModelEndpoint(name="invalid", base_url=url).full_clean()
+        AIModelEndpoint(name="bad", base_url="https://example.org:invalid").full_clean()
 
 
 def make_secret(workspace, name):

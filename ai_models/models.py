@@ -1,6 +1,5 @@
 import html
 
-from django.core.cache.backends.locmem import LocMemCache
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Case, F, Q, Value, When
@@ -34,16 +33,16 @@ class AIModelCreator(models.Model):
 
 
 class ModelProvider(models.IntegerChoices):
-    openai = 1, "OpenAI"
-    openai_audio = 16, "Openai Audio"
+    openai_chat = 1, "OpenAI Chat Completions"
+    openai_realtime = 16, "OpenAI Realtime"
     openai_responses = 17, "OpenAI Responses"
     litellm_responses = 18, "LiteLLM Responses"
     requesty = 19, "Requesty"
     azure_openai = 4, "Azure OpenAI"
-    google = 2, "Google"
+    gemini = 2, "Google Gemini"
     together_ai = 3, "TogetherAI"
-    anthropic = 6, "Anthropic"
-    groq = 7, "groq"
+    anthropic_messages = 6, "Anthropic Messages"
+    groq = 7, "Groq"
     fireworks = 8, "Fireworks AI"
     mistral = 9, "Mistral AI"
     sarvam = 10, "sarvam.ai"
@@ -63,13 +62,13 @@ class ModelProvider(models.IntegerChoices):
     sunbird = 30, "Sunbird AI"
 
 
-# Never put decrypted provider keys in Django's shared cache.
-_llm_keys = LocMemCache("llm-endpoint-keys", {"TIMEOUT": 300})
-
-
 class AIModelEndpoint(models.Model):
     name = models.CharField(max_length=150, unique=True)
-    base_url = models.URLField(max_length=2048)
+    base_url = models.CharField(
+        max_length=2048,
+        help_text="In the form the model's provider expects, e.g. Anthropic Messages and "
+        "Mistral AI take no /v1, OpenAI Realtime takes the full wss:// URL.",
+    )
     api_key = models.ForeignKey(
         ManagedSecret,
         on_delete=models.PROTECT,
@@ -88,55 +87,17 @@ class AIModelEndpoint(models.Model):
 
     def clean(self):
         try:
-            url = furl(self.base_url)
+            furl(self.base_url)
         except ValueError:
             raise ValidationError({"base_url": "Enter a valid base URL."}) from None
-        if (
-            url.scheme != "https"
-            or url.username is not None
-            or url.query
-            or url.fragment
-        ):
-            raise ValidationError(
-                {
-                    "base_url": "Use an HTTPS base URL without credentials, query or fragment."
-                }
-            )
-
-    def openai_model_id(self, model_id: str) -> str:
-        # Gateways like OpenRouter need the provider prefix. Google takes a bare ID.
-        if self.gemini_api_base:
-            return model_id.removeprefix("google/")
-        return model_id
-
-    @property
-    def gemini_api_base(self) -> str | None:
-        """Native Gemini REST base for a Google endpoint, including the API version."""
-        url = self.base_url.rstrip("/").removesuffix("/openai")
-        parsed = furl(url)
-        if parsed.host != "generativelanguage.googleapis.com":
-            return None
-        if not parsed.path.segments:
-            return url + "/v1beta"
-        return url
 
     def get_api_key(self) -> str:
         if not self.api_key_id:
             raise ValueError("This AI model endpoint has no API key.")
-        # Resolve through a fresh instance so the decrypted value is never attached
-        # to a model spec. Workspace edits change updated_at on every rotation.
-        secret = ManagedSecret.objects.only("external_id", "updated_at").get(
-            pk=self.api_key_id,
-            workspace__deleted__isnull=True,
-        )
-        cache_key = f"model-key:{secret.external_id}:{secret.updated_at.timestamp()}"
-        value = _llm_keys.get(cache_key)
-        if value is None:
-            secret.load_value()
-            value = secret.value
-            if not value.strip():
-                raise ValueError("The AI model endpoint API key is empty.")
-            _llm_keys.set(cache_key, value)
+        self.api_key.load_value()
+        value = self.api_key.value
+        if not value.strip():
+            raise ValueError("The AI model endpoint API key is empty.")
         return value
 
 
@@ -363,8 +324,6 @@ class AIModelSpec(models.Model):
         )
 
     def is_google_model(self):
-        return (
-            self.model_id.startswith("google/")
-            or "gemini" in self.model_id.lower()
-            or (self.creator and "google" in self.creator.website_url)
+        return "gemini" in self.model_id.lower() or (
+            self.creator and "google" in self.creator.website_url
         )

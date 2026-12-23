@@ -24,7 +24,7 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )
@@ -37,7 +37,7 @@ def run():
         unit_cost_image_input=8.0,  # $8 per 1M tokens
         unit_cost_output=30.0,  # $30 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://developers.openai.com/api/docs/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $8/1M image input tokens, $30/1M image output tokens. Provider cached-input rates: $1.25/1M text, $2/1M image; cached usage is not tracked separately here",
     )
@@ -50,7 +50,7 @@ def run():
         unit_cost_image_input=8.0,  # $8 per 1M tokens
         unit_cost_output=30.0,  # $30 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://developers.openai.com/api/docs/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $8/1M image input tokens, $30/1M image output tokens. Provider cached-input rates: $1.25/1M text, $2/1M image; cached usage is not tracked separately here",
     )
@@ -63,7 +63,7 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )
@@ -76,7 +76,7 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )

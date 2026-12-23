@@ -301,7 +301,7 @@ def language_model_settings(
             max_value=4,
         )
     if any(
-        not llm.llm_is_chat_model and llm.provider == ModelProvider.openai
+        not llm.llm_is_chat_model and llm.provider == ModelProvider.openai_chat
         for llm in llms
     ):
         with col2:

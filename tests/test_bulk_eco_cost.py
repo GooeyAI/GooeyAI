@@ -251,7 +251,7 @@ def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries
         model_name="gpt-4o",
         sku=ModelSku.llm_completion,
         category=ModelCategory.LLM,
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         unit_cost=1,
     )
     for run_id, tokens, price in [

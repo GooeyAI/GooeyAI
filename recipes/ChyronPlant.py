@@ -76,12 +76,12 @@ class ChyronPlantPage(BasePage):
         state["chyron_output"] = self.run_chyron(state)
 
     def run_midi_notes(self, state: dict):
-        from daras_ai_v2.language_model import get_openai_client
+        from openai import OpenAI
 
         prompt = state.get("midi_notes_prompt", "").strip()
         prompt += "\nMIDI: " + state.get("midi_notes", "") + "\nEnglish:"
 
-        client = get_openai_client("text-davinci-002")
+        client = OpenAI()
         r = client.completions.create(
             model="text-davinci-002",
             max_tokens=250,
@@ -98,12 +98,12 @@ class ChyronPlantPage(BasePage):
         return ""
 
     def run_chyron(self, state: dict):
-        from daras_ai_v2.language_model import get_openai_client
+        from openai import OpenAI
 
         prompt = state.get("chyron_prompt", "").strip()
         prompt += "\nUser: " + state.get("midi_translation", "").strip() + "\nChyron:"
 
-        client = get_openai_client("text-davinci-002")
+        client = OpenAI()
         r = client.completions.create(
             model="text-davinci-002",
             max_tokens=250,

@@ -195,8 +195,8 @@ def edit_secret_button_with_dialog(
     try:
         if secret:
             secret.name = name
-            secret.value = value
             secret.full_clean()
+            secret.value = value
             secret.save()
             dialog.set_open(False)
         else:

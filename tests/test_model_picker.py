@@ -28,7 +28,7 @@ def test_picker_trigger_and_options(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             priority=priority,
             is_deprecated=is_deprecated,
         )
@@ -64,7 +64,7 @@ def test_picker_groups_creators_a_to_z(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             creator=creator and creators[creator],
             priority=priority,
         )
@@ -98,7 +98,7 @@ def test_picker_leads_with_featured_models(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             creator=creators[creator],
             is_featured=is_featured,
             priority=priority,
@@ -138,7 +138,7 @@ def test_picker_options_carry_descriptions(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             description=description,
         )
 
@@ -156,7 +156,7 @@ def test_picker_resets_a_deprecated_effort(transactional_db):
         name="thinker",
         label="thinker",
         model_id="thinker",
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         llm_is_thinking_model=True,
     )
     # as v1's selectbox did: a retired effort is saved as the default, a live one kept
@@ -171,9 +171,9 @@ def test_picker_resets_a_deprecated_effort(transactional_db):
 def test_co2e_grams_per_million_output():
     per_input = ecocost.estimate("gpt-4o", input_tokens=1_000_000)["carbon"]["value"]
     # decoding costs more than prefill, so estimating input tokens by mistake fails here
-    gpt_4o = AIModelSpec(model_id="gpt-4o", provider=ModelProvider.openai)
+    gpt_4o = AIModelSpec(model_id="gpt-4o", provider=ModelProvider.openai_chat)
     assert co2e_grams_per_million_output(gpt_4o) > per_input
-    unknown = AIModelSpec(model_id="not-a-model", provider=ModelProvider.openai)
+    unknown = AIModelSpec(model_id="not-a-model", provider=ModelProvider.openai_chat)
     assert co2e_grams_per_million_output(unknown) is None
 
 
@@ -204,7 +204,7 @@ def test_llm_prices_per_million(transactional_db):
             unit_cost=unit_cost,
             unit_quantity=unit_quantity,
             category=ModelCategory.LLM,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             model_name=model_id,
         )
     llms = [
@@ -217,13 +217,13 @@ def test_llm_prices_per_million(transactional_db):
 
 def test_picker_groups_regions_by_label(transactional_db):
     for name, label, region, provider, is_deprecated in [
-        ("flash", "Gemini Flash", "", ModelProvider.google, False),
+        ("flash", "Gemini Flash", "", ModelProvider.gemini, False),
         ("flash_eu_de", "Gemini Flash", "eu-central-1", ModelProvider.requesty, False),
         ("flash_eu_be", "Gemini Flash", "europe-west1", ModelProvider.requesty, False),
         # synced but not turned on
         ("flash_us", "Gemini Flash", "us-central1", ModelProvider.requesty, True),
         ("glm_eu", "GLM 5.2", "eu", ModelProvider.requesty, False),
-        ("other", "Other", "", ModelProvider.openai, False),
+        ("other", "Other", "", ModelProvider.openai_chat, False),
     ]:
         AIModelSpec.objects.create(
             category=AIModelSpec.Categories.llm,

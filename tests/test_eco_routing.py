@@ -34,7 +34,7 @@ from usage_costs.eco import ecocost_route
         # and infers a closed model's vendor
         ("openai", "claude-sonnet-5", None, "anthropic"),
         ("openai_responses", "gpt-6-astra", None, "openai"),
-        ("openai", "google/gemini-3.1-pro-preview", None, "google-vertex"),
+        ("openai", "gemini-3.1-pro-preview", None, "google-vertex"),
         # anything else gets its US defaults
         ("groq", "meta-llama/Llama-3.3-70B-Instruct", None, "unknown-us"),
     ],
