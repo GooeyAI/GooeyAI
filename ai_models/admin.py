@@ -22,10 +22,6 @@ class AIModelEndpointAdmin(admin.ModelAdmin):
     def secret_name(self, obj):
         return obj.api_key.name if obj.api_key_id else None
 
-    def get_readonly_fields(self, request, obj=None):
-        # Changing the destination must never redirect a stored key.
-        return ["base_url"] if obj and obj.api_key_id else []
-
 
 llm_fields = [
     "llm_context_window",

@@ -1,7 +1,6 @@
 from unittest.mock import Mock
 
 import pytest
-from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.db.models.deletion import ProtectedError
 from django.urls import reverse
@@ -57,9 +56,12 @@ def test_endpoint_admin_links_existing_secret_without_vault_access(
     assert admin_client.post(url, data | {"api_key": allowed.pk}).status_code == 302
     endpoint = AIModelEndpoint.objects.get()
     assert endpoint.api_key_id == allowed.pk
-    assert "base_url" in admin.site._registry[AIModelEndpoint].get_readonly_fields(
-        None, endpoint
-    )
+    change_url = reverse("admin:ai_models_aimodelendpoint_change", args=[endpoint.pk])
+    data.update(api_key=allowed.pk, base_url="https://example.org/v2")
+    assert admin_client.post(change_url, data).status_code == 302
+    endpoint.refresh_from_db()
+    assert endpoint.base_url == data["base_url"]
+    assert endpoint.api_key_id == allowed.pk
     with pytest.raises(ProtectedError):
         allowed.delete()
     vault.assert_not_called()
