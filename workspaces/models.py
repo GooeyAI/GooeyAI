@@ -180,11 +180,6 @@ class Workspace(SafeDeleteModel):
     low_balance_email_sent_at = models.DateTimeField(null=True, blank=True)
 
     is_personal = models.BooleanField(default=False)
-    is_model_key_workspace = models.BooleanField(
-        default=False,
-        db_default=False,
-        help_text="This team's Secrets supply API keys for AI model endpoints.",
-    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -193,15 +188,6 @@ class Workspace(SafeDeleteModel):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(
-                fields=["is_model_key_workspace"],
-                condition=Q(is_model_key_workspace=True, deleted__isnull=True),
-                name="one_model_key_workspace",
-            ),
-            models.CheckConstraint(
-                condition=Q(is_model_key_workspace=False) | Q(is_personal=False),
-                name="model_keys_require_team_workspace",
-            ),
             models.UniqueConstraint(
                 fields=["domain_name"],
                 condition=Q(deleted__isnull=True),

@@ -9,7 +9,6 @@ class Migration(migrations.Migration):
     dependencies = [
         ("ai_models", "0016_openrouter_provider"),
         ("managed_secrets", "0001_initial"),
-        ("workspaces", "0017_ai_model_endpoint"),
     ]
 
     operations = [
@@ -52,11 +51,8 @@ class Migration(migrations.Migration):
                     "api_key",
                     models.ForeignKey(
                         blank=True,
-                        help_text="Select a secret from the model keys workspace. Rotate it in workspace settings.",
-                        limit_choices_to={
-                            "workspace__deleted__isnull": True,
-                            "workspace__is_model_key_workspace": True,
-                        },
+                        help_text="Select a managed secret. Rotate it in its workspace settings.",
+                        limit_choices_to={"workspace__deleted__isnull": True},
                         null=True,
                         on_delete=django.db.models.deletion.PROTECT,
                         related_name="ai_model_endpoints",

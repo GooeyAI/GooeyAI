@@ -5,6 +5,7 @@ from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.db.models.deletion import ProtectedError
 from django.urls import reverse
+from django.utils import timezone
 
 from ai_models.models import AIModelEndpoint, AIModelSpec
 from app_users.models import AppUser
@@ -15,7 +16,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_endpoint_admin_links_existing_secret_without_vault_access(
-    admin_client, settings, monkeypatch, key_workspace
+    admin_client, settings, monkeypatch
 ):
     settings.MIDDLEWARE = [
         mw for mw in settings.MIDDLEWARE if not mw.startswith("silk.")
@@ -27,18 +28,31 @@ def test_endpoint_admin_links_existing_secret_without_vault_access(
     }
     vault = Mock(side_effect=AssertionError("Admin should never access the vault"))
     monkeypatch.setattr("managed_secrets.models._get_az_secret_client", vault)
-    allowed = make_secret(key_workspace, "TEAM_MODEL_KEY")
-    other = Workspace.objects.create(name="Other", created_by=key_workspace.created_by)
-    unrelated = make_secret(other, "OTHER_TEAM_KEY")
+    owner = AppUser.objects.create(uid="owner", is_anonymous=False)
+    team = Workspace.objects.create(name="Keys", created_by=owner)
+    other = Workspace.objects.create(name="Other", created_by=owner)
+    allowed = make_secret(team, "TEAM_MODEL_KEY")
+    second = make_secret(other, "OTHER_TEAM_KEY")
+    deleted = Workspace.objects.create(name="Deleted", created_by=owner)
+    unavailable = make_secret(deleted, "DELETED_TEAM_KEY")
+    Workspace.objects.filter(pk=deleted.pk).update(deleted=timezone.now())
 
     url = reverse("admin:ai_models_aimodelendpoint_add")
     page = admin_client.get(url)
     assert page.status_code == 200
-    assert b"TEAM_MODEL_KEY" in page.content
-    assert b"OTHER_TEAM_KEY" not in page.content
     assert b'type="password"' not in page.content
+    choices = admin_client.get(
+        reverse("admin:autocomplete"),
+        {
+            "app_label": "ai_models",
+            "model_name": "aimodelendpoint",
+            "field_name": "api_key",
+            "term": "KEY",
+        },
+    ).json()["results"]
+    assert {item["id"] for item in choices} == {str(allowed.pk), str(second.pk)}
     data = {"name": "model API", "base_url": "https://example.org/v1"}
-    assert admin_client.post(url, data | {"api_key": unrelated.pk}).status_code == 200
+    assert admin_client.post(url, data | {"api_key": unavailable.pk}).status_code == 200
     assert not AIModelEndpoint.objects.exists()
     assert admin_client.post(url, data | {"api_key": allowed.pk}).status_code == 302
     endpoint = AIModelEndpoint.objects.get()
@@ -76,36 +90,19 @@ def test_spec_keeps_legacy_credentials_during_rollout():
         endpoint.delete()
 
 
-def test_only_one_active_team_can_own_model_keys(key_workspace):
-    other = Workspace(
-        name="Other", created_by=key_workspace.created_by, is_model_key_workspace=True
-    )
-    with pytest.raises(ValidationError):
-        other.validate_constraints()
-    key_workspace.is_personal = True
-    with pytest.raises(ValidationError):
-        key_workspace.validate_constraints()
-
-
 @pytest.mark.parametrize(
     "url",
     [
         "http://example.org",
         "https://user:pwd@example.org",
         "https://example.org?key=abc",
+        "https://example.org#fragment",
+        "https://example.org:invalid",
     ],
 )
 def test_endpoint_rejects_insecure_urls(url):
     with pytest.raises(ValidationError):
         AIModelEndpoint(name="invalid", base_url=url).full_clean()
-
-
-@pytest.fixture
-def key_workspace():
-    owner = AppUser.objects.create(uid="owner", is_anonymous=False)
-    return Workspace.objects.create(
-        name="Keys", created_by=owner, is_model_key_workspace=True
-    )
 
 
 def make_secret(workspace, name):

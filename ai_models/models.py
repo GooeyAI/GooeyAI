@@ -1,9 +1,9 @@
 import html
-from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Case, F, Q, Value, When
+from furl import furl
 
 from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
@@ -69,13 +69,10 @@ class AIModelEndpoint(models.Model):
         ManagedSecret,
         on_delete=models.PROTECT,
         related_name="ai_model_endpoints",
-        limit_choices_to={
-            "workspace__is_model_key_workspace": True,
-            "workspace__deleted__isnull": True,
-        },
+        limit_choices_to={"workspace__deleted__isnull": True},
         null=True,
         blank=True,
-        help_text="Select a secret from the model keys workspace. Rotate it in workspace settings.",
+        help_text="Select a managed secret. Rotate it in its workspace settings.",
     )
 
     class Meta:
@@ -85,7 +82,10 @@ class AIModelEndpoint(models.Model):
         return self.name
 
     def clean(self):
-        url = urlsplit(self.base_url)
+        try:
+            url = furl(self.base_url)
+        except ValueError:
+            raise ValidationError({"base_url": "Enter a valid base URL."}) from None
         if (
             url.scheme != "https"
             or url.username is not None

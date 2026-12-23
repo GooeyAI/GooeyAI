@@ -16,16 +16,11 @@ class AIModelEndpointAdmin(admin.ModelAdmin):
     list_select_related = ["api_key"]
     search_fields = ["name", "base_url"]
     fields = ["name", "base_url", "api_key"]
+    autocomplete_fields = ["api_key"]
 
     @admin.display(description="API key")
     def secret_name(self, obj):
         return obj.api_key.name if obj.api_key_id else None
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        field = super().formfield_for_foreignkey(db_field, request, **kwargs)
-        if db_field.name == "api_key":
-            field.label_from_instance = lambda secret: secret.name
-        return field
 
     def get_readonly_fields(self, request, obj=None):
         # Changing the destination must never redirect a stored key.
