@@ -204,7 +204,6 @@ def test_llm_prices_per_million(transactional_db):
             unit_cost=unit_cost,
             unit_quantity=unit_quantity,
             category=ModelCategory.LLM,
-            provider=ModelProvider.openai_chat,
             model_name=model_id,
         )
     llms = [

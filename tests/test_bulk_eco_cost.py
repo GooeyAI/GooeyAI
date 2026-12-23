@@ -242,7 +242,6 @@ def test_eco_component_only_mounts_in_run_cost():
 
 @pytest.mark.django_db
 def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries):
-    from ai_models.models import ModelProvider
     from bots.models import SavedRun, Workflow
     from usage_costs.models import ModelCategory, ModelPricing, ModelSku, UsageCost
 
@@ -251,7 +250,6 @@ def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries
         model_name="gpt-4o",
         sku=ModelSku.llm_completion,
         category=ModelCategory.LLM,
-        provider=ModelProvider.openai_chat,
         unit_cost=1,
     )
     for run_id, tokens, price in [

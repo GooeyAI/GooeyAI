@@ -29,7 +29,6 @@ class UsageCostAdmin(GooeyModelAdmin, CostQtyMixin):
     list_filter = [
         "saved_run__workflow",
         "pricing__category",
-        "pricing__provider",
         "pricing__model_name",
         "pricing__sku",
         "created_at",
@@ -66,20 +65,18 @@ class ModelPricingAdmin(GooeyModelAdmin, CostQtyMixin):
         "cost_qty",
         "model_id",
         "category",
-        "provider",
         "model_name",
         "sku",
         "view_pricing_url",
         "notes",
     ]
-    list_filter = ["category", "provider", "model_name", "sku"]
-    search_fields = ["category", "provider", "model_name", "sku", "model_id"]
+    list_filter = ["category", "model_name", "sku"]
+    search_fields = ["category", "model_name", "sku", "model_id"]
     fields = [
         "model_id",
         "sku",
         "model_name",
         "category",
-        "provider",
         "unit_cost",
         "unit_quantity",
         "pricing_url",

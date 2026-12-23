@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.apps import apps
+from django.db.models import QuerySet
 
 from ai_models.models import AIModelSpec
 from bots.models import AppUser, SavedRun
@@ -41,20 +42,25 @@ INTRON = dict(intron_asr=MagicMock(return_value={"audio_transcript": "hi"}))
 
 @pytest.fixture
 def asr_tts_pricing(transactional_db):
-    """The pricing rows the data migration adds; tests run without migrations."""
+    """The pricing rows the data migrations add; tests run without migrations."""
     schema_editor = SimpleNamespace(connection=SimpleNamespace(alias="default"))
-    pricing = importlib.import_module("usage_costs.migrations.0047_asr_tts_pricing")
-    pricing.add_asr_tts_pricing(apps, schema_editor)
-    pricing = importlib.import_module("usage_costs.migrations.0048_translation_pricing")
-    pricing.add_translation_pricing(apps, schema_editor)
-    pricing = importlib.import_module(
-        "usage_costs.migrations.0049_saaras_v4_scribe_v3_pricing"
-    )
-    pricing.add_pricing(apps, schema_editor)
-    pricing = importlib.import_module(
-        "usage_costs.migrations.0051_openrouter_gemini_asr_pricing"
-    )
-    pricing.add_pricing(apps, schema_editor)
+    with patch.object(QuerySet, "update_or_create", update_or_create_sans_provider):
+        for name, func in [
+            ("0047_asr_tts_pricing", "add_asr_tts_pricing"),
+            ("0048_translation_pricing", "add_translation_pricing"),
+            ("0049_saaras_v4_scribe_v3_pricing", "add_pricing"),
+            ("0051_openrouter_gemini_asr_pricing", "add_pricing"),
+        ]:
+            migration = importlib.import_module(f"usage_costs.migrations.{name}")
+            getattr(migration, func)(apps, schema_editor)
+
+
+def update_or_create_sans_provider(
+    qs, defaults, *, _original=QuerySet.update_or_create, **kwargs
+):
+    """These migrations set ModelPricing.provider, which a later one removes."""
+    defaults.pop("provider")
+    return _original(qs, defaults=defaults, **kwargs)
 
 
 @pytest.fixture
@@ -401,7 +407,6 @@ def test_agent_notes_group_usage_by_label(asr_tts_pricing, user):
                 model_name=name,
                 sku=ModelSku.llm_prompt,
                 category=ModelCategory.LLM,
-                provider=1,
                 unit_cost="0.01",
                 unit_quantity=100,
             )
@@ -424,7 +429,6 @@ def test_agent_ivr_only_keeps_base_credit_without_agrillm_surcharge(user):
         model_name="Twilio",
         sku=ModelSku.ivr_call,
         category=ModelCategory.IVR,
-        provider=1,
         unit_cost="0.01",
         unit_quantity=60,
     )

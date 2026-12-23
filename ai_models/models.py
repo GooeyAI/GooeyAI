@@ -36,30 +36,15 @@ class ModelProvider(models.IntegerChoices):
     openai_chat = 1, "OpenAI Chat Completions"
     openai_realtime = 16, "OpenAI Realtime"
     openai_responses = 17, "OpenAI Responses"
-    litellm_responses = 18, "LiteLLM Responses"
     requesty = 19, "Requesty"
-    azure_openai = 4, "Azure OpenAI"
-    gemini = 2, "Google Gemini"
-    together_ai = 3, "TogetherAI"
+    gemini = 2, "Gemini GenerateContent"
     anthropic_messages = 6, "Anthropic Messages"
     groq = 7, "Groq"
     fireworks = 8, "Fireworks AI"
     mistral = 9, "Mistral AI"
-    sarvam = 10, "sarvam.ai"
     fal_ai = 11, "fal.ai"
-    twilio = 12, "Twilio"
-    sea_lion = 13, "sea-lion.ai"
-    publicai = 14, "PublicAI"
     modal = 15, "Modal"
     aks = 5, "Azure Kubernetes Service"
-    deepgram = 20, "Deepgram"
-    azure_speech = 21, "Azure Speech"
-    elevenlabs = 22, "ElevenLabs"
-    intron = 23, "Intron"
-    lelapa = 25, "Lelapa AI"
-    replicate = 28, "Replicate"
-    openrouter = 29, "OpenRouter"
-    sunbird = 30, "Sunbird AI"
 
 
 class AIModelEndpoint(models.Model):
@@ -175,7 +160,8 @@ class AIModelSpec(models.Model):
 
     provider = models.IntegerField(
         choices=ModelProvider.choices,
-        help_text="The API provider for this model.",
+        help_text="The API this model is called with, which decides the client we use. "
+        "The URL and key come from the endpoint.",
         default=ModelProvider.modal,
     )
     paid_only = models.BooleanField(default=False)

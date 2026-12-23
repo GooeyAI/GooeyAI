@@ -1,7 +1,6 @@
 from django.db import models
 
 from bots.custom_fields import CustomURLField
-from ai_models.models import ModelProvider
 
 max_digits = 15
 decimal_places = 10
@@ -102,10 +101,6 @@ class ModelPricing(models.Model):
         choices=ModelCategory.choices,
         help_text="The category of the model. Only used for Display purposes.",
     )
-    provider = models.IntegerField(
-        choices=ModelProvider.choices,
-        help_text="The provider of the model. Only used for Display purposes.",
-    )
 
     notes = models.TextField(
         default="",
@@ -126,4 +121,4 @@ class ModelPricing(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.get_provider_display()} / {self.model_name or self.model_id} / {self.get_sku_display()}"
+        return f"{self.model_name or self.model_id} / {self.get_sku_display()}"

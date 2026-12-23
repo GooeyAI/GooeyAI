@@ -170,30 +170,12 @@ def test_native_gemini_uses_the_configured_base(vault, monkeypatch, url):
 
 
 @pytest.mark.parametrize(
-    "url", [URL, "https://generativelanguage.googleapis.com/v1beta/openai/"]
-)
-def test_litellm_responses_uses_the_linked_url_and_key(vault, monkeypatch, url):
-    import litellm
-    from daras_ai_v2.language_model import _get_responses_create
-
-    spec = make_spec("responses", endpoint=make_endpoint(url))
-    spec.provider = ModelProvider.litellm_responses
-    create = MagicMock()
-    monkeypatch.setattr(litellm, "responses", create)
-    _get_responses_create(spec=spec, model=spec.model_id, stream=False)()
-    assert create.call_args.kwargs["api_base"] == url
-    assert create.call_args.kwargs["model"] == spec.model_id
-    assert create.call_args.kwargs["api_key"] == KEY
-
-
-@pytest.mark.parametrize(
     "provider,runner",
     [
         (ModelProvider.openai_chat, "language_model.run_openai_chat"),
         (ModelProvider.requesty, "language_model.run_openai_chat"),
         (ModelProvider.fireworks, "language_model.run_openai_chat"),
         (ModelProvider.openai_responses, "language_model.run_openai_responses"),
-        (ModelProvider.litellm_responses, "language_model.run_openai_responses"),
         (ModelProvider.openai_realtime, "language_model.run_openai_audio"),
         (
             ModelProvider.anthropic_messages,
@@ -292,7 +274,6 @@ def make_pricing(model_id):
         sku=ModelSku.llm_prompt,
         unit_cost=1,
         category=ModelCategory.LLM,
-        provider=ModelProvider.gemini,
     )
 
 

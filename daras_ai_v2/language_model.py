@@ -431,7 +431,7 @@ def _run_chat_model(
                 stop_chunk_size=stop_chunk_size,
                 step_chunk_size=step_chunk_size,
             )
-        case ModelProvider.openai_responses | ModelProvider.litellm_responses:
+        case ModelProvider.openai_responses:
             return run_openai_responses(
                 model=model,
                 max_output_tokens=max_tokens,
@@ -887,15 +887,7 @@ def _get_responses_create(
     stream: bool,
     **kwargs,
 ):
-    if spec.provider == ModelProvider.litellm_responses:
-        import litellm
-
-        endpoint = spec.endpoint
-        responses_create = litellm.responses
-        kwargs["api_key"] = endpoint.get_api_key()
-        kwargs["api_base"] = endpoint.base_url
-    else:
-        responses_create = get_openai_client(model, spec=spec).responses.create
+    responses_create = get_openai_client(model, spec=spec).responses.create
 
     @wraps(responses_create)
     def wrapper():

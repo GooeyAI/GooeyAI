@@ -41,7 +41,6 @@ def test_regional_run_routes_bills_and_estimates(requesty_endpoint, monkeypatch)
             unit_cost=Decimal(unit_cost),
             unit_quantity=1_000_000,
             category=ModelCategory.LLM,
-            provider=ModelProvider.requesty,
             model_name=spec.name,
         )
     calls = _fake_chat_completions(monkeypatch)

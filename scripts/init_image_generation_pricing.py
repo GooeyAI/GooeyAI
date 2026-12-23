@@ -1,5 +1,5 @@
 from daras_ai_v2.stable_diffusion import Text2ImgModels, Img2ImgModels
-from usage_costs.models import ModelSku, ModelCategory, ModelProvider, ModelPricing
+from usage_costs.models import ModelSku, ModelCategory, ModelPricing
 
 
 def run():
@@ -11,7 +11,6 @@ def run():
         unit_cost_image_input=None,  # No separate image input cost
         unit_cost_output=0.10,  # $0.10 per image (10 credits at 100 credits per dollar)
         unit_quantity=1,  # 1 image
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/flux-pro/kontext",
         notes="Per-image pricing: $0.10 per generated image (2.5x base fal pricing)",
     )
@@ -24,7 +23,6 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )
@@ -37,7 +35,6 @@ def run():
         unit_cost_image_input=8.0,  # $8 per 1M tokens
         unit_cost_output=30.0,  # $30 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai_chat,
         pricing_url="https://developers.openai.com/api/docs/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $8/1M image input tokens, $30/1M image output tokens. Provider cached-input rates: $1.25/1M text, $2/1M image; cached usage is not tracked separately here",
     )
@@ -50,7 +47,6 @@ def run():
         unit_cost_image_input=8.0,  # $8 per 1M tokens
         unit_cost_output=30.0,  # $30 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai_chat,
         pricing_url="https://developers.openai.com/api/docs/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $8/1M image input tokens, $30/1M image output tokens. Provider cached-input rates: $1.25/1M text, $2/1M image; cached usage is not tracked separately here",
     )
@@ -63,7 +59,6 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )
@@ -76,7 +71,6 @@ def run():
         unit_cost_image_input=10.0,  # $10 per 1M tokens
         unit_cost_output=40.0,  # $40 per 1M tokens
         unit_quantity=1e6,  # 1 million tokens
-        provider=ModelProvider.openai_chat,
         pricing_url="https://openai.com/api/pricing",
         notes="Token-based pricing: $5/1M text input tokens, $10/1M image input tokens, $40/1M output tokens",
     )
@@ -89,7 +83,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.08,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana",
         notes="Per-image pricing: $0.08 per generated image (8 credits per image)",
     )
@@ -101,7 +94,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.08,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana/edit",
         notes="Per-image pricing: $0.08 per generated image (8 credits per image)",
     )
@@ -114,7 +106,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.08,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana-2",
         notes="Per-image pricing: $0.08 per generated image (8 credits per image). 0.5K=0.75x, 2K=1.5x, 4K=2x",
     )
@@ -126,7 +117,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.08,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana-2/edit",
         notes="Per-image pricing: $0.08 per generated image (8 credits per image). 0.5K=0.75x, 2K=1.5x, 4K=2x",
     )
@@ -138,7 +128,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.20,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana-pro",
         notes="Per-image pricing: $0.20 per generated image (20 credits per image) , 4K outputs will be charged at double the standard rate",
     )
@@ -150,7 +139,6 @@ def run():
         unit_cost_image_input=None,
         unit_cost_output=0.20,
         unit_quantity=1,
-        provider=ModelProvider.fal_ai,
         pricing_url="https://fal.ai/models/fal-ai/nano-banana-pro/edit",
         notes="Per-image pricing: $0.20 per generated image (20 credits per image) , 4K outputs will be charged at double the standard rate",
     )
@@ -163,7 +151,6 @@ def image_generation_pricing_create(
     unit_cost_image_input: float | None,
     unit_cost_output: float,
     unit_quantity: int,
-    provider: ModelProvider,
     pricing_url: str = "",
     notes: str = "",
 ):
@@ -177,7 +164,6 @@ def image_generation_pricing_create(
         unit_cost_image_input: Cost per image input (None if not supported)
         unit_cost_output: Cost per image output generated
         unit_quantity: Quantity unit (typically 1 for image generation)
-        provider: Model provider
         pricing_url: URL to pricing information
         notes: Additional notes about pricing
     """
@@ -191,7 +177,6 @@ def image_generation_pricing_create(
                 unit_cost=unit_cost_text_input,
                 unit_quantity=unit_quantity,
                 category=ModelCategory.IMAGE_GENERATION,
-                provider=provider,
                 pricing_url=pricing_url,
                 notes=notes,
             ),
@@ -209,7 +194,6 @@ def image_generation_pricing_create(
                 unit_cost=unit_cost_image_input,
                 unit_quantity=unit_quantity,
                 category=ModelCategory.IMAGE_GENERATION,
-                provider=provider,
                 pricing_url=pricing_url,
                 notes=notes,
             ),
@@ -226,7 +210,6 @@ def image_generation_pricing_create(
             unit_cost=unit_cost_output,
             unit_quantity=unit_quantity,
             category=ModelCategory.IMAGE_GENERATION,
-            provider=provider,
             pricing_url=pricing_url,
             notes=notes,
         ),

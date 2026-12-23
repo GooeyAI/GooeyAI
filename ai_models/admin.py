@@ -101,6 +101,8 @@ class AIModelSpecAdmin(GooeyModelAdmin):
         "label",
         "creator",
         "model_id",
+        "provider",
+        "endpoint",
         "region",
         "category",
         "priority",
@@ -163,7 +165,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
             "Provider Settings",
             {
                 "fields": [
-                    "provider",
+                    ("provider", "endpoint"),
                     "region",
                     "zero_data_retention",
                     "is_deprecated",
@@ -186,14 +188,6 @@ class AIModelSpecAdmin(GooeyModelAdmin):
                     "llm_supports_temperature",
                     "llm_supports_input_audio",
                     "llm_is_audio_model",
-                ]
-            },
-        ),
-        (
-            "API Settings",
-            {
-                "fields": [
-                    "endpoint",
                 ]
             },
         ),

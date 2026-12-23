@@ -97,7 +97,6 @@ def sync_fal_model_pricing(
     Returns the upserted ModelPricing instance, or None if fal returned no
     pricing data (e.g. unknown endpoint_id, or pure GPU-time billing).
     """
-    from ai_models.models import ModelProvider
     from usage_costs.models import ModelPricing, ModelSku
 
     price_info = _fetch_fal_pricing(model_id)
@@ -116,7 +115,6 @@ def sync_fal_model_pricing(
             unit_cost=unit_price,
             unit_quantity=1,
             category=category,
-            provider=ModelProvider.fal_ai,
             pricing_url=f"https://fal.ai/models/{model_id}",
             notes=notes,
         ),
