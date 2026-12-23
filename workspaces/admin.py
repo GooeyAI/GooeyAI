@@ -91,6 +91,7 @@ class WorkspaceAdmin(GooeySafeDeleteAdmin):
         "handle",
         "created_by",
         "is_personal",
+        "is_model_key_workspace",
         ("is_paying", "stripe_customer_id"),
         ("total_payments", "total_charged", "total_usage_cost"),
         ("balance", "subscription"),
@@ -140,6 +141,12 @@ class WorkspaceAdmin(GooeySafeDeleteAdmin):
     inlines = [WorkspaceMembershipInline, WorkspaceInviteInline]
     ordering = ["-created_at"]
     autocomplete_fields = ["created_by", "handle"]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if not request.user.is_superuser or (obj and obj.is_personal):
+            return [*fields, "is_model_key_workspace"]
+        return fields
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         self.obj = obj

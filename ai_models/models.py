@@ -1,4 +1,5 @@
 import html
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -7,6 +8,7 @@ from django.db.models import Case, F, Q, Value, When
 from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
 from daras_ai_v2.preview_img import media_preview_img
+from managed_secrets.models import ManagedSecret
 
 
 class AIModelCreator(models.Model):
@@ -58,6 +60,43 @@ class ModelProvider(models.IntegerChoices):
     replicate = 28, "Replicate"
     openrouter = 29, "OpenRouter"
     sunbird = 30, "Sunbird AI"
+
+
+class AIModelEndpoint(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    base_url = models.URLField(max_length=2048)
+    api_key = models.ForeignKey(
+        ManagedSecret,
+        on_delete=models.PROTECT,
+        related_name="ai_model_endpoints",
+        limit_choices_to={
+            "workspace__is_model_key_workspace": True,
+            "workspace__deleted__isnull": True,
+        },
+        null=True,
+        blank=True,
+        help_text="Select a secret from the model keys workspace. Rotate it in workspace settings.",
+    )
+
+    class Meta:
+        verbose_name = "AI model endpoint"
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        url = urlsplit(self.base_url)
+        if (
+            url.scheme != "https"
+            or url.username is not None
+            or url.query
+            or url.fragment
+        ):
+            raise ValidationError(
+                {
+                    "base_url": "Use an HTTPS base URL without credentials, query or fragment."
+                }
+            )
 
 
 # inside the Featured group a model's own priority decides the order; for every other
@@ -159,8 +198,27 @@ class AIModelSpec(models.Model):
     )
     version = models.FloatField(default=1)
 
-    api_key = models.TextField(blank=True, default="")
-    base_url = CustomURLField(blank=True, default="")
+    endpoint = models.ForeignKey(
+        AIModelEndpoint,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="models",
+        help_text="Required for models that use a provider API key.",
+    )
+    # Existing clients still read these until their endpoints have been populated.
+    api_key = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+        help_text="Deprecated. Use the endpoint’s managed secret instead.",
+    )
+    base_url = CustomURLField(
+        blank=True,
+        default="",
+        editable=False,
+        help_text="Deprecated. Use the endpoint’s base URL instead.",
+    )
     region = models.TextField(
         choices=Region.db_choices(),
         blank=True,

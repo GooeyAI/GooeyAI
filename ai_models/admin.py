@@ -1,12 +1,35 @@
+from django import forms
 from django.contrib import admin
 from django.db import models
-from ai_models.models import AIModelCreator, AIModelSpec
+from django.utils.safestring import mark_safe
+
+from ai_models.models import AIModelCreator, AIModelEndpoint, AIModelSpec
 from bots.admin_links import list_related_html_url
 from gooeysite.admin import GooeyModelAdmin
 from gooeysite.custom_widgets import JSONEditorWidget
 from usage_costs.admin import ModelPricingAdmin
-from django import forms
-from django.utils.safestring import mark_safe
+
+
+@admin.register(AIModelEndpoint)
+class AIModelEndpointAdmin(admin.ModelAdmin):
+    list_display = ["name", "base_url", "secret_name"]
+    list_select_related = ["api_key"]
+    search_fields = ["name", "base_url"]
+    fields = ["name", "base_url", "api_key"]
+
+    @admin.display(description="API key")
+    def secret_name(self, obj):
+        return obj.api_key.name if obj.api_key_id else None
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        field = super().formfield_for_foreignkey(db_field, request, **kwargs)
+        if db_field.name == "api_key":
+            field.label_from_instance = lambda secret: secret.name
+        return field
+
+    def get_readonly_fields(self, request, obj=None):
+        # Changing the destination must never redirect a stored key.
+        return ["base_url"] if obj and obj.api_key_id else []
 
 
 llm_fields = [
@@ -110,7 +133,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
     search_fields = ["name", "label", "model_id", "category", "creator__name"] + [
         f"pricing__{field}" for field in ModelPricingAdmin.search_fields
     ]
-    autocomplete_fields = ["creator", "pricing", "redirect_to"]
+    autocomplete_fields = ["creator", "pricing", "redirect_to", "endpoint"]
 
     readonly_fields = [
         "created_at",
@@ -175,8 +198,7 @@ class AIModelSpecAdmin(GooeyModelAdmin):
             "API Settings",
             {
                 "fields": [
-                    "api_key",
-                    "base_url",
+                    "endpoint",
                 ]
             },
         ),
