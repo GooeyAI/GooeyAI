@@ -303,6 +303,11 @@ CLOUDFLARE_PAGES_URL = config(
 MAX_UPLOAD_SIZE = config("MAX_UPLOAD_SIZE", default=1024 * 1024 * 250, cast=int)
 
 GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
+# email domains (and their subdomains) each SSO provider's directory owns
+SSO_PROVIDER_EMAIL_DOMAINS = {
+    "oidc.rca": ("rca.ac.uk",),
+    "saml.remitly": ("remitly.com",),
+}
 
 # frontend analytics & icon kit: unset (the default) means the script is not rendered
 GOOGLE_ANALYTICS_ID = config("GOOGLE_ANALYTICS_ID", default="")

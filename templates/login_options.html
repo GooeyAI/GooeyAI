@@ -5,6 +5,14 @@
 {% block head %}
     <meta name="description" content="Sign in for incredible Open source, shared AI workflows."/>
     <link type="text/css" rel="stylesheet" href="https://www.gstatic.com/firebasejs/ui/6.0.2/firebase-ui-auth.css"/>
+    <style>
+        /* we render Google's own button instead (#g_id_signin_login), which lets us
+        check the email before calling Firebase. FirebaseUI still needs the provider
+        to ask users who enter the email of a Google account to sign in with it. */
+        .firebaseui-idp-list > li:has([data-provider-id="google.com"]) {
+            display: none;
+        }
+    </style>
 {% endblock %}
 
 {% block content %}
@@ -26,6 +34,7 @@
             <h4 style="padding: 1rem">Loading...</h4>
         </div>
         <div style="padding: 1rem">
+            <div id="g_id_signin_login" class="d-flex justify-content-center" style="min-height: 40px;"></div>
             <div id="firebaseui-auth-container"></div>
 
             <div style="margin-bottom: 15px; text-align: center; padding: 0 24px;" id="sso-auth-container">

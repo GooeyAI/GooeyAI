@@ -92,10 +92,18 @@ def login_sso(request: fastapi.Request):
     if next_url:
         login_url = str(furl(login_url, query_params={"next": next_url}))
 
+    login_error = request.session.pop(LOGIN_ERROR_SESSION_KEY, None)
+    if not login_error and request.query_params.get("sso_required"):
+        # sent here by auth.js, before signing in with Google
+        login_error = (
+            "Your organization requires you to sign in via SSO. "
+            "Please choose it below to continue."
+        )
+
     context = {
         "request": request,
         "login_url": login_url,
-        "login_error": request.session.pop(LOGIN_ERROR_SESSION_KEY, None),
+        "login_error": login_error,
     }
     return templates.TemplateResponse("login_sso.html", context=context)
 

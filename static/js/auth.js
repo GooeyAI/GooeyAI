@@ -55,13 +55,42 @@ async function initFirebaseUi(containerSelector, signInOptions) {
 }
 async function handleCredentialResponse(response) {
   showLoginProgress();
+  const idToken = response.credential;
+
+  // Check before calling Firebase, which would create a Google login for this
+  // email that then gets in the way of signing in via SSO.
+  if (isSsoEmail(getGoogleTokenEmail(idToken))) {
+    redirectToSsoLogin();
+    return;
+  }
+
   await loadAnonymousUser();
 
   // Build Firebase credential with the Google ID token.
-  const idToken = response.credential;
   const credential = firebase.auth.GoogleAuthProvider.credential(idToken);
 
   await handleCredential(credential);
+}
+
+function redirectToSsoLogin() {
+  const params = new URLSearchParams({ sso_required: "1" });
+  const next = getNextUrl();
+  if (next) params.set("next", next);
+  window.location.assign("/login/sso/?" + params.toString());
+}
+
+function isSsoEmail(email) {
+  const domain = (email || "").split("@").pop().toLowerCase();
+  // the domain itself, or one of its subdomains (not a lookalike suffix)
+  return (window.SSO_EMAIL_DOMAINS || []).some(
+    (ssoDomain) => domain === ssoDomain || domain.endsWith("." + ssoDomain),
+  );
+}
+
+function getGoogleTokenEmail(idToken) {
+  // only used to pick a login page, the server verifies the token
+  const payload = idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(atob(payload)).email;
 }
 
 async function handleCredential(credential) {
@@ -88,17 +117,7 @@ async function handleAuthResult({ user }) {
   // Get the user's ID token as it is needed to exchange for a session cookie.
   const idToken = await user.getIdToken();
   let action = "/login/";
-
-  const windowUrl = new URL(window.location.href);
-  // redirect back to the page that sent the user here
-  let next = windowUrl.searchParams.get("next");
-  // if no next param, redirect to the current page (but not the login page)
-  if (!next && windowUrl.pathname !== action) {
-    if (document.querySelector("[data-submitafterlogin]")) {
-      windowUrl.searchParams.set("submitafterlogin", "1");
-    }
-    next = windowUrl.pathname + windowUrl.search + windowUrl.hash;
-  }
+  const next = getNextUrl();
   if (next) {
     action += "?" + new URLSearchParams({ next }).toString();
   }
@@ -112,6 +131,20 @@ async function handleAuthResult({ user }) {
   input.value = idToken;
 
   form.submit();
+}
+
+function getNextUrl() {
+  const windowUrl = new URL(window.location.href);
+  // redirect back to the page that sent the user here
+  let next = windowUrl.searchParams.get("next");
+  // if no next param, redirect to the current page (but not the login page)
+  if (!next && windowUrl.pathname !== "/login/") {
+    if (document.querySelector("[data-submitafterlogin]")) {
+      windowUrl.searchParams.set("submitafterlogin", "1");
+    }
+    next = windowUrl.pathname + windowUrl.search + windowUrl.hash;
+  }
+  return next;
 }
 
 function showLoginProgress() {

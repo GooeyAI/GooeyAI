@@ -37,6 +37,16 @@
                 type: "icon",
                 size: "large",
             });
+            // the login page has its own, bigger button
+            const loginButton = document.getElementById("g_id_signin_login");
+            if (loginButton) {
+                google.accounts.id.renderButton(loginButton, {
+                    shape: "rectangular",
+                    width: 220,
+                    text: "signin_with",
+                    size: "large",
+                });
+            }
         }
     </script>
     <script defer src="https://accounts.google.com/gsi/client"></script>
