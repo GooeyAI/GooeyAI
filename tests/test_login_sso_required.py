@@ -78,6 +78,15 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
     assert not AppUser.objects.filter(uid="uid-new").exists()
 
 
+@pytest.mark.parametrize("provider", ["saml.remitly", "oidc.rca"])
+def test_sso_provider_cannot_sign_in_emails_outside_its_domains(provider):
+    # even though firebase says the email is verified
+    for email in ["someone@gmail.com", "x@gooey.ai", "x@evilremitly.com"]:
+        user = _firebase_user(email, [provider])
+        error = sso_required_login_error(user, _claims(provider))
+        assert error == f"{email} can't sign in with this organization."
+
+
 def _claims(provider):
     return dict(
         uid="uid-new", auth_time=time(), firebase=dict(sign_in_provider=provider)

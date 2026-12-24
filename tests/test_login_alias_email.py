@@ -44,6 +44,7 @@ def test_login_with_alias_of_taken_inbox_shows_error_and_sets_no_session():
         email="jane.doe@gmail.com",
         email_verified=True,
         auth_time=time(),
+        firebase=dict(sign_in_provider="google.com"),
     )
     with (
         mock.patch("routers.firebase_auth.auth.verify_id_token", return_value=claims),
