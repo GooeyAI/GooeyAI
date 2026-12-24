@@ -558,6 +558,14 @@ SSO_PROVIDER_EMAIL_DOMAINS = {
 }
 
 
+def get_sso_provider_for_email(email: str | None) -> str | None:
+    """The SSO provider whose directory owns this email's domain, if any."""
+    for provider_id in SSO_PROVIDER_EMAIL_DOMAINS:
+        if is_sso_trusted_email(email, provider_id):
+            return provider_id
+    return None
+
+
 def is_sso_trusted_email(email: str | None, provider_id: str | None) -> bool:
     """
     SSO providers like Microsoft Entra don't send `email_verified`, so Firebase

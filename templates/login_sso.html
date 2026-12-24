@@ -18,6 +18,9 @@
 {% block content %}
     <div data-replace-login-spinner style="text-align: center; padding: 2rem">
         <h3>Choose your Enterprise</h3>
+        {% if login_error %}
+            <div class="alert alert-danger" role="alert">{{ login_error }}</div>
+        {% endif %}
         <div id="firebaseui-spinner">
             <h4 style="padding: 1rem">Loading...</h4>
         </div>
