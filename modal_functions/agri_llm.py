@@ -1,5 +1,4 @@
 import modal
-from decouple import config
 
 FAST_BOOT = True
 MODEL_NAME = "AI71ai/agrillm-Qwen3-30B-A3B"
@@ -31,7 +30,6 @@ vllm_image = (
             "HF_XET_HIGH_PERFORMANCE": "1",
             "HF_HUB_CACHE": hf_cache_dir,
             "VLLM_CACHE_ROOT": vllm_cache_dir,
-            "VLLM_API_KEY": config("MODAL_VLLM_API_KEY", ""),
         }
     )
 )
@@ -46,12 +44,14 @@ vllm_image = (
         hf_cache_dir: model_cache,
         vllm_cache_dir: vllm_cache,
     },
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
     max_containers=1,
 )
 @modal.concurrent(max_inputs=32)
-@modal.web_server(port=VLLM_PORT, startup_timeout=10 * MINUTES)
+# web endpoints are public by default, callers need a Modal proxy token as the api key:
+# Authorization: Bearer <token id>.<token secret>
+@modal.web_server(
+    port=VLLM_PORT, startup_timeout=10 * MINUTES, requires_proxy_auth=True
+)
 def serve():
     import subprocess
 
