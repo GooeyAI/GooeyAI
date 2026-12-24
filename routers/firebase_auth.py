@@ -266,15 +266,7 @@ def start_login_session(
     try:
         existing_user = AppUser.objects.get(uid=user.uid)
         if existing_user.is_anonymous:
-            owner = AppUser.objects.find_same_inbox(user.email)
-            if owner:
-                # they already have an account, whose firebase login is gone. Give up
-                # the anonymous user's uid, so this login finds that account by email
-                existing_user.uid = f"{user.uid}-merged"
-                existing_user.save(update_fields=["uid"])
-                existing_user = owner
-            else:
-                existing_user.copy_from_firebase_user(user)
+            existing_user.copy_from_firebase_user(user)
     except AppUser.DoesNotExist:
         pass
     else:

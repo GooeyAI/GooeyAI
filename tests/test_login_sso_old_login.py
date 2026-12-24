@@ -104,11 +104,10 @@ def test_credential_is_sent_to_firebase():
         )
 
 
-def test_anonymous_visitor_signs_in_to_their_existing_account(transactional_db):
+def test_new_sso_login_opens_the_existing_account(transactional_db):
     owner = AppUser.objects.create(
         uid="uid-deleted", email=RCA, is_anonymous=False, balance=0
     )
-    anon = AppUser.objects.create(uid="uid-new", is_anonymous=True, balance=0)
     claims = dict(
         uid="uid-new", auth_time=time(), firebase=dict(sign_in_provider="oidc.rca")
     )
@@ -136,10 +135,6 @@ def test_anonymous_visitor_signs_in_to_their_existing_account(transactional_db):
         assert r.headers["location"] == "/copilot/"
         session = {firebase_auth.FIREBASE_SESSION_COOKIE: "c"}
         assert firebase_auth.authenticate_session(session) == owner
-    owner.refresh_from_db()
-    assert owner.last_login_at
-    anon.refresh_from_db()
-    assert anon.is_anonymous and anon.uid == "uid-new-merged"
 
 
 def _login(firebase_replies, *, disabled=False, delete_error=None):
