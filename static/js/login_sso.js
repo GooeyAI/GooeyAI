@@ -24,22 +24,22 @@ async function signInWithSso(providerId) {
   } catch (e) {
     // they signed in, but their email or SSO login already has an account:
     // the server takes it from here
-    if (e.credential) submitSsoCredential(e.credential);
+    if (e.credential) submitPendingToken(e.credential);
     else showSsoError(e);
     return;
   }
   await handleAuthResult(result);
 }
 
-function submitSsoCredential(credential) {
+function submitPendingToken(credential) {
   showLoginProgress();
   const form = document.body.appendChild(document.createElement("form"));
   const input = form.appendChild(document.createElement("input"));
   form.method = "POST";
   form.action = "/login/sso/" + window.location.search;
   input.type = "hidden";
-  input.name = "credential";
-  input.value = JSON.stringify(credential.toJSON());
+  input.name = "pendingToken";
+  input.value = credential.toJSON().pendingToken;
   form.submit();
 }
 

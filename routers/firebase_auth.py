@@ -104,81 +104,75 @@ def login_sso(request: fastapi.Request):
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
-async def form_sso_credential(request: fastapi.Request) -> dict:
+async def form_pending_token(request: fastapi.Request) -> str:
     form = await request.form()
-    return json.loads(form.get("credential") or "{}")
+    return form.get("pendingToken", "")
 
 
 @app.post("/login/sso/")
-def login_sso_with_credential(
-    request: fastapi.Request, credential: dict = fastapi.Depends(form_sso_credential)
+def login_sso_refused(
+    request: fastapi.Request, pending_token: str = fastapi.Depends(form_pending_token)
 ):
     """
     Finish an SSO sign-in that Firebase refused in the browser.
 
-    Firebase allows one login per email, and refuses SSO when the email already
-    has another one (Google, email link, or created by us), because our SSO
-    providers don't mark emails as verified. So delete the old login and retry.
-    The AppUser is kept: it's matched by email.
+    Firebase allows one login per email, and refuses OIDC providers that don't
+    mark emails as verified (Microsoft Entra) when the email already has another
+    login (Google, email link, or created by us). So add the SSO provider to that
+    login ourselves, if the provider owns the email's domain.
 
-    Anyone can call this, so only trust what Firebase says about the credential.
+    Anyone can call this, so only trust what Firebase says about the token.
     """
-    data = sign_in_with_idp(credential)
+    data = sign_in_with_pending_token(pending_token)
     if data.get("needConfirmation"):
-        error = delete_old_login_for_sso(data.get("email"), data.get("providerId"))
-        if error:
-            return sso_error_redirect(request, error)
-        data = sign_in_with_idp(credential)
+        email = data.get("email")
+        if not is_sso_trusted_email(email, data.get("providerId")):
+            return sso_error_redirect(
+                request, f"{email} can't sign in with this organization."
+            )
+        existing_login = auth.get_user_by_email(email)
+        if existing_login.disabled:
+            return sso_error_redirect(
+                request, refused_account_login_error(existing_login)
+            )
+        data = sign_in_with_pending_token(pending_token, link_to_uid=existing_login.uid)
     if not data.get("idToken"):
         return sso_error_redirect(request, "Something went wrong. Please try again.")
     return authentication(request, data["idToken"])
 
 
-def sign_in_with_idp(credential: dict) -> dict:
+def sign_in_with_pending_token(
+    pending_token: str, *, link_to_uid: str | None = None
+) -> dict:
     """
-    Sign in with a credential from Firebase's JS SDK (credential.toJSON()).
+    Retry a sign-in that Firebase refused, optionally adding it to an existing login.
     https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
     """
-    body = dict(requestUri="http://localhost", returnSecureToken=True)
-    if credential.get("pendingToken"):
-        body["pendingToken"] = credential["pendingToken"]
-    else:
-        params = dict(
-            providerId=credential.get("providerId"),
-            id_token=credential.get("oauthIdToken"),
-            access_token=credential.get("oauthAccessToken"),
-            nonce=credential.get("nonce"),
+    body = dict(requestUri="http://localhost", pendingToken=pending_token)
+    if link_to_uid:
+        custom_token = auth.create_custom_token(link_to_uid).decode()
+        login = call_firebase_auth_api(
+            "signInWithCustomToken", dict(token=custom_token)
         )
-        params = {k: v for k, v in params.items() if v}
-        body["postBody"] = furl(query_params=params).querystr
+        if not login.get("idToken"):
+            return login
+        body["idToken"] = login["idToken"]
+    return call_firebase_auth_api("signInWithIdp", body)
+
+
+def call_firebase_auth_api(method: str, body: dict) -> dict:
     response = requests.post(
-        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp",
+        f"https://identitytoolkit.googleapis.com/v1/accounts:{method}",
         params=dict(key=json.loads(settings.FIREBASE_CONFIG)["apiKey"]),
         # the web api key only accepts requests from our own site
         headers={"Referer": settings.APP_BASE_URL},
-        json=body,
+        json=dict(returnSecureToken=True) | body,
         timeout=30,
     )
     data = response.json()
     if not response.ok:
-        logger.warning(f"sso sign-in refused: {data.get('error', {}).get('message')}")
+        logger.warning(f"{method} failed: {data.get('error', {}).get('message')}")
     return data
-
-
-def delete_old_login_for_sso(email: str | None, provider_id: str | None) -> str | None:
-    """Returns an error if the old login must be kept."""
-    if not is_sso_trusted_email(email, provider_id):
-        return f"{email} can't sign in with this organization."
-    try:
-        old_login = auth.get_user_by_email(email)
-        if old_login.disabled:
-            # deleting it would let a disabled user back in
-            return refused_account_login_error(old_login)
-        logger.info(f"deleting firebase login {old_login.uid}, for {provider_id}")
-        auth.delete_user(old_login.uid)
-    except auth.UserNotFoundError:
-        pass
-    return None
 
 
 def sso_error_redirect(request: fastapi.Request, error: str) -> RedirectResponse:
