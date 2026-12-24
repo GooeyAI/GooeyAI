@@ -43,15 +43,6 @@ def test_google_sign_in_is_refused_even_if_sso_is_linked():
     assert sso_required_login_error(user, _claims("oidc.rca")) is None
 
 
-def test_upgraded_anonymous_user_is_checked_by_linked_provider():
-    for provider in ["custom", "anonymous"]:
-        claims = _claims(provider)
-        assert sso_required_login_error(_firebase_user(RCA, ["google.com"]), claims)
-        assert sso_required_login_error(_firebase_user(RCA, ["oidc.rca"]), claims) is (
-            None
-        )
-
-
 def test_disabled_account_keeps_its_own_error():
     user = _firebase_user(RCA, ["google.com"], disabled=True)
     assert sso_required_login_error(user, _claims("google.com")) is None

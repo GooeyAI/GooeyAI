@@ -198,14 +198,7 @@ def sso_required_login_error(user: auth.UserRecord, decoded_claims: dict) -> str
     sso_provider = get_sso_provider_for_email(user.email)
     if not sso_provider:
         return None
-    sign_in_provider = decoded_claims["firebase"]["sign_in_provider"]
-    if sign_in_provider == sso_provider:
-        return None
-    # linking a login to an anonymous user (who we sign in with a custom token)
-    # can leave the token's provider as it was, so look at what got linked
-    if sign_in_provider in ("custom", "anonymous") and any(
-        info.provider_id == sso_provider for info in user.provider_data
-    ):
+    if decoded_claims["firebase"]["sign_in_provider"] == sso_provider:
         return None
     return (
         f"{user.email} must sign in via SSO. "
