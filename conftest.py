@@ -7,9 +7,11 @@ from threading import Thread
 from unittest.mock import patch
 
 import pytest
+from django.conf import settings as django_settings
 
 from auth import auth_backend
 from celeryapp import app
+from daras_ai_v2 import settings
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.send_email import pytest_outbox
 
@@ -27,6 +29,14 @@ def flaky(fn):
                     raise
 
     return wrapper
+
+
+@pytest.fixture(autouse=True)
+def disable_turnstile(monkeypatch):
+    # keys in the developer's .env would make every web integration ask for a token
+    for obj in (settings, django_settings):
+        monkeypatch.setattr(obj, "TURNSTILE_SITE_KEY", "")
+        monkeypatch.setattr(obj, "TURNSTILE_SECRET_KEY", "")
 
 
 @pytest.fixture

@@ -87,6 +87,7 @@ web_fields = [
     "website_url",
     "web_config_extras",
     "web_allowed_origins",
+    "web_disable_bot_protection",
 ]
 twilio_fields = [
     "twilio_phone_number",

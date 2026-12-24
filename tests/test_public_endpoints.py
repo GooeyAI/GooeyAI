@@ -28,6 +28,7 @@ excluded_endpoints = [
     slack_connect_redirect_shortcuts.__name__,
     "get_run_status",  # needs query params
     "get_balance",  # needs authentication
+    "bot_protection_challenge",  # needs TURNSTILE_SITE_KEY
 ]
 
 route_paths = [
