@@ -30,7 +30,9 @@ def _create_run(page_cls, user, workspace, request_body):
     return sr
 
 
-def test_create_new_run_merges_request_variables(db_fixtures, force_authentication):
+def test_create_new_run_merges_request_variables(
+    transactional_db, force_authentication
+):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
     page_cls = TranslationPage
@@ -43,7 +45,9 @@ def test_create_new_run_merges_request_variables(db_fixtures, force_authenticati
     assert sr.state["variables"] == {"a": 1, "b": 2, "c": 3}
 
 
-def test_create_new_run_preserves_variables_on_null(db_fixtures, force_authentication):
+def test_create_new_run_preserves_variables_on_null(
+    transactional_db, force_authentication
+):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
     page_cls = TranslationPage
@@ -57,7 +61,7 @@ def test_create_new_run_preserves_variables_on_null(db_fixtures, force_authentic
 
 
 def test_create_new_run_preserves_variables_on_empty_dict(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
@@ -72,7 +76,7 @@ def test_create_new_run_preserves_variables_on_empty_dict(
 
 
 def test_create_new_run_preserves_variables_on_omitted(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
@@ -87,7 +91,7 @@ def test_create_new_run_preserves_variables_on_omitted(
 
 
 def test_create_new_run_sets_variables_when_state_missing(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
@@ -102,7 +106,7 @@ def test_create_new_run_sets_variables_when_state_missing(
 
 
 def test_create_new_run_overwrites_only_overlapping_keys(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())

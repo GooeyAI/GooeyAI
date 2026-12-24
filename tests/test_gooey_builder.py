@@ -34,8 +34,6 @@ SEND_MESSAGE = "/__/gooey-builder/send-message"
 
 @pytest.fixture
 def video_bots_root(transactional_db):
-    # created before force_authentication renames the default workspace's owner,
-    # which would make the lazy create collide with that user
     return VideoBotsPage.get_root_pr()
 
 

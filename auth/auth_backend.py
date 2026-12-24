@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.concurrency import run_in_threadpool
 
+from app_users.models import AppUser
 from bots.models import get_default_published_run_workspace
 from daras_ai_v2 import settings
 from gooeysite.bg_db_conn import db_middleware
@@ -15,10 +16,12 @@ authlocal = []
 @contextmanager
 def force_authentication():
     user = Workspace.objects.get(id=get_default_published_run_workspace()).created_by
-    user.email = "test@pytest.com"
     user.balance = 10**9
     user.disable_rate_limits = True
-    user.save()
+    # not save(), whose signal would invite the user to their own workspace
+    AppUser.objects.filter(id=user.id).update(
+        balance=user.balance, disable_rate_limits=user.disable_rate_limits
+    )
     authlocal.append(user)
     try:
         yield authlocal[0]

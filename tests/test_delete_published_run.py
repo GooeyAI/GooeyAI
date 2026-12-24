@@ -15,7 +15,6 @@ CONFIRM_DELETE = {"--delete-run-modal": True, "--delete-run-modal:confirm": True
 
 @pytest.fixture
 def root(transactional_db) -> PublishedRun:
-    # before force_authentication, which renames the default workspace's owner
     return VideoBotsPageV2.get_root_pr()
 
 

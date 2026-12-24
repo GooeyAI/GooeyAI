@@ -3,15 +3,22 @@ import typing
 from collections import defaultdict
 from contextlib import contextmanager
 from functools import wraps
-from threading import Thread
 from unittest.mock import patch
 
 import pytest
 
 from auth import auth_backend
+from bots.models import (
+    PublishedRun,
+    SavedRun,
+    WorkflowAccessLevel,
+    get_default_published_run_workspace,
+)
 from celeryapp import app
-from daras_ai_v2.base import BasePage
+from daras_ai_v2.base import BasePage, StateKeys
+from daras_ai_v2.crypto import get_random_doc_id
 from daras_ai_v2.send_email import pytest_outbox
+from workspaces.models import Workspace
 
 
 def flaky(fn):
@@ -30,12 +37,31 @@ def flaky(fn):
 
 
 @pytest.fixture
-def db_fixtures(transactional_db):
-    from django.core.management import call_command
+def make_example(force_authentication):
+    """Save a published run of a workflow with the given state."""
 
-    print("Loading fixtures from fixture.json")
-    # the hosted fixture can be older than the models and have fields since removed
-    call_command("loaddata", "fixture.json", ignorenonexistent=True)
+    def make(
+        page_cls: type[BasePage], state: dict, published_run_id: str | None = None
+    ) -> PublishedRun:
+        workspace = Workspace.objects.get(id=get_default_published_run_workspace())
+        sr = SavedRun.objects.create(
+            workflow=page_cls.workflow,
+            run_id=get_random_doc_id(),
+            uid=force_authentication.uid,
+            workspace=workspace,
+            state=state,
+        )
+        return PublishedRun.objects.create_with_version(
+            workflow=page_cls.workflow,
+            published_run_id=published_run_id or get_random_doc_id(),
+            saved_run=sr,
+            user=force_authentication,
+            workspace=workspace,
+            title="Test example",
+            public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        )
+
+    return make
 
 
 @pytest.fixture
@@ -67,8 +93,13 @@ def _mock_runner_task(
     *, page_cls: typing.Type[BasePage], run_id: str, uid: str, **kwargs
 ):
     sr = page_cls.get_sr_from_ids(run_id, uid)
-    sr.set(sr.parent.to_dict())
-    sr.save()
+    # answer like the example this was run from, keeping the params of the request
+    outputs = page_cls.ResponseModel.model_fields.keys() & sr.parent.state.keys()
+    sr.set(
+        sr.to_dict()
+        | {field: sr.parent.state[field] for field in outputs}
+        | {StateKeys.run_status: None, StateKeys.run_time: 1}
+    )
     channel = page_cls.realtime_channel_name(run_id, uid)
     _mock_realtime_push(channel, sr.to_dict())
 
@@ -89,31 +120,6 @@ def _mock_realtime_subscribe(channel: str):
             yield redis_qs[channel].get()
 
     yield iterq()
-
-
-@pytest.fixture
-def threadpool_subtest(subtests, max_workers: int = 128):
-    ts = []
-
-    def submit(fn, *args, msg=None, **kwargs):
-        if not msg:
-            msg = "--".join(map(str, [*args, *kwargs.values()]))
-
-        @wraps(fn)
-        def runner(*args, **kwargs):
-            with subtests.test(msg=msg):
-                return fn(*args, **kwargs)
-
-        ts.append(Thread(target=runner, args=args, kwargs=kwargs))
-
-    yield submit
-
-    for i in range(0, len(ts), max_workers):
-        s = slice(i, i + max_workers)
-        for t in ts[s]:
-            t.start()
-        for t in ts[s]:
-            t.join()
 
 
 @pytest.fixture(autouse=True)

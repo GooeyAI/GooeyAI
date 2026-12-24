@@ -40,6 +40,9 @@ class FaceInpaintingPage(BasePage):
         "guidance_scale": 7.5,
         "seed": 42,
         "upscale_factor": 1.0,
+        "face_scale": 0.3,
+        "face_pos_x": 0.4,
+        "face_pos_y": 0.5,
     }
 
     class RequestModel(BasePage.RequestModel):

@@ -8,16 +8,13 @@ from starlette.testclient import TestClient
 
 from bots.models import BotIntegration, Platform
 from daras_ai_v2 import bots
+from recipes.VideoBots import VideoBotsPage
 from server import app
 
 client = TestClient(app)
 
 
-def test_send_msg_streaming(db_fixtures, force_authentication, mock_celery_tasks):
-    bi = BotIntegration.objects.filter(
-        platform=Platform.WEB,
-        published_run__saved_run__state__output_text__isnull=False,
-    ).first()
+def test_send_msg_streaming(bi, mock_celery_tasks):
     r = client.post(
         "/v3/integrations/stream/",
         json={
@@ -59,13 +56,7 @@ def test_send_msg_streaming(db_fixtures, force_authentication, mock_celery_tasks
 
 
 @pytest.mark.parametrize("is_paying", [False, True])
-def test_stream_cannot_override_bot_config(
-    is_paying, db_fixtures, force_authentication, mock_celery_tasks
-):
-    bi = BotIntegration.objects.filter(
-        platform=Platform.WEB,
-        published_run__saved_run__state__output_text__isnull=False,
-    ).first()
+def test_stream_cannot_override_bot_config(is_paying, bi, mock_celery_tasks):
     bi.workspace.is_paying = is_paying
     bi.workspace.save(update_fields=["is_paying"])
     config = bi.published_run.saved_run.state
@@ -118,3 +109,26 @@ def test_stream_cannot_override_bot_config(
     assert request_body["variables"]["caller_var"] == "kept"
     assert request_body["input_documents"] == ["https://example.com/a.pdf"]
     assert request_body["messages"] == history
+
+
+@pytest.fixture
+def bi(transactional_db, make_example):
+    pr = make_example(
+        VideoBotsPage,
+        dict(
+            bot_script="You are Farmer.CHAT",
+            max_tokens=500,
+            final_prompt="",
+            output_text=["Hello there"],
+            raw_output_text=["Hello there"],
+            output_audio=[],
+            output_video=[],
+        ),
+    )
+    return BotIntegration.objects.create(
+        name="test bot",
+        platform=Platform.WEB,
+        published_run=pr,
+        created_by=pr.created_by,
+        workspace=pr.workspace,
+    )

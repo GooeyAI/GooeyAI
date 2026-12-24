@@ -21,7 +21,7 @@ from routers.api import create_new_run
 from workspaces.models import Workspace
 
 
-def test_chat_widget_new_conversation_returns_no_thread(db_fixtures):
+def test_chat_widget_new_conversation_returns_no_thread(transactional_db):
     sr, thread = _make_sr_with_thread(uid="user-a", title="prior")
     request_body, message_thread = build_chat_widget_input_request_body(
         sr,
@@ -41,7 +41,7 @@ def test_chat_widget_new_conversation_returns_no_thread(db_fixtures):
     assert thread.id  # existing thread was not deleted
 
 
-def test_chat_widget_continues_thread_with_prior_input_prompt(db_fixtures):
+def test_chat_widget_continues_thread_with_prior_input_prompt(transactional_db):
     sr, thread = _make_sr_with_thread(uid="user-a", title="prior")
     _, message_thread = build_chat_widget_input_request_body(
         sr,
@@ -56,7 +56,7 @@ def test_chat_widget_continues_thread_with_prior_input_prompt(db_fixtures):
     assert message_thread == thread
 
 
-def test_chat_widget_continues_thread_with_raw_input_only(db_fixtures):
+def test_chat_widget_continues_thread_with_raw_input_only(transactional_db):
     sr, thread = _make_sr_with_thread(uid="user-a", title="prior")
     _, message_thread = build_chat_widget_input_request_body(
         sr,
@@ -71,7 +71,7 @@ def test_chat_widget_continues_thread_with_raw_input_only(db_fixtures):
     assert message_thread == thread
 
 
-def test_chat_widget_continues_thread_without_prior_output(db_fixtures):
+def test_chat_widget_continues_thread_without_prior_output(transactional_db):
     sr, thread = _make_sr_with_thread(uid="user-a", title="prior")
     request_body, message_thread = build_chat_widget_input_request_body(
         sr,
@@ -87,7 +87,7 @@ def test_chat_widget_continues_thread_without_prior_output(db_fixtures):
     assert "messages" not in request_body
 
 
-def test_chat_widget_continues_thread_with_prior_media(db_fixtures):
+def test_chat_widget_continues_thread_with_prior_media(transactional_db):
     sr, thread = _make_sr_with_thread(uid="user-a", title="prior")
     _, message_thread = build_chat_widget_input_request_body(
         sr,
@@ -103,7 +103,7 @@ def test_chat_widget_continues_thread_with_prior_media(db_fixtures):
     assert message_thread == thread
 
 
-def test_chat_widget_moves_run_metadata_into_history(db_fixtures):
+def test_chat_widget_moves_run_metadata_into_history(transactional_db):
     sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
     request_body, _ = build_chat_widget_input_request_body(
         sr,
@@ -130,7 +130,7 @@ def test_chat_widget_moves_run_metadata_into_history(db_fixtures):
     }
 
 
-def test_chat_widget_records_the_turns_run_once(db_fixtures):
+def test_chat_widget_records_the_turns_run_once(transactional_db):
     """
     One run produces both halves of a turn, so its url is recorded on the
     assistant half only - the user half must not carry a second copy, in
@@ -211,7 +211,7 @@ def test_get_chat_widget_messages_sets_web_url_on_live_user_message():
     assert messages[0]["web_url"] == "https://example.com/run-current"
 
 
-def test_chat_widget_edit_truncates_history_at_edited_turn(db_fixtures):
+def test_chat_widget_edit_truncates_history_at_edited_turn(transactional_db):
     current_sr, _ = _make_sr_with_thread(uid="user-a", title="current")
     edit_sr = _make_sr(
         uid="user-a",
@@ -254,7 +254,7 @@ def test_chat_widget_edit_truncates_history_at_edited_turn(db_fixtures):
     ]
 
 
-def test_chat_widget_edit_allows_current_run(db_fixtures):
+def test_chat_widget_edit_allows_current_run(transactional_db):
     current_sr = _make_sr(
         uid="user-a",
         run_id="run-current",
@@ -274,7 +274,7 @@ def test_chat_widget_edit_allows_current_run(db_fixtures):
     assert request_body["messages"] == [{"role": "user", "content": "turn one"}]
 
 
-def test_chat_widget_rerun_keeps_the_turns_own_prompt(db_fixtures):
+def test_chat_widget_rerun_keeps_the_turns_own_prompt(transactional_db):
     current_sr = _make_sr(
         uid="user-a",
         run_id="run-current",
@@ -295,7 +295,7 @@ def test_chat_widget_rerun_keeps_the_turns_own_prompt(db_fixtures):
     assert request_body["messages"] == [{"role": "user", "content": "turn one"}]
 
 
-def test_chat_widget_edit_sends_only_inputs_and_history(db_fixtures):
+def test_chat_widget_edit_sends_only_inputs_and_history(transactional_db):
     """
     Everything else (bot_script, documents, variables, ...) is layered from the
     published run at submit time. Copying the edited run's whole state would
@@ -330,7 +330,7 @@ def test_chat_widget_edit_sends_only_inputs_and_history(db_fixtures):
     assert request_body["messages"] == [{"role": "user", "content": "turn one"}]
 
 
-def test_chat_widget_edit_does_not_mutate_source_run_state(db_fixtures):
+def test_chat_widget_edit_does_not_mutate_source_run_state(transactional_db):
     current_sr = _make_sr(
         uid="user-a",
         run_id="run-current-2",
@@ -350,7 +350,7 @@ def test_chat_widget_edit_does_not_mutate_source_run_state(db_fixtures):
     assert current_sr.state["messages"] == [{"role": "user", "content": "turn one"}]
 
 
-def test_chat_widget_edit_leaves_superseded_turns_attached(db_fixtures):
+def test_chat_widget_edit_leaves_superseded_turns_attached(transactional_db):
     """
     message_thread is a superseded run's only link back to its conversation, so
     editing must not detach it. Nothing user-facing walks a thread's runs - the
@@ -383,7 +383,7 @@ def test_chat_widget_edit_leaves_superseded_turns_attached(db_fixtures):
     assert thread.title == "first message"  # not retitled to the edited message
 
 
-def test_chat_widget_records_created_at_in_extra_content(db_fixtures):
+def test_chat_widget_records_created_at_in_extra_content(transactional_db):
     """
     The timestamp belongs to the turn's run, so it is stored on the assistant
     half. It is an isoformatted extra_content field because the history is
@@ -438,7 +438,7 @@ def test_get_chat_widget_messages_exports_created_at_on_both_halves():
     assert messages[3]["created_at"] == "2026-08-13T11:00:00+00:00"
 
 
-def test_chat_widget_stamps_run_time_in_assistant_extra_content(db_fixtures):
+def test_chat_widget_stamps_run_time_in_assistant_extra_content(transactional_db):
     """
     How long the answer took is a property of the run that produced it, so it
     rides along with the run url on the assistant half. Named as the streaming
@@ -464,7 +464,7 @@ def test_chat_widget_stamps_run_time_in_assistant_extra_content(db_fixtures):
     assert "run_time_sec" not in user_msg
 
 
-def test_chat_widget_omits_run_time_when_the_run_was_never_timed(db_fixtures):
+def test_chat_widget_omits_run_time_when_the_run_was_never_timed(transactional_db):
     sr, _ = _make_sr_with_thread(uid="user-a", title="prior")
 
     request_body, _ = build_chat_widget_input_request_body(
@@ -685,7 +685,7 @@ def test_video_bots_messages_model_preserves_widget_metadata():
 
 
 def test_create_new_run_creates_thread_and_sets_first_last(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
@@ -707,7 +707,9 @@ def test_create_new_run_creates_thread_and_sets_first_last(
     assert thread.last_run_id == sr.id
 
 
-def test_create_new_run_reuses_thread_for_same_user(db_fixtures, force_authentication):
+def test_create_new_run_reuses_thread_for_same_user(
+    transactional_db, force_authentication
+):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
     request_body = _video_bots_request_body(input_prompt="first")
@@ -737,7 +739,9 @@ def test_create_new_run_reuses_thread_for_same_user(db_fixtures, force_authentic
     assert thread.saved_runs.count() == 2
 
 
-def test_create_new_run_rejects_other_users_thread(db_fixtures, force_authentication):
+def test_create_new_run_rejects_other_users_thread(
+    transactional_db, force_authentication
+):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
     other = AppUser.objects.create(
@@ -764,7 +768,7 @@ def test_create_new_run_rejects_other_users_thread(db_fixtures, force_authentica
 
 
 def test_create_new_run_rejects_thread_when_last_run_cleared(
-    db_fixtures, force_authentication
+    transactional_db, force_authentication
 ):
     user = force_authentication
     workspace = Workspace.objects.get(id=get_default_published_run_workspace())
@@ -791,7 +795,7 @@ def test_create_new_run_rejects_thread_when_last_run_cleared(
     assert other_sr.message_thread_id == other_thread.id
 
 
-def test_bot_conversation_reuses_same_message_thread(db_fixtures):
+def test_bot_conversation_reuses_same_message_thread(transactional_db):
     bi = BotIntegration.objects.create(platform=Platform.WEB, name="test bi 2")
     convo = Conversation.objects.create(bot_integration=bi, web_user_id="web-2")
 
