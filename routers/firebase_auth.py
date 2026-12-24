@@ -18,6 +18,7 @@ from app_users.models import (
     AppUser,
     FirebaseUserRefused,
     canonicalize_email,
+    get_sso_provider_for_email,
     is_firebase_user_allowed,
 )
 from daras_ai_v2 import settings
@@ -91,7 +92,11 @@ def login_sso(request: fastapi.Request):
     if next_url:
         login_url = str(furl(login_url, query_params={"next": next_url}))
 
-    context = {"request": request, "login_url": login_url}
+    context = {
+        "request": request,
+        "login_url": login_url,
+        "login_error": request.session.pop(LOGIN_ERROR_SESSION_KEY, None),
+    }
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
@@ -117,7 +122,7 @@ def authentication(
             return PlainTextResponse(status_code=401, content="Recent sign in required")
         uid = decoded_claims["uid"]
         firebase_user = auth.get_user(uid)
-        redirect_url = login_error_redirect(request, firebase_user)
+        redirect_url = login_error_redirect(request, firebase_user, decoded_claims)
         if not redirect_url:
             redirect_url = start_login_session(request, id_token, firebase_user)
         # must be a redirect: the gooey-gui proxy (remix) swallows any other
@@ -131,14 +136,20 @@ def authentication(
         )
 
 
-def login_error_redirect(request: fastapi.Request, user: auth.UserRecord) -> str | None:
+def login_error_redirect(
+    request: fastapi.Request, user: auth.UserRecord, decoded_claims: dict
+) -> str | None:
     """
-    Don't sign in a user whose email we can't verify, or that aliases another
-    account's inbox. The gooey-gui proxy (remix) only passes a redirect through
-    from a form POST, anything else is swallowed and the GET is re-rendered — so
-    flash the error via the session and return the login page url to redirect
-    back to, keeping ?next.
+    Don't sign in a user who has to use SSO, whose email we can't verify, or that
+    aliases another account's inbox. The gooey-gui proxy (remix) only passes a
+    redirect through from a form POST, anything else is swallowed and the GET is
+    re-rendered — so flash the error via the session and return the login page url
+    (the SSO one, if they have to use SSO) to redirect back to, keeping ?next.
     """
+    error = sso_required_login_error(user, decoded_claims)
+    if error:
+        request.session[LOGIN_ERROR_SESSION_KEY] = error
+        return str(furl(get_route_path(login_sso), query_params=request.query_params))
     error = refused_account_login_error(user) or alias_email_login_error(
         user.uid, user.email
     )
@@ -173,6 +184,26 @@ def start_login_session(
         existing_user.last_login_at = timezone.now()
         existing_user.save(update_fields=["last_login_at"])
     return safe_next_url(request.query_params, default=DEFAULT_LOGIN_REDIRECT)
+
+
+def sso_required_login_error(user: auth.UserRecord, decoded_claims: dict) -> str | None:
+    """
+    An email on a domain owned by an SSO provider may only sign in through that
+    provider, not Google, email link, etc. Checks the provider used for this
+    sign-in, since an account can have both Google and SSO linked.
+    """
+    if user.disabled:
+        # refused_account_login_error has a message for these
+        return None
+    sso_provider = get_sso_provider_for_email(user.email)
+    if not sso_provider:
+        return None
+    if decoded_claims["firebase"]["sign_in_provider"] == sso_provider:
+        return None
+    return (
+        f"{user.email} must sign in via SSO. "
+        "Please choose your organization below to continue."
+    )
 
 
 def refused_account_login_error(user: auth.UserRecord) -> str | None:
