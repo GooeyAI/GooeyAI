@@ -104,17 +104,15 @@ def login_sso(request: fastapi.Request):
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
-async def form_pending_token(request: fastapi.Request) -> str:
-    form = await request.form()
-    return form.get("pendingToken", "")
+async def form_data(request: fastapi.Request) -> dict:
+    return dict(await request.form())
 
 
 @app.post("/login/sso/")
-def login_sso_refused(
-    request: fastapi.Request, pending_token: str = fastapi.Depends(form_pending_token)
-):
+def login_sso_submit(request: fastapi.Request, form: dict = fastapi.Depends(form_data)):
     """
-    Finish an SSO sign-in that Firebase refused in the browser.
+    Finish an SSO sign-in. The browser sends an idToken if Firebase signed them in,
+    or a pendingToken if it refused.
 
     Firebase allows one login per email, and refuses OIDC providers that don't
     mark emails as verified (Microsoft Entra) when the email already has another
@@ -123,6 +121,10 @@ def login_sso_refused(
 
     Anyone can call this, so only trust what Firebase says about the token.
     """
+    if form.get("idToken"):
+        return authentication(request, form["idToken"])
+
+    pending_token = form.get("pendingToken", "")
     data = sign_in_with_pending_token(pending_token)
     if data.get("needConfirmation"):
         email = data.get("email")

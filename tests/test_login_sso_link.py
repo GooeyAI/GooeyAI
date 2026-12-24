@@ -31,6 +31,12 @@ def test_sso_that_already_works_links_nothing(transactional_db):
     assert authentication.call_args.args[1] == "id-token"
 
 
+def test_id_token_signs_in_directly(transactional_db):
+    r, idp, authentication = _login([], form=dict(idToken="id-token"))
+    idp.assert_not_called()
+    assert authentication.call_args.args[1] == "id-token"
+
+
 @pytest.mark.parametrize(
     "email,provider",
     [
@@ -131,7 +137,7 @@ def test_new_sso_login_opens_the_existing_account(transactional_db):
         ),
     ):
         r = TestClient(app).post(
-            "/login/?next=/copilot/", data={"idToken": "x"}, follow_redirects=False
+            "/login/sso/?next=/copilot/", data={"idToken": "x"}, follow_redirects=False
         )
         assert r.status_code == 303, r.text
         assert r.headers["location"] == "/copilot/"
@@ -139,7 +145,7 @@ def test_new_sso_login_opens_the_existing_account(transactional_db):
         assert firebase_auth.authenticate_session(session) == owner
 
 
-def _login(firebase_replies, *, disabled=False):
+def _login(firebase_replies, *, disabled=False, form=FORM):
     old_login = mock.Mock(uid="uid-old", email=RCA, disabled=disabled)
     with (
         mock.patch.object(
@@ -153,7 +159,7 @@ def _login(firebase_replies, *, disabled=False):
         ) as authentication,
     ):
         r = TestClient(app).post(
-            "/login/sso/?next=/copilot/", data=FORM, follow_redirects=False
+            "/login/sso/?next=/copilot/", data=form, follow_redirects=False
         )
     return r, idp, authentication
 
