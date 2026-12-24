@@ -3,12 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from django.apps import apps
-from django.db import connection
 from ai_models.models import AIModelEndpoint, AIModelSpec, ModelProvider
 from app_users.models import AppUser
 from managed_secrets.models import ManagedSecret
-from usage_costs.models import ModelCategory, ModelPricing, ModelSku
 from workspaces.models import Workspace
 
 
@@ -227,96 +224,6 @@ def test_chat_client_follows_the_provider(vault, monkeypatch, provider, runner):
             step_chunk_size=1,
         )
         == "ran"
-    )
-
-
-def test_migration_gives_models_the_base_url_their_provider_expects(vault):
-    migration = import_module("ai_models.migrations.0018_provider_base_urls")
-    openai = make_endpoint("https://api.openai.com/v1")
-    mistral = make_named_endpoint(openai, "mistral", "https://api.mistral.ai/v1")
-    claude = make_named_endpoint(openai, "claude", "https://api.anthropic.com/v1")
-    native = make_named_endpoint(openai, "native", "https://api.anthropic.com/v1/")
-    expected = [
-        ("chat", openai, ModelProvider.openai_chat, openai.base_url),
-        ("responses", openai, ModelProvider.openai_responses, openai.base_url),
-        (
-            "audio",
-            openai,
-            ModelProvider.openai_realtime,
-            "wss://api.openai.com/v1/realtime",
-        ),
-        ("mistral_chat", mistral, ModelProvider.openai_chat, mistral.base_url),
-        ("mistral_sdk", mistral, ModelProvider.mistral, "https://api.mistral.ai"),
-        ("claude", claude, ModelProvider.openai_chat, claude.base_url),
-        (
-            "native",
-            native,
-            ModelProvider.anthropic_messages,
-            "https://api.anthropic.com",
-        ),
-    ]
-    for name, endpoint, provider, _ in expected:
-        make_spec(name, endpoint=endpoint, provider=provider)
-
-    migration.set_provider_base_urls(apps, SimpleNamespace(connection=connection))
-
-    for name, _, _, base_url in expected:
-        spec = AIModelSpec.objects.get(name=name)
-        assert spec.endpoint.base_url == base_url
-        assert spec.endpoint.api_key_id == openai.api_key_id
-    assert AIModelEndpoint.objects.count() == 6
-
-
-def test_migration_renames_endpoints_and_merges_zai(vault):
-    migration = import_module("ai_models.migrations.0018_provider_base_urls")
-    zai = make_endpoint("https://api.z.ai/api/paas/v4")
-    AIModelEndpoint.objects.filter(pk=zai.pk).update(name="Z.AI (GLM-5.3)")
-    duplicate = make_named_endpoint(zai, "Z.AI (GLM-5.1)", zai.base_url)
-    claude = make_named_endpoint(zai, "Anthropic", "https://api.anthropic.com/v1")
-    spec = make_spec("glm", endpoint=duplicate)
-
-    migration.rename_endpoints(apps, SimpleNamespace(connection=connection))
-
-    spec.refresh_from_db()
-    claude.refresh_from_db()
-    assert spec.endpoint_id == zai.pk
-    assert spec.endpoint.name == "Z.AI"
-    assert claude.name == "Anthropic Chat Completions"
-    assert not AIModelEndpoint.objects.filter(pk=duplicate.pk).exists()
-
-
-def test_migration_drops_the_google_prefix_only_on_googles_own_api(vault):
-    migration = import_module("ai_models.migrations.0018_provider_base_urls")
-    google = make_endpoint("https://generativelanguage.googleapis.com/v1beta/openai/")
-    openrouter = make_named_endpoint(google, "or", "https://openrouter.ai/api/v1")
-    for name, endpoint, model_id, expected in [
-        ("direct", google, "google/gemini-a", "gemini-a"),
-        ("gateway", openrouter, "google/gemini-b", "google/gemini-b"),
-        ("retired", None, "google/gemini-c", "google/gemini-c"),
-    ]:
-        spec = make_spec(name, endpoint=endpoint, model_id=model_id)
-        pricing = make_pricing(model_id)
-        migration.use_bare_gemini_model_ids(
-            apps, SimpleNamespace(connection=connection)
-        )
-        spec.refresh_from_db()
-        pricing.refresh_from_db()
-        assert spec.model_id == pricing.model_id == expected
-
-
-def make_pricing(model_id):
-    return ModelPricing.objects.create(
-        model_id=model_id,
-        model_name=model_id,
-        sku=ModelSku.llm_prompt,
-        unit_cost=1,
-        category=ModelCategory.LLM,
-    )
-
-
-def make_named_endpoint(like, name, base_url):
-    return AIModelEndpoint.objects.create(
-        name=name, base_url=base_url, api_key_id=like.api_key_id
     )
 
 

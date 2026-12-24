@@ -37,7 +37,7 @@ def manage_secrets_table(workspace: "Workspace", user: "AppUser"):
                 with gui.tag("th"):
                     gui.write("Name")
                 with gui.tag("th"):
-                    gui.write("Value")
+                    gui.write("Preview")
                 with gui.tag("th"):
                     gui.write("Created At")
                 with gui.tag("th"):
