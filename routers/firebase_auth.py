@@ -1,25 +1,30 @@
 from __future__ import annotations
 
 import datetime
+import json
 import traceback
 from time import time
 
 import fastapi
+import requests
 import sentry_sdk
 from django.utils import timezone
 from fastapi.responses import RedirectResponse
 from firebase_admin import auth
 from firebase_admin.exceptions import FirebaseError
 from furl import furl
+from loguru import logger
 from starlette.responses import PlainTextResponse
 
 import gooey_gui as gui
 from app_users.models import (
+    SSO_PROVIDER_EMAIL_DOMAINS,
     AppUser,
     FirebaseUserRefused,
     canonicalize_email,
     get_sso_provider_for_email,
     is_firebase_user_allowed,
+    is_sso_trusted_email,
 )
 from daras_ai_v2 import settings
 from daras_ai_v2.base import BasePageRequest
@@ -100,6 +105,116 @@ def login_sso(request: fastapi.Request):
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
+async def form_data(request: fastapi.Request) -> dict:
+    return dict(await request.form())
+
+
+@app.post("/login/sso/")
+def login_sso_submit(request: fastapi.Request, form: dict = fastapi.Depends(form_data)):
+    """
+    Finish an SSO sign-in. The browser sends an idToken if Firebase signed them in,
+    or a pendingToken if it refused.
+
+    Firebase allows one login per email, and refuses OIDC providers that don't
+    mark emails as verified (Microsoft Entra) when the email already has another
+    login (Google, email link, or created by us). So add the SSO provider to that
+    login ourselves, if the provider owns the email's domain.
+
+    Anyone can call this, so only trust what Firebase says about the token.
+    """
+    if form.get("idToken"):
+        return authentication(request, form["idToken"])
+
+    pending_token = form.get("pendingToken", "")
+    login_data = sign_in_with_idp(pending_token)
+    if login_data.get("needConfirmation"):
+        email = login_data.get("email")
+        if not is_sso_trusted_email(email, login_data.get("providerId")):
+            return sso_error_redirect(
+                request, f"{email} can't sign in with this organization."
+            )
+        existing_login = auth.get_user_by_email(email)
+        if existing_login.disabled:
+            return sso_error_redirect(
+                request, refused_account_login_error(existing_login)
+            )
+        login_data = link_sso_to_login(pending_token, existing_login)
+    id_token = login_data.get("idToken")
+    if not id_token:
+        return sso_error_redirect(request, "Something went wrong. Please try again.")
+    return authentication(request, id_token)
+
+
+def link_sso_to_login(pending_token: str, user: auth.UserRecord) -> dict:
+    """
+    Make the SSO provider the only way to sign in to an existing login, and sign in.
+    """
+    remove_sign_in_methods(user)
+    # sign in as the existing login, to prove to firebase that we may change it
+    login_data = sign_in_with_custom_token(user.uid)
+    id_token = login_data.get("idToken")
+    if not id_token:
+        return login_data
+    return sign_in_with_idp(pending_token, link_to_id_token=id_token)
+
+
+def remove_sign_in_methods(user: auth.UserRecord):
+    """
+    Anyone can create a login with an email they don't own, and wait for its owner
+    to sign in with SSO. So lock out everyone who could sign in to it before.
+    """
+    provider_ids = [info.provider_id for info in user.provider_data]
+    if provider_ids:
+        auth.update_user(user.uid, providers_to_delete=provider_ids)
+    auth.revoke_refresh_tokens(user.uid)
+
+
+def sign_in_with_custom_token(uid: str) -> dict:
+    """
+    Sign in as an existing login.
+    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithCustomToken
+    """
+    custom_token = auth.create_custom_token(uid).decode()
+    return call_firebase_auth_api("signInWithCustomToken", dict(token=custom_token))
+
+
+def sign_in_with_idp(
+    pending_token: str, *, link_to_id_token: str | None = None
+) -> dict:
+    """
+    Retry an SSO sign-in that Firebase refused. With link_to_id_token, add the SSO
+    provider to the login that token belongs to.
+    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
+    """
+    body = dict(pendingToken=pending_token, requestUri=settings.APP_BASE_URL)
+    if link_to_id_token:
+        body["idToken"] = link_to_id_token
+    return call_firebase_auth_api("signInWithIdp", body)
+
+
+def call_firebase_auth_api(method: str, body: dict) -> dict:
+    response = requests.post(
+        f"https://identitytoolkit.googleapis.com/v1/accounts:{method}",
+        params=dict(key=json.loads(settings.FIREBASE_CONFIG)["apiKey"]),
+        # the web api key only accepts requests from our own site
+        headers={"Referer": settings.APP_BASE_URL},
+        json=dict(returnSecureToken=True) | body,
+        timeout=30,
+    )
+    data = response.json()
+    if not response.ok:
+        logger.warning(f"{method} failed: {data.get('error', {}).get('message')}")
+    return data
+
+
+def sso_error_redirect(request: fastapi.Request, error: str) -> RedirectResponse:
+    request.session[LOGIN_ERROR_SESSION_KEY] = error
+    return RedirectResponse(
+        str(furl(get_route_path(login_sso), query_params=request.query_params)),
+        status_code=303,
+    )
+
+
 async def form_id_token(request: fastapi.Request):
     form = await request.form()
     return form.get("idToken", "")
@@ -153,10 +268,10 @@ def login_error_redirect(
     error = refused_account_login_error(user) or alias_email_login_error(
         user.uid, user.email
     )
-    if not error:
-        return None
-    request.session[LOGIN_ERROR_SESSION_KEY] = error
-    return str(furl(get_route_path(login), query_params=request.query_params))
+    if error:
+        request.session[LOGIN_ERROR_SESSION_KEY] = error
+        return str(furl(get_route_path(login), query_params=request.query_params))
+    return None
 
 
 def start_login_session(
@@ -189,21 +304,26 @@ def start_login_session(
 def sso_required_login_error(user: auth.UserRecord, decoded_claims: dict) -> str | None:
     """
     An email on a domain owned by an SSO provider may only sign in through that
-    provider, not Google, email link, etc. Checks the provider used for this
-    sign-in, since an account can have both Google and SSO linked.
+    provider, not Google, email link, etc. And an SSO provider may only sign in
+    emails on its own domains, even if Firebase says they are verified. Checks the
+    provider used for this sign-in, since an account can have both Google and SSO
+    linked.
     """
     if user.disabled:
         # refused_account_login_error has a message for these
         return None
+    sign_in_provider = decoded_claims["firebase"]["sign_in_provider"]
     sso_provider = get_sso_provider_for_email(user.email)
-    if not sso_provider:
+    if sign_in_provider == sso_provider:
         return None
-    if decoded_claims["firebase"]["sign_in_provider"] == sso_provider:
-        return None
-    return (
-        f"{user.email} must sign in via SSO. "
-        "Please choose your organization below to continue."
-    )
+    if sso_provider:
+        return (
+            f"{user.email} must sign in via SSO. "
+            "Please choose your organization below to continue."
+        )
+    if sign_in_provider in SSO_PROVIDER_EMAIL_DOMAINS:
+        return f"{user.email} can't sign in with this organization."
+    return None
 
 
 def refused_account_login_error(user: auth.UserRecord) -> str | None:
