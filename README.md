@@ -226,7 +226,8 @@ export MAGICK_HOME=/opt/homebrew
 ./manage.py sqlcreate | psql postgres
 # run migrations
 ./manage.py migrate
-# load the fixture (donwloaded by ./scripts/run-tests.sh)
+# download and load some example workflows
+wget -N https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/f0769d1a-ed38-11f0-96f2-02420a0001b0/fixture.json
 ./manage.py loaddata fixture.json
 # create a superuser to access admin
 ./manage.py createsuperuser
