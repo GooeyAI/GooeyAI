@@ -478,9 +478,7 @@ async def create_stt_llm_tts_session(
                 base_url=endpoint.base_url,
             )
 
-        case (
-            ModelProvider.openai_chat | ModelProvider.requesty | ModelProvider.fireworks
-        ):
+        case ModelProvider.openai_chat:
             from livekit.plugins import openai
 
             model_id = llm_model.model_id

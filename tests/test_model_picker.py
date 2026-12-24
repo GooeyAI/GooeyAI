@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock
+
 import ecocost
 import gooey_gui as gui
 from starlette.testclient import TestClient
@@ -177,18 +179,20 @@ def test_co2e_grams_per_million_output():
     assert co2e_grams_per_million_output(unknown) is None
 
 
-def test_options_survive_a_spec_without_an_estimate(transactional_db):
-    # a provider this code doesn't know, as rows written by a newer deploy can have
+def test_options_survive_a_failed_estimate(transactional_db, monkeypatch):
+    monkeypatch.setattr(
+        "usage_costs.eco.ecocost.estimate", MagicMock(side_effect=RuntimeError)
+    )
     AIModelSpec.objects.create(
         category=AIModelSpec.Categories.llm,
-        name="from_newer_code",
-        label="From newer code",
+        name="no_estimate",
+        label="No estimate",
         model_id="gpt-4o",
-        provider=999,
+        provider=ModelProvider.openai_chat,
     )
     r = client.post(get_route_path(llm_picker_options), json={"selected": None})
     assert r.status_code == 200
-    assert [(o["name"], o["co2e"]) for o in r.json()] == [("from_newer_code", None)]
+    assert [(o["name"], o["co2e"]) for o in r.json()] == [("no_estimate", None)]
 
 
 def test_llm_prices_per_million(transactional_db):
@@ -217,11 +221,23 @@ def test_llm_prices_per_million(transactional_db):
 def test_picker_groups_regions_by_label(transactional_db):
     for name, label, region, provider, is_deprecated in [
         ("flash", "Gemini Flash", "", ModelProvider.gemini, False),
-        ("flash_eu_de", "Gemini Flash", "eu-central-1", ModelProvider.requesty, False),
-        ("flash_eu_be", "Gemini Flash", "europe-west1", ModelProvider.requesty, False),
+        (
+            "flash_eu_de",
+            "Gemini Flash",
+            "eu-central-1",
+            ModelProvider.openai_chat,
+            False,
+        ),
+        (
+            "flash_eu_be",
+            "Gemini Flash",
+            "europe-west1",
+            ModelProvider.openai_chat,
+            False,
+        ),
         # synced but not turned on
-        ("flash_us", "Gemini Flash", "us-central1", ModelProvider.requesty, True),
-        ("glm_eu", "GLM 5.2", "eu", ModelProvider.requesty, False),
+        ("flash_us", "Gemini Flash", "us-central1", ModelProvider.openai_chat, True),
+        ("glm_eu", "GLM 5.2", "eu", ModelProvider.openai_chat, False),
         ("other", "Other", "", ModelProvider.openai_chat, False),
     ]:
         AIModelSpec.objects.create(

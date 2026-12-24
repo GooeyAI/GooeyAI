@@ -16,15 +16,22 @@ from usage_costs.admin import ModelPricingAdmin
 
 @admin.register(AIModelEndpoint)
 class AIModelEndpointAdmin(admin.ModelAdmin):
-    list_display = ["name", "base_url", "secret_name"]
+    list_display = ["name", "base_url", "secret_name", "ai_models"]
     list_select_related = ["api_key"]
     search_fields = ["name", "base_url"]
-    fields = ["name", "base_url", "api_key"]
+    fields = ["name", "base_url", "api_key", "ai_models"]
+    readonly_fields = ["ai_models"]
     autocomplete_fields = ["api_key"]
 
     @admin.display(description="API key")
     def secret_name(self, obj):
         return obj.api_key.name if obj.api_key_id else None
+
+    @admin.display(description="AI Models")
+    def ai_models(self, obj):
+        if not obj.pk:
+            return ""
+        return list_related_html_url(obj.models, show_add=False)
 
 
 llm_fields = [

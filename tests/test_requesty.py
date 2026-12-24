@@ -25,7 +25,7 @@ def test_regional_run_routes_bills_and_estimates(requesty_endpoint, monkeypatch)
         name="requesty_vertex_gemini_3_5_flash_eu",
         label="Gemini 3.5 Flash",
         model_id="vertex/gemini-3.5-flash@eu",
-        provider=ModelProvider.requesty,
+        provider=ModelProvider.openai_chat,
         endpoint=requesty_endpoint,
         region="eu-central-1",
         llm_is_thinking_model=True,
@@ -78,7 +78,7 @@ def test_requesty_claude_gets_no_vendor_workarounds(requesty_endpoint, monkeypat
         name="requesty_bedrock_claude_sonnet_5_eu_central_1",
         label="Claude Sonnet 5",
         model_id="bedrock/claude-sonnet-5@eu-central-1",
-        provider=ModelProvider.requesty,
+        provider=ModelProvider.openai_chat,
         endpoint=requesty_endpoint,
         creator=anthropic,
         region="eu-central-1",
@@ -148,7 +148,7 @@ def test_spec_rules_keep_regional_runs_safe(transactional_db):
         name="r",
         label="R",
         model_id="r",
-        provider=ModelProvider.requesty,
+        provider=ModelProvider.openai_chat,
         category=AIModelSpec.Categories.llm,
     )
     with pytest.raises(ValidationError, match="Select the endpoint"):

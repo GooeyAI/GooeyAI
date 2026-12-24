@@ -36,11 +36,10 @@ class ModelProvider(models.IntegerChoices):
     openai_chat = 1, "OpenAI Chat Completions"
     openai_realtime = 16, "OpenAI Realtime"
     openai_responses = 17, "OpenAI Responses"
-    requesty = 19, "Requesty"
+    litellm_responses = 18, "LiteLLM Responses"
     gemini = 2, "Gemini GenerateContent"
     anthropic_messages = 6, "Anthropic Messages"
     groq = 7, "Groq"
-    fireworks = 8, "Fireworks AI"
     mistral = 9, "Mistral AI"
     fal_ai = 11, "fal.ai"
     modal = 15, "Modal"
@@ -301,6 +300,9 @@ class AIModelSpec(models.Model):
     def __str__(self):
         return f"{self.label} ({self.model_id})"
 
+    def is_requesty_endpoint(self) -> bool:
+        return bool(self.endpoint) and is_requesty_url(self.endpoint.base_url)
+
     def is_openai_model(self):
         return self.creator and "openai" in self.creator.website_url
 
@@ -313,3 +315,7 @@ class AIModelSpec(models.Model):
         return "gemini" in self.model_id.lower() or (
             self.creator and "google" in self.creator.website_url
         )
+
+
+def is_requesty_url(base_url: str | None) -> bool:
+    return bool(base_url) and "requesty.ai" in base_url

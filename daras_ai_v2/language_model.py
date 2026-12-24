@@ -412,9 +412,7 @@ def _run_chat_model(
                 messages=messages,
                 tools=tools,
             )
-        case (
-            ModelProvider.openai_chat | ModelProvider.requesty | ModelProvider.fireworks
-        ):
+        case ModelProvider.openai_chat:
             return run_openai_chat(
                 model=model,
                 avoid_repetition=avoid_repetition,
@@ -431,7 +429,7 @@ def _run_chat_model(
                 stop_chunk_size=stop_chunk_size,
                 step_chunk_size=step_chunk_size,
             )
-        case ModelProvider.openai_responses:
+        case ModelProvider.openai_responses | ModelProvider.litellm_responses:
             return run_openai_responses(
                 model=model,
                 max_output_tokens=max_tokens,
@@ -680,7 +678,7 @@ def run_openai_chat(
             if (
                 "gemini" in model.name
                 and model.version < 3
-                and model.provider != ModelProvider.requesty
+                and not model.is_requesty_endpoint()
             ):
                 thinking_budget = re.thinking_budget
                 kwargs["extra_body"] = {
@@ -690,7 +688,7 @@ def run_openai_chat(
                         },
                     }
                 }
-            elif "claude" in model.name and model.provider != ModelProvider.requesty:
+            elif "claude" in model.name and not model.is_requesty_endpoint():
                 thinking_budget = re.thinking_budget
                 kwargs["extra_body"] = {
                     "thinking": {
@@ -748,7 +746,7 @@ def run_openai_chat(
     if temperature is not None:
         kwargs["temperature"] = temperature
 
-    if model.provider == ModelProvider.requesty:
+    if model.is_requesty_endpoint():
         _apply_requesty_options(kwargs, stream=stream)
 
     model_ids = model.model_id
@@ -887,7 +885,15 @@ def _get_responses_create(
     stream: bool,
     **kwargs,
 ):
-    responses_create = get_openai_client(model, spec=spec).responses.create
+    if spec.provider == ModelProvider.litellm_responses:
+        import litellm
+
+        endpoint = spec.endpoint
+        responses_create = litellm.responses
+        kwargs["api_key"] = endpoint.get_api_key()
+        kwargs["api_base"] = endpoint.base_url
+    else:
+        responses_create = get_openai_client(model, spec=spec).responses.create
 
     @wraps(responses_create)
     def wrapper():

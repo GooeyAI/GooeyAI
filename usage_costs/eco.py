@@ -18,7 +18,7 @@ from ecocost.loader import get_kb
 from ecocost.schema import Provider
 from sentry_sdk import capture_exception
 
-from ai_models.models import AIModelSpec, ModelProvider
+from ai_models.models import AIModelSpec, ModelProvider, is_requesty_url
 from ai_models.regions import Region
 from bots.models import SavedRun
 from gooey_gui.types.eco_label_props import (
@@ -99,15 +99,15 @@ def _estimate_run(tokens_by_model: dict, specs: dict) -> EcoCostProps:
         # ecocost includes cached reads in input_tokens.
         tokens["input_tokens"] += tokens["cached_input_tokens"]
         spec = specs.get(model_id) or {}
-        provider_enum = spec and ModelProvider(spec["provider"]).name
+        base_url = spec.get("endpoint__base_url")
         route = ecocost_route(
-            provider_enum=provider_enum,
+            is_aks=spec.get("provider") == ModelProvider.aks,
             model_id=model_id,
-            base_url=spec.get("endpoint__base_url") or None,
+            base_url=base_url,
             region=spec.get("region") or "",
         )
         estimates.append(
-            ecocost.estimate(ecocost_model(model_id, provider_enum), **route, **tokens)
+            ecocost.estimate(ecocost_model(model_id, base_url), **route, **tokens)
         )
 
     return EcoCostProps(
@@ -145,14 +145,17 @@ def _estimate_run(tokens_by_model: dict, specs: dict) -> EcoCostProps:
 def co2e_grams_per_million_output(llm: AIModelSpec) -> float | None:
     """Grams CO2e per 1M output tokens of `llm`; None when there's no estimate."""
     try:
-        provider_enum = ModelProvider(llm.provider).name
+        if llm.endpoint_id:
+            base_url = llm.endpoint.base_url
+        else:
+            base_url = None
         route = ecocost_route(
-            provider_enum=provider_enum,
+            is_aks=llm.provider == ModelProvider.aks,
             model_id=llm.model_id,
-            base_url=llm.endpoint.base_url if llm.endpoint_id else None,
+            base_url=base_url,
             region=llm.region,
         )
-        model = ecocost_model(llm.model_id, provider_enum)
+        model = ecocost_model(llm.model_id, base_url)
         estimate = ecocost.estimate(model, **route, output_tokens=1_000_000)
     except (
         ecocost.UnknownModelError,
@@ -167,22 +170,22 @@ def co2e_grams_per_million_output(llm: AIModelSpec) -> float | None:
     return estimate["carbon"]["value"]
 
 
-def ecocost_model(model_id: str, provider_enum: str | None) -> str:
+def ecocost_model(model_id: str, base_url: str | None) -> str:
     """The id ecocost knows: Requesty's bedrock/claude-sonnet-5@eu-central-1 is claude-sonnet-5."""
-    if provider_enum != "requesty":
+    if not is_requesty_url(base_url):
         return model_id
     return model_id.split("@", 1)[0].split("/", 1)[-1]
 
 
 def ecocost_route(
     *,
-    provider_enum: str | None,
+    is_aks: bool,
     model_id: str,
     base_url: str | None = None,
     region: str = "",
 ) -> dict[str, str]:
     """Keyword arguments for ``ecocost.estimate`` naming who serves the call."""
-    if provider_enum == "requesty":
+    if is_requesty_url(base_url):
         # the model runs at the host and region in its id, not at the router
         route = {}
         if model_id.startswith("vertex/"):
@@ -193,7 +196,7 @@ def ecocost_route(
         return route
     if base_url:
         return {"endpoint": base_url}
-    if provider_enum == "aks":  # Gooey's own Azure cluster; ecocost has no record
+    if is_aks:  # Gooey's own Azure cluster; ecocost has no record
         return {"provider": "unknown-us"}
     for prefix, provider in MODEL_PREFIX_TO_PROVIDER:
         if model_id.startswith(prefix):
