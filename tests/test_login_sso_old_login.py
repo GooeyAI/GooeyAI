@@ -1,8 +1,10 @@
+import json
 from time import time
 from unittest import mock
 
 import pytest
 from firebase_admin import auth
+from starlette.responses import PlainTextResponse
 from starlette.testclient import TestClient
 
 from app_users.models import AppUser
@@ -16,12 +18,20 @@ pytestmark = pytest.mark.skipif(
 
 RCA = "1234567@network.rca.ac.uk"
 CREDENTIAL = dict(providerId="oidc.rca", pendingToken="pending")
+FORM = dict(credential=json.dumps(CREDENTIAL))
+SIGNED_IN = dict(idToken="id-token")
 
 
-def test_old_login_is_deleted_when_sso_vouches_for_its_email(transactional_db):
-    r, delete_user = _clear_old_login(_conflict(RCA, "oidc.rca"))
-    assert r.status_code == 200, r.text
+def test_old_login_is_deleted_and_sso_retried(transactional_db):
+    r, delete_user, authentication = _login([_conflict(RCA, "oidc.rca"), SIGNED_IN])
     delete_user.assert_called_once_with("uid-old")
+    assert authentication.call_args.args[1] == "id-token"
+
+
+def test_sso_that_already_works_deletes_nothing(transactional_db):
+    r, delete_user, authentication = _login([SIGNED_IN])
+    delete_user.assert_not_called()
+    assert authentication.call_args.args[1] == "id-token"
 
 
 @pytest.mark.parametrize(
@@ -38,36 +48,44 @@ def test_old_login_is_deleted_when_sso_vouches_for_its_email(transactional_db):
 def test_old_login_is_kept_if_provider_does_not_own_the_email(
     transactional_db, email, provider
 ):
-    r, delete_user = _clear_old_login(_conflict(email, provider))
-    assert r.status_code == 403, r.text
+    r, delete_user, authentication = _login([_conflict(email, provider)])
+    _assert_error(r, authentication)
     delete_user.assert_not_called()
 
 
 def test_old_login_is_kept_if_firebase_refuses_the_credential(transactional_db):
-    r, delete_user = _clear_old_login(dict(error={}), ok=False)
-    assert r.status_code == 401, r.text
-    delete_user.assert_not_called()
-
-
-def test_old_login_is_kept_if_sso_already_works(transactional_db):
-    r, delete_user = _clear_old_login(dict(email=RCA, providerId="oidc.rca"))
-    assert r.status_code == 200, r.text
+    r, delete_user, authentication = _login([dict(error=dict(message="INVALID"))])
+    _assert_error(r, authentication)
     delete_user.assert_not_called()
 
 
 def test_disabled_login_is_kept(transactional_db):
-    r, delete_user = _clear_old_login(_conflict(RCA, "oidc.rca"), disabled=True)
-    assert r.status_code == 403, r.text
-    assert "disabled" in r.json()["error"]
+    r, delete_user, authentication = _login([_conflict(RCA, "oidc.rca")], disabled=True)
+    _assert_error(r, authentication)
     delete_user.assert_not_called()
 
 
 def test_old_login_already_gone(transactional_db):
-    with mock.patch.object(
-        firebase_auth.auth, "delete_user", side_effect=auth.UserNotFoundError("gone")
-    ):
-        r = _post(_conflict(RCA, "oidc.rca"))
-    assert r.status_code == 200, r.text
+    r, delete_user, authentication = _login(
+        [_conflict(RCA, "oidc.rca"), SIGNED_IN],
+        delete_error=auth.UserNotFoundError("gone"),
+    )
+    authentication.assert_called_once()
+
+
+def test_failed_retry_shows_an_error(transactional_db):
+    r, delete_user, authentication = _login([_conflict(RCA, "oidc.rca")] * 2)
+    _assert_error(r, authentication)
+    delete_user.assert_called_once()
+
+
+def test_error_is_shown_on_the_sso_page(transactional_db):
+    client = TestClient(app)
+    with mock.patch.object(firebase_auth, "sign_in_with_idp", return_value={}):
+        r = client.post("/login/sso/?next=/copilot/", data=FORM)
+    assert r.url.path == "/login/sso/"
+    assert "Something went wrong. Please try again." in r.text
+    assert "Something went wrong" not in client.get("/login/sso/").text
 
 
 def test_credential_is_sent_to_firebase():
@@ -75,9 +93,9 @@ def test_credential_is_sent_to_firebase():
         mock.patch.object(firebase_auth.settings, "FIREBASE_CONFIG", '{"apiKey": "k"}'),
         mock.patch.object(firebase_auth.requests, "post") as post,
     ):
-        firebase_auth.verify_idp_credential(CREDENTIAL)
+        firebase_auth.sign_in_with_idp(CREDENTIAL)
         assert post.call_args.kwargs["json"]["pendingToken"] == "pending"
-        firebase_auth.verify_idp_credential(
+        firebase_auth.sign_in_with_idp(
             dict(providerId="oidc.rca", oauthIdToken="a+b", nonce="n")
         )
         assert (
@@ -124,24 +142,32 @@ def test_anonymous_visitor_signs_in_to_their_existing_account(transactional_db):
     assert anon.is_anonymous and anon.uid == "uid-new-merged"
 
 
-def _clear_old_login(data, *, ok=True, disabled=False):
-    with mock.patch.object(firebase_auth.auth, "delete_user") as delete_user:
-        return _post(data, ok=ok, disabled=disabled), delete_user
-
-
-def _post(data, *, ok=True, disabled=False):
+def _login(firebase_replies, *, disabled=False, delete_error=None):
     old_login = mock.Mock(uid="uid-old", email=RCA, disabled=disabled)
-    response = mock.Mock(ok=ok, status_code=200 if ok else 400)
-    response.json.return_value = data
     with (
         mock.patch.object(
-            firebase_auth, "verify_idp_credential", return_value=response
+            firebase_auth, "sign_in_with_idp", side_effect=firebase_replies
         ),
         mock.patch.object(
             firebase_auth.auth, "get_user_by_email", return_value=old_login
         ),
+        mock.patch.object(
+            firebase_auth.auth, "delete_user", side_effect=delete_error
+        ) as delete_user,
+        mock.patch.object(
+            firebase_auth, "authentication", return_value=PlainTextResponse("ok")
+        ) as authentication,
     ):
-        return TestClient(app).post("/__/login/sso/clear-old-login/", json=CREDENTIAL)
+        r = TestClient(app).post(
+            "/login/sso/?next=/copilot/", data=FORM, follow_redirects=False
+        )
+    return r, delete_user, authentication
+
+
+def _assert_error(r, authentication):
+    authentication.assert_not_called()
+    assert r.status_code == 303, r.text
+    assert r.headers["location"] == "/login/sso/?next=%2Fcopilot%2F"
 
 
 def _conflict(email, provider):

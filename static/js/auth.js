@@ -46,6 +46,9 @@ async function initFirebaseUi(containerSelector, signInOptions) {
         // Hide the loader.
         const spinner = document.getElementById("firebaseui-spinner");
         if (spinner) spinner.style.display = "none";
+        // show the SSO button along with the others, so it doesn't jump
+        const sso = document.getElementById("sso-auth-container");
+        if (sso) sso.hidden = false;
       },
     },
     signInOptions,

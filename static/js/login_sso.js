@@ -9,71 +9,50 @@
 })();
 
 async function signInWithSso(providerId) {
-  try {
-    const { result, credential } = await openSsoPopup(providerId);
-    if (result) {
-      await handleAuthResult(result);
-    } else {
-      await signInWithSsoCredential(credential);
-    }
-  } catch (e) {
-    // they closed the popup, or opened another one
-    if (
-      e.code === "auth/popup-closed-by-user" ||
-      e.code === "auth/cancelled-popup-request"
-    ) {
-      return;
-    }
-    console.error(e);
-    showSsoError(e.message);
-  }
-}
-
-async function openSsoPopup(providerId) {
   const provider = providerId.startsWith("saml.")
     ? new firebase.auth.SAMLAuthProvider(providerId)
     : new firebase.auth.OAuthProvider(providerId);
   const { currentUser } = firebase.auth();
+  let result;
   try {
-    // upgrade the anonymous user to a permanent account
     if (currentUser) {
-      return { result: await currentUser.linkWithPopup(provider) };
+      // upgrade the anonymous user to a permanent account
+      result = await currentUser.linkWithPopup(provider);
+    } else {
+      result = await firebase.auth().signInWithPopup(provider);
     }
-    return { result: await firebase.auth().signInWithPopup(provider) };
   } catch (e) {
-    // they signed in, but this SSO login or its email already has an account
-    if (e.credential) return { credential: e.credential };
-    throw e;
+    // they signed in, but their email or SSO login already has an account:
+    // the server takes it from here
+    if (e.credential) submitSsoCredential(e.credential);
+    else showSsoError(e);
+    return;
   }
+  await handleAuthResult(result);
 }
 
-async function signInWithSsoCredential(credential) {
-  try {
-    await handleCredential(credential);
-  } catch (e) {
-    if (e.code !== "auth/account-exists-with-different-credential") throw e;
-    // firebase refuses SSO if the email has another login, so clear that & retry
-    await clearOldLogin(credential);
-    await handleCredential(credential);
+function submitSsoCredential(credential) {
+  showLoginProgress();
+  const form = document.body.appendChild(document.createElement("form"));
+  const input = form.appendChild(document.createElement("input"));
+  form.method = "POST";
+  form.action = "/login/sso/" + window.location.search;
+  input.type = "hidden";
+  input.name = "credential";
+  input.value = JSON.stringify(credential.toJSON());
+  form.submit();
+}
+
+function showSsoError(e) {
+  // they closed the popup, or opened another one
+  if (
+    e.code === "auth/popup-closed-by-user" ||
+    e.code === "auth/cancelled-popup-request"
+  ) {
+    return;
   }
-}
-
-async function clearOldLogin(credential) {
-  const response = await fetch("/__/login/sso/clear-old-login/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credential.toJSON()),
-  });
-  if (response.ok) return;
-  const { error } = await response.json().catch(() => ({}));
-  throw new Error(error || "Something went wrong.");
-}
-
-function showSsoError(message) {
-  const container = document.getElementById("login-sso");
-  container.innerHTML = `
-    <div class="alert alert-danger" role="alert"></div>
-    <a href="">Try again</a>
-  `;
-  container.querySelector(".alert").textContent = message;
+  console.error(e);
+  const alert = document.getElementById("login-sso-error");
+  alert.textContent = e.message;
+  alert.hidden = false;
 }
