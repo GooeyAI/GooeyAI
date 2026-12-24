@@ -150,7 +150,11 @@ def sign_in_with_pending_token(
     Retry a sign-in that Firebase refused, optionally adding it to an existing login.
     https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
     """
-    body = dict(requestUri="http://localhost", pendingToken=pending_token)
+    body = dict(
+        pendingToken=pending_token,
+        # required by the api, but unused: there's no redirect when retrying a sign-in
+        requestUri="http://localhost",
+    )
     if link_to_uid:
         custom_token = auth.create_custom_token(link_to_uid).decode()
         login = call_firebase_auth_api(
@@ -238,10 +242,10 @@ def login_error_redirect(
     error = refused_account_login_error(user) or alias_email_login_error(
         user.uid, user.email
     )
-    if not error:
-        return None
-    request.session[LOGIN_ERROR_SESSION_KEY] = error
-    return str(furl(get_route_path(login), query_params=request.query_params))
+    if error:
+        request.session[LOGIN_ERROR_SESSION_KEY] = error
+        return str(furl(get_route_path(login), query_params=request.query_params))
+    return None
 
 
 def start_login_session(
