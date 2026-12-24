@@ -91,9 +91,12 @@ def test_chat_sends_and_bills_the_stored_model_id(
 ):
     import json
 
-    import httpx
+    from openai import _base_client
+
     from daras_ai_v2.language_model import _get_chat_completions_create
 
+    # httpx, or httpx2 in newer versions of openai
+    httpx = import_module(_base_client.URL.__module__.split(".")[0])
     send = MagicMock(
         return_value=httpx.Response(200, json={"model": model_id, "choices": []})
     )
@@ -264,8 +267,26 @@ def test_migration_gives_models_the_base_url_their_provider_expects(vault):
     assert AIModelEndpoint.objects.count() == 6
 
 
+def test_migration_renames_endpoints_and_merges_zai(vault):
+    migration = import_module("ai_models.migrations.0018_provider_base_urls")
+    zai = make_endpoint("https://api.z.ai/api/paas/v4")
+    AIModelEndpoint.objects.filter(pk=zai.pk).update(name="Z.AI (GLM-5.3)")
+    duplicate = make_named_endpoint(zai, "Z.AI (GLM-5.1)", zai.base_url)
+    claude = make_named_endpoint(zai, "Anthropic", "https://api.anthropic.com/v1")
+    spec = make_spec("glm", endpoint=duplicate)
+
+    migration.rename_endpoints(apps, SimpleNamespace(connection=connection))
+
+    spec.refresh_from_db()
+    claude.refresh_from_db()
+    assert spec.endpoint_id == zai.pk
+    assert spec.endpoint.name == "Z.AI"
+    assert claude.name == "Anthropic Chat Completions"
+    assert not AIModelEndpoint.objects.filter(pk=duplicate.pk).exists()
+
+
 def test_migration_drops_the_google_prefix_only_on_googles_own_api(vault):
-    migration = import_module("ai_models.migrations.0019_bare_gemini_model_ids")
+    migration = import_module("ai_models.migrations.0018_provider_base_urls")
     google = make_endpoint("https://generativelanguage.googleapis.com/v1beta/openai/")
     openrouter = make_named_endpoint(google, "or", "https://openrouter.ai/api/v1")
     for name, endpoint, model_id, expected in [

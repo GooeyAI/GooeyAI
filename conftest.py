@@ -34,7 +34,8 @@ def db_fixtures(transactional_db):
     from django.core.management import call_command
 
     print("Loading fixtures from fixture.json")
-    call_command("loaddata", "fixture.json")
+    # the hosted fixture can be older than the models and have fields since removed
+    call_command("loaddata", "fixture.json", ignorenonexistent=True)
 
 
 @pytest.fixture
