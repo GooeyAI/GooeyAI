@@ -4,7 +4,7 @@ import ecocost
 import gooey_gui as gui
 from starlette.testclient import TestClient
 
-from ai_models.models import AIModelCreator, AIModelSpec, ModelProvider
+from ai_models.models import AIModelEndpoint, AIModelCreator, AIModelSpec, ModelProvider
 from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.language_model_settings_widgets import (
     _llm_prices_per_million,
@@ -193,6 +193,25 @@ def test_options_survive_a_failed_estimate(transactional_db, monkeypatch):
     r = client.post(get_route_path(llm_picker_options), json={"selected": None})
     assert r.status_code == 200
     assert [(o["name"], o["co2e"]) for o in r.json()] == [("no_estimate", None)]
+
+
+def test_picker_loads_endpoints_with_the_models(
+    transactional_db, django_assert_num_queries
+):
+    AIModelSpec.objects.all().delete()
+    endpoint = AIModelEndpoint.objects.create(
+        name="shared", base_url="https://api.openai.com/v1"
+    )
+    for i in range(9):
+        AIModelSpec.objects.create(
+            name=f"shared_{i}",
+            label=f"Shared {i}",
+            model_id=f"shared-{i}",
+            category=AIModelSpec.Categories.llm,
+            endpoint=endpoint,
+        )
+    with django_assert_num_queries(2):  # the models and their prices
+        assert len(llm_picker_options(selected=None)) == 9
 
 
 def test_llm_prices_per_million(transactional_db):

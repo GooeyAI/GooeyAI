@@ -2,7 +2,9 @@ from unittest.mock import Mock
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.db.models.deletion import ProtectedError
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -17,14 +19,7 @@ pytestmark = pytest.mark.django_db
 def test_endpoint_admin_links_existing_secret_without_vault_access(
     admin_client, settings, monkeypatch
 ):
-    settings.MIDDLEWARE = [
-        mw for mw in settings.MIDDLEWARE if not mw.startswith("silk.")
-    ]
-    settings.STORAGES = settings.STORAGES | {
-        "staticfiles": {
-            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
-        }
-    }
+    use_plain_admin(settings)
     vault = Mock(side_effect=AssertionError("Admin should never access the vault"))
     monkeypatch.setattr("managed_secrets.models._get_az_secret_client", vault)
     owner = AppUser.objects.create(uid="owner", is_anonymous=False)
@@ -70,6 +65,32 @@ def test_endpoint_admin_links_existing_secret_without_vault_access(
     vault.assert_not_called()
 
 
+def test_endpoint_admin_does_not_count_models_per_endpoint(admin_client, settings):
+    use_plain_admin(settings)
+    for i in range(4):
+        endpoint = AIModelEndpoint.objects.create(
+            name=f"endpoint {i}", base_url="https://example.org/v1"
+        )
+        for j in range(i):
+            AIModelSpec.objects.create(
+                name=f"model_{i}_{j}",
+                label="Model",
+                model_id="test",
+                category=AIModelSpec.Categories.llm,
+                endpoint=endpoint,
+            )
+
+    with CaptureQueriesContext(connection) as queries:
+        page = admin_client.get(reverse("admin:ai_models_aimodelendpoint_changelist"))
+    for label in ["0 AI Model Specs", "1 AI Model Spec", "2 AI Model Specs"]:
+        assert label in page.content.decode()
+    # a separate count per endpoint would select from the models table itself
+    assert not [q for q in queries if 'FROM "ai_models_aimodelspec"' in q["sql"]]
+
+    url = reverse("admin:ai_models_aimodelendpoint_change", args=[endpoint.pk])
+    assert "3 AI Model Specs" in admin_client.get(url).content.decode()
+
+
 def test_spec_keeps_legacy_credentials_during_rollout():
     spec = AIModelSpec.objects.create(
         name="old",
@@ -99,6 +120,17 @@ def test_endpoint_accepts_websocket_urls_and_rejects_malformed_ones():
     AIModelEndpoint(name="ws", base_url="wss://example.org/v1/realtime").full_clean()
     with pytest.raises(ValidationError):
         AIModelEndpoint(name="bad", base_url="https://example.org:invalid").full_clean()
+
+
+def use_plain_admin(settings):
+    settings.MIDDLEWARE = [
+        mw for mw in settings.MIDDLEWARE if not mw.startswith("silk.")
+    ]
+    settings.STORAGES = settings.STORAGES | {
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
+        }
+    }
 
 
 def make_secret(workspace, name):

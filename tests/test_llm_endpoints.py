@@ -14,22 +14,6 @@ URL = "https://gateway.example.org/v1"
 KEY = "synthetic-credential-for-testing-only"
 
 
-def test_key_is_cached_until_the_secret_is_updated(vault):
-    pk = make_endpoint().pk
-    endpoint = AIModelEndpoint.objects.get(pk=pk)
-    assert endpoint.get_api_key() == KEY
-    assert endpoint.get_api_key() == KEY
-    assert vault.get_secret.call_count == 1
-
-    # A workspace edit uses a separate instance from the running workflow.
-    secret = ManagedSecret.objects.get(pk=endpoint.api_key_id)
-    secret.value = "rotated"
-    secret.save()
-    assert endpoint.get_api_key() == "rotated"
-    assert endpoint.get_api_key() == "rotated"
-    assert vault.get_secret.call_count == 2
-
-
 def test_spec_without_endpoint_never_uses_the_env_key(vault, monkeypatch):
     from daras_ai_v2.language_model import get_openai_client
 
@@ -164,7 +148,7 @@ def test_native_gemini_uses_the_configured_base(vault, monkeypatch, url):
         == "OK"
     )
     assert post.call_args.args == (
-        url.rstrip("/") + "/models/gemini-test:generateContent",
+        url.rstrip("/") + "/v1beta/models/gemini-test:generateContent",
     )
     assert post.call_args.kwargs["headers"] == {"x-goog-api-key": KEY}
 

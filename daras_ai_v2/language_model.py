@@ -1522,7 +1522,7 @@ def _call_gemini_api(
     body = {"contents": contents, "generation_config": generation_config}
     endpoint = spec.endpoint
     r = requests.post(
-        (furl(endpoint.base_url) / f"models/{model_id}:generateContent").url,
+        (furl(endpoint.base_url) / f"v1beta/models/{model_id}:generateContent").url,
         headers={"x-goog-api-key": endpoint.get_api_key()},
         json=body,
     )

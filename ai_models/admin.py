@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin
 from django.db import models
+from django.db.models import Count
 from django.utils.safestring import mark_safe
 
 from ai_models.models import (
@@ -23,6 +24,9 @@ class AIModelEndpointAdmin(admin.ModelAdmin):
     readonly_fields = ["ai_models"]
     autocomplete_fields = ["api_key"]
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(model_count=Count("models"))
+
     @admin.display(description="API key")
     def secret_name(self, obj):
         return obj.api_key.name if obj.api_key_id else None
@@ -31,7 +35,7 @@ class AIModelEndpointAdmin(admin.ModelAdmin):
     def ai_models(self, obj):
         if not obj.pk:
             return ""
-        return list_related_html_url(obj.models, show_add=False)
+        return list_related_html_url(obj.models, show_add=False, count=obj.model_count)
 
 
 llm_fields = [
