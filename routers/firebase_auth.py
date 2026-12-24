@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import datetime
+import json
 import traceback
 from time import time
 
 import fastapi
+import requests
 import sentry_sdk
 from django.utils import timezone
 from fastapi.responses import RedirectResponse
 from firebase_admin import auth
 from firebase_admin.exceptions import FirebaseError
 from furl import furl
-from starlette.responses import PlainTextResponse
+from loguru import logger
+from starlette.responses import JSONResponse, PlainTextResponse
 
 import gooey_gui as gui
 from app_users.models import (
@@ -20,10 +23,12 @@ from app_users.models import (
     canonicalize_email,
     get_sso_provider_for_email,
     is_firebase_user_allowed,
+    is_sso_trusted_email,
 )
 from daras_ai_v2 import settings
 from daras_ai_v2.base import BasePageRequest
 from daras_ai_v2.fastapi_tricks import (
+    fastapi_request_json,
     get_route_path,
     resolve_url,
 )
@@ -98,6 +103,72 @@ def login_sso(request: fastapi.Request):
         "login_error": request.session.pop(LOGIN_ERROR_SESSION_KEY, None),
     }
     return templates.TemplateResponse("login_sso.html", context=context)
+
+
+@app.post("/__/login/sso/clear-old-login/")
+def clear_old_login_for_sso(credential: dict = fastapi_request_json):
+    """
+    Firebase allows one login per email, and refuses SSO when the email already
+    has another one (Google, email link, or created by us), because our SSO
+    providers don't mark emails as verified. So when that happens, delete the old
+    login, and the page can retry. The AppUser is kept: it's matched by email.
+
+    Anyone can call this, so only trust what Firebase says about the credential.
+    """
+    response = verify_idp_credential(credential)
+    if not response.ok:
+        logger.warning(f"sso credential refused: {response.status_code}")
+        return JSONResponse(dict(error="Invalid credential"), status_code=401)
+    data = response.json()
+    if not data.get("needConfirmation"):
+        return JSONResponse({})
+
+    email = data.get("email")
+    provider_id = data.get("providerId")
+    if not is_sso_trusted_email(email, provider_id):
+        return JSONResponse(
+            dict(error=f"{email} can't sign in with this organization."),
+            status_code=403,
+        )
+    try:
+        old_login = auth.get_user_by_email(email)
+        if old_login.disabled:
+            # deleting it would let a disabled user back in
+            return JSONResponse(
+                dict(error=refused_account_login_error(old_login)), status_code=403
+            )
+        logger.info(f"deleting firebase login {old_login.uid}, for {provider_id}")
+        auth.delete_user(old_login.uid)
+    except auth.UserNotFoundError:
+        pass
+    return JSONResponse({})
+
+
+def verify_idp_credential(credential: dict) -> requests.Response:
+    """
+    Ask Firebase who a credential from its JS SDK (credential.toJSON()) belongs to.
+    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
+    """
+    body = dict(requestUri="http://localhost", returnSecureToken=True)
+    if credential.get("pendingToken"):
+        body["pendingToken"] = credential["pendingToken"]
+    else:
+        params = dict(
+            providerId=credential.get("providerId"),
+            id_token=credential.get("oauthIdToken"),
+            access_token=credential.get("oauthAccessToken"),
+            nonce=credential.get("nonce"),
+        )
+        params = {k: v for k, v in params.items() if v}
+        body["postBody"] = furl(query_params=params).querystr
+    return requests.post(
+        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp",
+        params=dict(key=json.loads(settings.FIREBASE_CONFIG)["apiKey"]),
+        # the web api key only accepts requests from our own site
+        headers={"Referer": settings.APP_BASE_URL},
+        json=body,
+        timeout=30,
+    )
 
 
 async def form_id_token(request: fastapi.Request):
@@ -177,7 +248,15 @@ def start_login_session(
     try:
         existing_user = AppUser.objects.get(uid=user.uid)
         if existing_user.is_anonymous:
-            existing_user.copy_from_firebase_user(user)
+            owner = AppUser.objects.find_same_inbox(user.email)
+            if owner:
+                # they already have an account, whose firebase login is gone. Give up
+                # the anonymous user's uid, so this login finds that account by email
+                existing_user.uid = f"{user.uid}-merged"
+                existing_user.save(update_fields=["uid"])
+                existing_user = owner
+            else:
+                existing_user.copy_from_firebase_user(user)
     except AppUser.DoesNotExist:
         pass
     else:

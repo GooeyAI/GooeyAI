@@ -4,33 +4,56 @@
 
 {% block head %}
     <meta name="description" content="Sign in for incredible Open source, shared AI workflows."/>
-    <link type="text/css" rel="stylesheet" href="https://www.gstatic.com/firebasejs/ui/6.0.2/firebase-ui-auth.css"/>
     <style>
-        [data-provider-id="oidc.rca"] .firebaseui-idp-icon {
-            transform: scale(2);
+        .sso-button {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            width: 220px;
+            min-height: 40px;
+            margin: 0 auto 15px;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 2px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+            color: #fff;
+            font-size: 14px;
+            text-align: left;
         }
-        [data-provider-id="oidc.rca"] .firebaseui-idp-text-long {
-            white-space: pre-line;
+        .sso-button:disabled {
+            opacity: 0.6;
+        }
+        .sso-button img {
+            width: 18px;
+            height: 18px;
+            object-fit: contain;
         }
     </style>
 {% endblock %}
 
 {% block content %}
-    <div data-replace-login-spinner style="text-align: center; padding: 2rem">
+    <div id="login-sso" data-replace-login-spinner style="text-align: center; padding: 2rem">
         <h3>Choose your Enterprise</h3>
         {% if login_error %}
             <div class="alert alert-danger" role="alert">{{ login_error }}</div>
         {% endif %}
-        <div id="firebaseui-spinner">
-            <h4 style="padding: 1rem">Loading...</h4>
-        </div>
         <div style="padding: 1rem">
-            <div id="firebaseui-auth-sso-container"></div>
+            <button type="button" class="sso-button" data-sso-provider="saml.remitly"
+                    style="background-color: #212e62" disabled>
+                <img alt=""
+                     src="https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/804efa38-faa2-11f0-8dbd-02420a00015d/Remitly%20Dark%20Symbol%20SVG.png">
+                <span>Sign in with Remitly</span>
+            </button>
+            <button type="button" class="sso-button" data-sso-provider="oidc.rca"
+                    style="background-color: #022b87" disabled>
+                <img alt="" style="transform: scale(2)"
+                     src="https://storage.googleapis.com/dara-c1b52.appspot.com/daras_ai/media/f9ec46a4-f199-11f1-b71d-02420a0001ea/RCA.jpg">
+                <span>Sign in with<br>Royal College of Art</span>
+            </button>
         </div>
         <div>
             Return to <a href="{{ login_url }}">Login</a>.
         </div>
     </div>
-    <script src="https://www.gstatic.com/firebasejs/ui/6.0.2/firebase-ui-auth.js"></script>
-    <script src="/static/js/login_sso.js?v=2"></script>
+    <script src="/static/js/login_sso.js?v=3"></script>
 {% endblock %}
