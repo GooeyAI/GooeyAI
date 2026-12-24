@@ -126,10 +126,7 @@ def login_sso_submit(request: fastapi.Request, form: dict = fastapi.Depends(form
         return authentication(request, form["idToken"])
 
     pending_token = form.get("pendingToken", "")
-    login_data = call_firebase_auth_api(
-        "signInWithIdp",
-        dict(pendingToken=pending_token, requestUri=settings.APP_BASE_URL),
-    )
+    login_data = sign_in_with_idp(pending_token)
     if login_data.get("needConfirmation"):
         email = login_data.get("email")
         if not is_sso_trusted_email(email, login_data.get("providerId")):
@@ -149,29 +146,15 @@ def login_sso_submit(request: fastapi.Request, form: dict = fastapi.Depends(form
 
 
 def link_sso_to_login(pending_token: str, user: auth.UserRecord) -> dict:
-    """
-    Add the SSO provider to an existing login, and sign in to it.
-    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
-    """
+    """Add the SSO provider to an existing login, and sign in to it."""
     if not user.email_verified:
         remove_sign_in_methods(user)
     # sign in as the existing login, to prove to firebase that we may change it
-    custom_token = auth.create_custom_token(user.uid).decode()
-    login_data = call_firebase_auth_api(
-        "signInWithCustomToken", dict(token=custom_token)
-    )
+    login_data = sign_in_with_custom_token(user.uid)
     id_token = login_data.get("idToken")
     if not id_token:
         return login_data
-    # sending both tokens adds the SSO provider to that login
-    return call_firebase_auth_api(
-        "signInWithIdp",
-        dict(
-            pendingToken=pending_token,
-            idToken=id_token,
-            requestUri=settings.APP_BASE_URL,
-        ),
-    )
+    return sign_in_with_idp(pending_token, link_to_id_token=id_token)
 
 
 def remove_sign_in_methods(user: auth.UserRecord):
@@ -183,6 +166,29 @@ def remove_sign_in_methods(user: auth.UserRecord):
     if provider_ids:
         auth.update_user(user.uid, providers_to_delete=provider_ids)
     auth.revoke_refresh_tokens(user.uid)
+
+
+def sign_in_with_custom_token(uid: str) -> dict:
+    """
+    Sign in as an existing login.
+    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithCustomToken
+    """
+    custom_token = auth.create_custom_token(uid).decode()
+    return call_firebase_auth_api("signInWithCustomToken", dict(token=custom_token))
+
+
+def sign_in_with_idp(
+    pending_token: str, *, link_to_id_token: str | None = None
+) -> dict:
+    """
+    Retry an SSO sign-in that Firebase refused. With link_to_id_token, add the SSO
+    provider to the login that token belongs to.
+    https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithIdp
+    """
+    body = dict(pendingToken=pending_token, requestUri=settings.APP_BASE_URL)
+    if link_to_id_token:
+        body["idToken"] = link_to_id_token
+    return call_firebase_auth_api("signInWithIdp", body)
 
 
 def call_firebase_auth_api(method: str, body: dict) -> dict:
