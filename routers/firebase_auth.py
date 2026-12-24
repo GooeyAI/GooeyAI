@@ -35,6 +35,7 @@ from routers.custom_api_router import CustomAPIRouter
 FIREBASE_SESSION_COOKIE = "firebase_session"
 ANONYMOUS_USER_COOKIE = "anonymous_user"
 LOGIN_ERROR_SESSION_KEY = "login_error"
+SSO_LINK_UID_SESSION_KEY = "sso_link_uid"
 
 
 app = CustomAPIRouter()
@@ -97,6 +98,9 @@ def login_sso(request: fastapi.Request):
         "login_url": login_url,
         "login_error": request.session.pop(LOGIN_ERROR_SESSION_KEY, None),
     }
+    # one-time, so the next person on a shared computer can't link their SSO to it
+    if link_uid := request.session.pop(SSO_LINK_UID_SESSION_KEY, None):
+        context["sso_link_token"] = auth.create_custom_token(link_uid).decode()
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
@@ -149,6 +153,8 @@ def login_error_redirect(
     error = sso_required_login_error(user, decoded_claims)
     if error:
         request.session[LOGIN_ERROR_SESSION_KEY] = error
+        if can_link_sso(user):
+            request.session[SSO_LINK_UID_SESSION_KEY] = user.uid
         return str(furl(get_route_path(login_sso), query_params=request.query_params))
     error = refused_account_login_error(user) or alias_email_login_error(
         user.uid, user.email
@@ -177,7 +183,17 @@ def start_login_session(
     try:
         existing_user = AppUser.objects.get(uid=user.uid)
         if existing_user.is_anonymous:
-            existing_user.copy_from_firebase_user(user)
+            owner = AppUser.objects.find_same_inbox(user.email)
+            if owner:
+                # they already have an account, whose firebase login is gone. Give
+                # up the anonymous user's uid, so that this login (and what they
+                # ran anonymously) resolves to that account by email instead
+                # (see get_or_create_from_uid)
+                existing_user.uid = f"{user.uid}-merged"
+                existing_user.save(update_fields=["uid"])
+                existing_user = owner
+            else:
+                existing_user.copy_from_firebase_user(user)
     except AppUser.DoesNotExist:
         pass
     else:
@@ -204,6 +220,21 @@ def sso_required_login_error(user: auth.UserRecord, decoded_claims: dict) -> str
         f"{user.email} must sign in via SSO. "
         "Please choose your organization below to continue."
     )
+
+
+def can_link_sso(user: auth.UserRecord) -> bool:
+    """
+    Whether to let a user we just refused (see sso_required_login_error) link SSO
+    to the firebase login they used. Without this, firebase won't let them in via
+    SSO: it allows one login per email, and doesn't add an SSO provider that sends
+    no `email_verified` to an existing one by itself.
+
+    Only if they proved they own the email, and SSO isn't linked already.
+    """
+    if not is_firebase_user_allowed(user):
+        return False
+    sso_provider = get_sso_provider_for_email(user.email)
+    return all(info.provider_id != sso_provider for info in user.provider_data)
 
 
 def refused_account_login_error(user: auth.UserRecord) -> str | None:

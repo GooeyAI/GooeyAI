@@ -78,6 +78,75 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
     assert not AppUser.objects.filter(uid="uid-new").exists()
 
 
+@pytest.mark.skipif(
+    not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
+)
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "providers, email_verified, can_link",
+    [
+        (["google.com"], True, True),
+        # SSO is linked already, so signing in with it works
+        (["google.com", "oidc.rca"], True, False),
+        # signed up with a password for an email they may not own
+        (["password"], False, False),
+    ],
+)
+def test_refused_login_can_be_linked_to_sso_once(providers, email_verified, can_link):
+    client = TestClient(app)
+    user = _firebase_user(RCA, providers)
+    user.email_verified = email_verified
+    with mock.patch(
+        "routers.firebase_auth.auth.create_custom_token", return_value=b"link-token"
+    ) as create_token:
+        r = _login(client, user, providers[0])
+        assert r.headers["location"] == "/login/sso/"
+        page = client.get(r.headers["location"])
+        has_token = 'window._anonymous_user_token = "link-token"' in page.text
+        assert has_token == can_link
+        if can_link:
+            create_token.assert_called_once_with("uid-new")
+        # the token is handed out once
+        assert "link-token" not in client.get("/login/sso/").text
+
+
+@pytest.mark.skipif(
+    not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
+)
+@pytest.mark.django_db(transaction=True)
+def test_anonymous_sso_login_opens_existing_account_with_same_email():
+    owner = AppUser.objects.create(
+        uid="uid-old", email=RCA, is_anonymous=False, balance=0
+    )
+    anon = AppUser.objects.create(uid="uid-new", is_anonymous=True, balance=0)
+    user = _firebase_user(RCA, ["oidc.rca"])
+    r = _login(TestClient(app), user, "oidc.rca")
+    assert r.status_code == 303, r.text
+    assert r.headers["location"] != "/login/sso/"
+
+    with mock.patch("app_users.models.auth.get_user", return_value=user):
+        assert AppUser.objects.get_or_create_from_uid("uid-new") == (owner, False)
+    owner.refresh_from_db()
+    assert owner.uid == "uid-old" and owner.last_login_at
+    # the anonymous user is kept, without the login
+    anon.refresh_from_db()
+    assert anon.is_anonymous and anon.uid == "uid-new-merged"
+
+
+def _login(client, firebase_user, provider):
+    with (
+        mock.patch(
+            "routers.firebase_auth.auth.verify_id_token",
+            return_value=_claims(provider),
+        ),
+        mock.patch("routers.firebase_auth.auth.get_user", return_value=firebase_user),
+        mock.patch(
+            "routers.firebase_auth.auth.create_session_cookie", return_value="cookie"
+        ),
+    ):
+        return client.post("/login/", data={"idToken": "x"}, follow_redirects=False)
+
+
 def _claims(provider):
     return dict(
         uid="uid-new", auth_time=time(), firebase=dict(sign_in_provider=provider)
