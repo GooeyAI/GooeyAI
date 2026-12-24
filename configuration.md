@@ -232,11 +232,10 @@ See [README.md § Functions runtime](README.md#%EF%B8%8F-functions-runtime-cloud
 
 ## Modal (serverless GPU)
 
-| Variable             | Description                   |
-| -------------------- | ----------------------------- |
-| `MODAL_TOKEN_ID`     | Modal token ID                |
-| `MODAL_TOKEN_SECRET` | Modal token secret            |
-| `MODAL_VLLM_API_KEY` | API key for Modal-hosted vLLM |
+| Variable             | Description        |
+| -------------------- | ------------------ |
+| `MODAL_TOKEN_ID`     | Modal token ID     |
+| `MODAL_TOKEN_SECRET` | Modal token secret |
 
 ---
 
