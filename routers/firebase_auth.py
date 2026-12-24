@@ -146,9 +146,10 @@ def login_sso_submit(request: fastapi.Request, form: dict = fastapi.Depends(form
 
 
 def link_sso_to_login(pending_token: str, user: auth.UserRecord) -> dict:
-    """Add the SSO provider to an existing login, and sign in to it."""
-    if not user.email_verified:
-        remove_sign_in_methods(user)
+    """
+    Make the SSO provider the only way to sign in to an existing login, and sign in.
+    """
+    remove_sign_in_methods(user)
     # sign in as the existing login, to prove to firebase that we may change it
     login_data = sign_in_with_custom_token(user.uid)
     id_token = login_data.get("idToken")
@@ -160,7 +161,7 @@ def link_sso_to_login(pending_token: str, user: auth.UserRecord) -> dict:
 def remove_sign_in_methods(user: auth.UserRecord):
     """
     Anyone can create a login with an email they don't own, and wait for its owner
-    to sign in. Nobody has verified this email, so lock out whoever created it.
+    to sign in with SSO. So lock out everyone who could sign in to it before.
     """
     provider_ids = [info.provider_id for info in user.provider_data]
     if provider_ids:

@@ -99,15 +99,9 @@ def test_link_never_falls_back_to_a_sign_in_without_it():
     assert api.call_count == 1
 
 
-def test_link_keeps_the_sign_in_methods_of_a_verified_login():
-    data, api, fb = _link(_old_login(["google.com"]), [SIGNED_IN, SIGNED_IN])
-    fb.update_user.assert_not_called()
-    fb.revoke_refresh_tokens.assert_not_called()
-
-
-def test_link_locks_out_whoever_created_an_unverified_login():
-    login = _old_login(["password", "google.com"], email_verified=False)
-    data, api, fb = _link(login, [SIGNED_IN, SIGNED_IN])
+def test_link_removes_every_other_way_to_sign_in():
+    data, api, fb = _link(_old_login(["password", "google.com"]), [SIGNED_IN] * 2)
+    assert data == SIGNED_IN
     assert [c[0] for c in fb.method_calls] == [
         "update_user",
         "revoke_refresh_tokens",
@@ -118,8 +112,8 @@ def test_link_locks_out_whoever_created_an_unverified_login():
     )
 
 
-def test_link_to_an_unverified_login_with_no_sign_in_methods():
-    data, api, fb = _link(_old_login(email_verified=False), [SIGNED_IN, SIGNED_IN])
+def test_link_to_a_login_with_no_sign_in_methods():
+    data, api, fb = _link(_old_login(), [SIGNED_IN] * 2)
     assert data == SIGNED_IN
     fb.update_user.assert_not_called()
 
@@ -192,11 +186,10 @@ def _link(login, firebase_replies):
     return data, api, fb
 
 
-def _old_login(providers=(), *, email_verified=True, disabled=False):
+def _old_login(providers=(), *, disabled=False):
     return mock.Mock(
         uid="uid-old",
         email=RCA,
-        email_verified=email_verified,
         disabled=disabled,
         provider_data=[mock.Mock(provider_id=p) for p in providers],
     )
