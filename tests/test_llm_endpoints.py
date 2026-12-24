@@ -94,6 +94,35 @@ def test_chat_sends_and_bills_the_stored_model_id(
     assert billed_id == model_id
 
 
+@pytest.mark.parametrize("version", [1.0, 3.8])
+def test_gemini_gets_plain_reasoning_effort(monkeypatch, version):
+    from daras_ai_v2.language_model import run_openai_chat
+
+    spec = make_spec(
+        "gemini_3_5_flash",
+        model_id="gemini-3.5-flash",
+        version=version,
+        llm_is_thinking_model=True,
+    )
+    create = MagicMock(side_effect=InterruptedError)
+    monkeypatch.setattr(
+        "daras_ai_v2.language_model._get_chat_completions_create", create
+    )
+    with pytest.raises(InterruptedError):
+        run_openai_chat(
+            model=spec,
+            messages=[{"role": "user", "content": "OK"}],
+            max_tokens=10,
+            num_outputs=1,
+            reasoning_effort="low",
+            start_chunk_size=1,
+            stop_chunk_size=1,
+            step_chunk_size=1,
+        )
+    assert create.call_args.kwargs["reasoning_effort"] == "low"
+    assert "google" not in (create.call_args.kwargs.get("extra_body") or {})
+
+
 @pytest.mark.parametrize("provider", [ModelProvider.mistral, ModelProvider.groq])
 @pytest.mark.parametrize("suffix", ["", "/"])
 def test_chat_keeps_the_configured_path(vault, monkeypatch, provider, suffix):

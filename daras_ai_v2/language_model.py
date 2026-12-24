@@ -675,20 +675,7 @@ def run_openai_chat(
             re = ReasoningEffort.from_api(reasoning_effort)
             if re == ReasoningEffort.minimal:  # deprecated
                 re = ReasoningEffort.low
-            if (
-                "gemini" in model.name
-                and model.version < 3
-                and not model.is_requesty_endpoint()
-            ):
-                thinking_budget = re.thinking_budget
-                kwargs["extra_body"] = {
-                    "google": {
-                        "thinking_config": {
-                            "thinking_budget": thinking_budget,
-                        },
-                    }
-                }
-            elif "claude" in model.name and not model.is_requesty_endpoint():
+            if model.is_anthropic_model() and not model.is_requesty_endpoint():
                 thinking_budget = re.thinking_budget
                 kwargs["extra_body"] = {
                     "thinking": {
