@@ -64,6 +64,7 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
             return_value=_firebase_user(RCA, ["google.com"]),
         ),
         mock.patch("routers.firebase_auth.auth.create_session_cookie") as create_cookie,
+        mock.patch("routers.firebase_auth.auth.delete_user"),
     ):
         r = client.post(
             "/login/?next=/copilot/", data={"idToken": "x"}, follow_redirects=False
@@ -82,32 +83,17 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
     not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
 )
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(
-    "providers, email_verified, can_link",
-    [
-        (["google.com"], True, True),
-        # SSO is linked already, so signing in with it works
-        (["google.com", "oidc.rca"], True, False),
-        # signed up with a password for an email they may not own
-        (["password"], False, False),
-    ],
-)
-def test_refused_login_can_be_linked_to_sso_once(providers, email_verified, can_link):
-    client = TestClient(app)
-    user = _firebase_user(RCA, providers)
-    user.email_verified = email_verified
-    with mock.patch(
-        "routers.firebase_auth.auth.create_custom_token", return_value=b"link-token"
-    ) as create_token:
-        r = _login(client, user, providers[0])
-        assert r.headers["location"] == "/login/sso/"
-        page = client.get(r.headers["location"])
-        has_token = 'window._anonymous_user_token = "link-token"' in page.text
-        assert has_token == can_link
-        if can_link:
-            create_token.assert_called_once_with("uid-new")
-        # the token is handed out once
-        assert "link-token" not in client.get("/login/sso/").text
+def test_only_refused_firebase_login_is_deleted_and_app_user_is_kept():
+    AppUser.objects.create(uid="uid-new", email=RCA, is_anonymous=False, balance=0)
+    for email, provider, deleted in [
+        (RCA, "google.com", True),
+        (RCA, "oidc.rca", False),
+        ("someone@dara.network", "google.com", False),
+    ]:
+        with mock.patch("routers.firebase_auth.auth.delete_user") as delete_user:
+            _login(TestClient(app), _firebase_user(email, [provider]), provider)
+        assert delete_user.called == deleted, (email, provider)
+    assert AppUser.objects.filter(uid="uid-new", email=RCA).exists()
 
 
 @pytest.mark.skipif(

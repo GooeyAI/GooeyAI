@@ -4,10 +4,7 @@
 
     {% if not request.user or request.user.is_anonymous %}
         <script>
-            {% if sso_link_token %}
-                // the SSO login gets linked to this user, same as an anonymous one
-                window._anonymous_user_token = {{ sso_link_token | tojson }};
-            {% elif request.user and request.user.is_anonymous %}
+            {% if request.user and request.user.is_anonymous %}
                 window._anonymous_user_token = {{ request.user.get_anonymous_token() | tojson }};
             {% endif %}
             window.GOOGLE_CLIENT_ID = {{ settings.GOOGLE_CLIENT_ID | tojson }};
