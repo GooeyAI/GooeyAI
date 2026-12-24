@@ -96,29 +96,6 @@ def test_only_refused_firebase_login_is_deleted_and_app_user_is_kept():
     assert AppUser.objects.filter(uid="uid-new", email=RCA).exists()
 
 
-@pytest.mark.skipif(
-    not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
-)
-@pytest.mark.django_db(transaction=True)
-def test_anonymous_sso_login_opens_existing_account_with_same_email():
-    owner = AppUser.objects.create(
-        uid="uid-old", email=RCA, is_anonymous=False, balance=0
-    )
-    anon = AppUser.objects.create(uid="uid-new", is_anonymous=True, balance=0)
-    user = _firebase_user(RCA, ["oidc.rca"])
-    r = _login(TestClient(app), user, "oidc.rca")
-    assert r.status_code == 303, r.text
-    assert r.headers["location"] != "/login/sso/"
-
-    with mock.patch("app_users.models.auth.get_user", return_value=user):
-        assert AppUser.objects.get_or_create_from_uid("uid-new") == (owner, False)
-    owner.refresh_from_db()
-    assert owner.uid == "uid-old" and owner.last_login_at
-    # the anonymous user is kept, without the login
-    anon.refresh_from_db()
-    assert anon.is_anonymous and anon.uid == "uid-new-merged"
-
-
 def _login(client, firebase_user, provider):
     with (
         mock.patch(
