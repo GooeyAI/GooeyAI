@@ -37,7 +37,7 @@ def manage_secrets_table(workspace: "Workspace", user: "AppUser"):
                 with gui.tag("th"):
                     gui.write("Name")
                 with gui.tag("th"):
-                    gui.write("Value")
+                    gui.write("Preview")
                 with gui.tag("th"):
                     gui.write("Created At")
                 with gui.tag("th"):
@@ -48,19 +48,8 @@ def manage_secrets_table(workspace: "Workspace", user: "AppUser"):
                     with gui.tag("tr"):
                         with gui.tag("td"):
                             gui.write(f"`{secret.name}`")
-                        with gui.tag("td", className="d-flex gap-3"):
-                            if gui.session_state.pop(f"secret:{secret.id}:show", False):
-                                secret.load_value()
-                            try:
-                                gui.write(f"`{secret.value}`")
-                            except ManagedSecret.NotFoundError:
-                                gui.write("`" + "*" * 10 + "`")
-                                gui.button(
-                                    '<i class="fa-solid fa-eye"></i>',
-                                    type="tertiary",
-                                    className="m-0 px-1 py-0",
-                                    key=f"secret:{secret.id}:show",
-                                )
+                        with gui.tag("td"):
+                            gui.write(f"`{secret.preview or '****'}`")
                         with gui.tag("td"):
                             gui.write(str(naturaltime(secret.created_at)))
                         with gui.tag("td"):
@@ -93,7 +82,7 @@ def manage_secrets_table(workspace: "Workspace", user: "AppUser"):
                                 modal_content=f"Are you sure you want to delete `{secret.name}`?\n\n"
                                 "Functions using this secret may throw errors or silently fail, "
                                 "which could cause any systems still depending on it to break. "
-                                "Once deleted, you'll no longer be able to view or modify this Secret.",
+                                "Once deleted, you'll no longer be able to use or modify this Secret.",
                                 confirm_label="Delete",
                                 confirm_className="border-danger bg-danger text-white",
                             )
@@ -163,12 +152,8 @@ def edit_secret_button_with_dialog(
             value_label = "###### Value"
         value = gui.text_input(label=value_label, key="secret:value")
 
-        if workspace.is_personal:
-            visible_to = "you"
-        else:
-            visible_to = "your workspace members"
         gui.caption(
-            f"Once entered, secret values are encrypted with your login credentials and only visible to {visible_to}."
+            "Once saved, the value can't be viewed again, only replaced. You'll just see a short preview of it."
         )
         gui.text_input(
             label="###### Workspace",
@@ -195,8 +180,8 @@ def edit_secret_button_with_dialog(
     try:
         if secret:
             secret.name = name
-            secret.value = value
             secret.full_clean()
+            secret.value = value
             secret.save()
             dialog.set_open(False)
         else:

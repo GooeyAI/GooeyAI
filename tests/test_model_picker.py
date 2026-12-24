@@ -1,8 +1,10 @@
+from unittest.mock import MagicMock
+
 import ecocost
 import gooey_gui as gui
 from starlette.testclient import TestClient
 
-from ai_models.models import AIModelCreator, AIModelSpec, ModelProvider
+from ai_models.models import AIModelEndpoint, AIModelCreator, AIModelSpec, ModelProvider
 from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.language_model_settings_widgets import (
     _llm_prices_per_million,
@@ -28,7 +30,7 @@ def test_picker_trigger_and_options(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             priority=priority,
             is_deprecated=is_deprecated,
         )
@@ -64,7 +66,7 @@ def test_picker_groups_creators_a_to_z(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             creator=creator and creators[creator],
             priority=priority,
         )
@@ -98,7 +100,7 @@ def test_picker_leads_with_featured_models(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             creator=creators[creator],
             is_featured=is_featured,
             priority=priority,
@@ -138,7 +140,7 @@ def test_picker_options_carry_descriptions(transactional_db):
             name=name,
             label=name,
             model_id=name,
-            provider=ModelProvider.openai,
+            provider=ModelProvider.openai_chat,
             description=description,
         )
 
@@ -156,7 +158,7 @@ def test_picker_resets_a_deprecated_effort(transactional_db):
         name="thinker",
         label="thinker",
         model_id="thinker",
-        provider=ModelProvider.openai,
+        provider=ModelProvider.openai_chat,
         llm_is_thinking_model=True,
     )
     # as v1's selectbox did: a retired effort is saved as the default, a live one kept
@@ -171,24 +173,45 @@ def test_picker_resets_a_deprecated_effort(transactional_db):
 def test_co2e_grams_per_million_output():
     per_input = ecocost.estimate("gpt-4o", input_tokens=1_000_000)["carbon"]["value"]
     # decoding costs more than prefill, so estimating input tokens by mistake fails here
-    gpt_4o = AIModelSpec(model_id="gpt-4o", provider=ModelProvider.openai)
+    gpt_4o = AIModelSpec(model_id="gpt-4o", provider=ModelProvider.openai_chat)
     assert co2e_grams_per_million_output(gpt_4o) > per_input
-    unknown = AIModelSpec(model_id="not-a-model", provider=ModelProvider.openai)
+    unknown = AIModelSpec(model_id="not-a-model", provider=ModelProvider.openai_chat)
     assert co2e_grams_per_million_output(unknown) is None
 
 
-def test_options_survive_a_spec_without_an_estimate(transactional_db):
-    # a provider this code doesn't know, as rows written by a newer deploy can have
+def test_options_survive_a_failed_estimate(transactional_db, monkeypatch):
+    monkeypatch.setattr(
+        "usage_costs.eco.ecocost.estimate", MagicMock(side_effect=RuntimeError)
+    )
     AIModelSpec.objects.create(
         category=AIModelSpec.Categories.llm,
-        name="from_newer_code",
-        label="From newer code",
+        name="no_estimate",
+        label="No estimate",
         model_id="gpt-4o",
-        provider=999,
+        provider=ModelProvider.openai_chat,
     )
     r = client.post(get_route_path(llm_picker_options), json={"selected": None})
     assert r.status_code == 200
-    assert [(o["name"], o["co2e"]) for o in r.json()] == [("from_newer_code", None)]
+    assert [(o["name"], o["co2e"]) for o in r.json()] == [("no_estimate", None)]
+
+
+def test_picker_loads_endpoints_with_the_models(
+    transactional_db, django_assert_num_queries
+):
+    AIModelSpec.objects.all().delete()
+    endpoint = AIModelEndpoint.objects.create(
+        name="shared", base_url="https://api.openai.com/v1"
+    )
+    for i in range(9):
+        AIModelSpec.objects.create(
+            name=f"shared_{i}",
+            label=f"Shared {i}",
+            model_id=f"shared-{i}",
+            category=AIModelSpec.Categories.llm,
+            endpoint=endpoint,
+        )
+    with django_assert_num_queries(2):  # the models and their prices
+        assert len(llm_picker_options(selected=None)) == 9
 
 
 def test_llm_prices_per_million(transactional_db):
@@ -204,7 +227,6 @@ def test_llm_prices_per_million(transactional_db):
             unit_cost=unit_cost,
             unit_quantity=unit_quantity,
             category=ModelCategory.LLM,
-            provider=ModelProvider.openai,
             model_name=model_id,
         )
     llms = [
@@ -217,13 +239,25 @@ def test_llm_prices_per_million(transactional_db):
 
 def test_picker_groups_regions_by_label(transactional_db):
     for name, label, region, provider, is_deprecated in [
-        ("flash", "Gemini Flash", "", ModelProvider.google, False),
-        ("flash_eu_de", "Gemini Flash", "eu-central-1", ModelProvider.requesty, False),
-        ("flash_eu_be", "Gemini Flash", "europe-west1", ModelProvider.requesty, False),
+        ("flash", "Gemini Flash", "", ModelProvider.gemini, False),
+        (
+            "flash_eu_de",
+            "Gemini Flash",
+            "eu-central-1",
+            ModelProvider.openai_chat,
+            False,
+        ),
+        (
+            "flash_eu_be",
+            "Gemini Flash",
+            "europe-west1",
+            ModelProvider.openai_chat,
+            False,
+        ),
         # synced but not turned on
-        ("flash_us", "Gemini Flash", "us-central1", ModelProvider.requesty, True),
-        ("glm_eu", "GLM 5.2", "eu", ModelProvider.requesty, False),
-        ("other", "Other", "", ModelProvider.openai, False),
+        ("flash_us", "Gemini Flash", "us-central1", ModelProvider.openai_chat, True),
+        ("glm_eu", "GLM 5.2", "eu", ModelProvider.openai_chat, False),
+        ("other", "Other", "", ModelProvider.openai_chat, False),
     ]:
         AIModelSpec.objects.create(
             category=AIModelSpec.Categories.llm,

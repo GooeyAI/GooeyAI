@@ -17,7 +17,6 @@ import aiohttp
 import requests
 from asgiref.sync import sync_to_async
 from decouple import config
-from furl import furl
 from livekit import agents, api, rtc
 from livekit.agents import (
     Agent,
@@ -42,7 +41,8 @@ from livekit.plugins.turn_detector.multilingual import MultilingualModel
 from livekit.rtc.room import ConnectionState
 from loguru import logger
 
-from ai_models.models import AIModelSpec, ModelProvider
+from ai_models.models import AIModelSpec, AIModelEndpoint, ModelProvider
+from gooeysite.bg_db_conn import db_middleware
 from bots.models.bot_integration import BotIntegration, Platform
 from bots.models.convo_msg import Conversation, db_msgs_to_entries
 from bots.models.saved_run import SavedRun
@@ -82,7 +82,6 @@ from routers.api import create_new_run
 
 DTMF_TIMEOUT = 30
 MAX_TRIES = 5
-LIVEKIT_GEMINI_VERTEX_LOCATION = "global"
 
 server = AgentServer(
     num_idle_processes=config("MAX_THREADS", default=1, cast=int),
@@ -406,13 +405,14 @@ def format_timestamp(elapsed: float) -> str:
 async def create_audio_model_session(
     llm_model: AIModelSpec, request: VideoBotsPage.RequestModel
 ):
-    if "gemini" in llm_model.model_id:
+    endpoint, api_key = await livekit_credentials(llm_model)
+    if llm_model.provider == ModelProvider.gemini:
         from livekit.plugins import google
 
         llm = google.beta.realtime.RealtimeModel(
             model=llm_model.model_id,
             temperature=request.sampling_temperature,
-            **gemini_auth_kwargs(llm_model),
+            **gemini_auth_kwargs(endpoint, api_key),
         )
         tts = google.TTS()
     else:
@@ -426,6 +426,8 @@ async def create_audio_model_session(
             temperature = NOT_GIVEN
 
         llm = openai.realtime.RealtimeModel(
+            api_key=api_key,
+            base_url=endpoint.base_url,
             model=llm_model.model_id,
             temperature=temperature,
             turn_detection=TurnDetection(
@@ -455,84 +457,55 @@ async def create_stt_llm_tts_session(
     else:
         temperature = NOT_GIVEN
 
-    use_custom_openai_endpoint = llm_model.provider == ModelProvider.requesty or (
-        llm_model.base_url
-        and llm_model.provider in (ModelProvider.openai, ModelProvider.openai_responses)
-    )
-
+    endpoint, api_key = await livekit_credentials(llm_model)
     match llm_model.provider:
-        case _ if not use_custom_openai_endpoint and "gemini" in llm_model.model_id:
+        case ModelProvider.gemini:
             from livekit.plugins import google
 
             llm = google.LLM(
-                model=llm_model.model_id.removeprefix("google/"),
+                model=llm_model.model_id,
                 temperature=temperature,
-                **gemini_auth_kwargs(llm_model),
+                **gemini_auth_kwargs(endpoint, api_key),
             )
 
-        case _ if not use_custom_openai_endpoint and "claude" in llm_model.model_id:
+        case ModelProvider.anthropic_messages:
             from livekit.plugins import anthropic
 
             llm = anthropic.LLM(
                 model=llm_model.model_id,
                 temperature=temperature,
-                api_key=settings.ANTHROPIC_API_KEY,
+                api_key=api_key,
+                base_url=endpoint.base_url,
             )
 
-        case ModelProvider.openai | ModelProvider.requesty:
+        case ModelProvider.openai_chat:
             from livekit.plugins import openai
 
             model_id = llm_model.model_id
             if isinstance(model_id, tuple):
                 model_id = model_id[-1]
 
+            reasoning_effort = request.reasoning_effort
+            if reasoning_effort == ReasoningEffort.minimal.name:  # deprecated
+                reasoning_effort = ReasoningEffort.low.name
+
             kwargs = {}
             if (
-                request.reasoning_effort
+                reasoning_effort
                 and llm_model.llm_is_thinking_model
                 and not llm_model.name.startswith("o")
             ):
-                kwargs["reasoning_effort"] = request.reasoning_effort
-
-            if llm_model.base_url:
-                base_url = llm_model.base_url
-                api_key = llm_model.api_key
-            elif llm_model.provider == ModelProvider.requesty:
-                base_url = settings.REQUESTY_BASE_URL
-                api_key = settings.REQUESTY_API_KEY
-            elif model_id.startswith("sarvam-"):
-                api_key = settings.SARVAM_API_KEY
-                base_url = "https://api.sarvam.ai/v1"
-            elif model_id.startswith("aisingapore/"):
-                api_key = settings.SEA_LION_API_KEY
-                base_url = "https://api.sea-lion.ai/v1"
-            elif model_id.startswith("swiss-ai/"):
-                api_key = settings.PUBLICAI_API_KEY
-                base_url = "https://api.publicai.co/v1"
-            elif model_id.startswith("AI71ai/"):
-                import modal
-                from modal_functions.agri_llm import app
-
-                modal_fn = modal.Function.from_name(app.name, "serve")
-                api_key = settings.MODAL_VLLM_API_KEY
-                base_url = str(furl(modal_fn.get_web_url()) / "v1")
-            else:
-                api_key = settings.OPENAI_API_KEY
-                base_url = NOT_GIVEN
+                kwargs["reasoning_effort"] = reasoning_effort
 
             llm = openai.LLM(
                 model=model_id,
                 temperature=temperature,
                 api_key=api_key,
-                base_url=base_url,
+                base_url=endpoint.base_url,
                 **kwargs,
             )
 
         case ModelProvider.openai_responses:
-            if llm_model.base_url and not llm_model.api_key:
-                raise UserError(
-                    f"Model {llm_model} requires an API key for its custom endpoint."
-                )
             from livekit.plugins import openai
 
             reasoning_effort = request.reasoning_effort
@@ -546,8 +519,8 @@ async def create_stt_llm_tts_session(
 
             llm = openai.responses.LLM(
                 model=llm_model.model_id,
-                api_key=llm_model.api_key or settings.OPENAI_API_KEY,
-                base_url=llm_model.base_url or NOT_GIVEN,
+                api_key=api_key,
+                base_url=endpoint.base_url,
                 use_websocket=False,
                 temperature=temperature,
                 reasoning=reasoning,
@@ -555,20 +528,15 @@ async def create_stt_llm_tts_session(
 
         case ModelProvider.mistral:
             from livekit.plugins import mistralai
+            from mistralai.client import Mistral
 
             llm = mistralai.LLM(
                 model=llm_model.model_id,
                 temperature=temperature,
-                api_key=settings.MISTRAL_API_KEY,
-            )
-
-        case ModelProvider.fireworks:
-            from livekit.plugins import openai
-
-            llm = openai.LLM.with_fireworks(
-                model=llm_model.model_id,
-                temperature=temperature,
-                api_key=settings.FIREWORKS_API_KEY,
+                client=Mistral(
+                    api_key=api_key,
+                    server_url=endpoint.base_url,
+                ),
             )
 
         case ModelProvider.groq:
@@ -577,11 +545,14 @@ async def create_stt_llm_tts_session(
             llm = groq.LLM(
                 model=llm_model.model_id,
                 temperature=temperature,
-                api_key=settings.GROQ_API_KEY,
+                api_key=api_key,
+                base_url=endpoint.base_url,
             )
 
         case _:
-            raise UserError(f"Unsupported LLM API: {llm_model.provider}")
+            raise UserError(
+                f"Unsupported LLM provider: {llm_model.get_provider_display()}"
+            )
 
     return AgentSession(
         stt=GooeySTT(request=request),
@@ -592,14 +563,20 @@ async def create_stt_llm_tts_session(
     )
 
 
-def gemini_auth_kwargs(llm_model: AIModelSpec) -> dict:
-    if llm_model.api_key:
-        return {"api_key": llm_model.api_key}
+@sync_to_async(thread_sensitive=False)
+@db_middleware
+def livekit_credentials(spec: AIModelSpec) -> tuple[AIModelEndpoint, str]:
+    endpoint = spec.endpoint
+    return endpoint, endpoint.get_api_key()
+
+
+def gemini_auth_kwargs(endpoint: AIModelEndpoint, api_key: str) -> dict:
+    from google.genai.types import HttpOptions
 
     return {
-        "vertexai": True,
-        "project": settings.GCP_PROJECT,
-        "location": LIVEKIT_GEMINI_VERTEX_LOCATION,
+        "vertexai": False,
+        "api_key": api_key,
+        "http_options": HttpOptions(base_url=endpoint.base_url),
     }
 
 

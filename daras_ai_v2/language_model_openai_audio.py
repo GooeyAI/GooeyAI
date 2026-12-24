@@ -6,18 +6,17 @@ import threading
 
 from furl import furl
 from websockets.exceptions import ConnectionClosed
-from websockets.sync.client import connect, ClientConnection
+from websockets.sync.client import ClientConnection, connect
 
 from ai_models.models import AIModelSpec
 from daras_ai.image_input import upload_file_from_bytes
-from daras_ai_v2 import settings
 from daras_ai_v2.asr import audio_url_to_wav
 from daras_ai_v2.exceptions import ffmpeg
 from daras_ai_v2.language_model_openai_realtime import RealtimeSession
 from daras_ai_v2.output_filename import get_output_filename
 from functions.base_llm_tool import BaseLLMTool
-from .language_model_openai_ws_tools import send_json, recv_json, send_recv_json
 
+from .language_model_openai_ws_tools import recv_json, send_json, send_recv_json
 
 threadlocal = threading.local()
 
@@ -106,13 +105,14 @@ def get_or_create_ws(model) -> tuple[ClientConnection, bool]:
         ws = threadlocal._realtime_ws
         created = False
     except AttributeError:
+        endpoint = model.endpoint
         ws = connect(
             furl(
-                "wss://api.openai.com/v1/realtime",
+                endpoint.base_url,
                 query_params={"model": model.model_id},
             ).url,
             additional_headers={
-                "Authorization": "Bearer " + settings.OPENAI_API_KEY,
+                "Authorization": "Bearer " + endpoint.get_api_key(),
             },
         )
         created = True
@@ -216,8 +216,8 @@ def stream_ws_response(
     step_chunk_size: int = 300,
 ):
     from daras_ai_v2.language_model import is_llm_chunk_large_enough
-    from usage_costs.models import ModelSku
     from usage_costs.cost_utils import record_cost_auto
+    from usage_costs.models import ModelSku
 
     output_pcm = b""
     input_audio_transcript = None

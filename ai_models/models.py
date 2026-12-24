@@ -33,38 +33,26 @@ class AIModelCreator(models.Model):
 
 
 class ModelProvider(models.IntegerChoices):
-    openai = 1, "OpenAI"
-    openai_audio = 16, "Openai Audio"
+    openai_chat = 1, "OpenAI Chat Completions"
+    openai_realtime = 16, "OpenAI Realtime"
     openai_responses = 17, "OpenAI Responses"
     litellm_responses = 18, "LiteLLM Responses"
-    requesty = 19, "Requesty"
-    azure_openai = 4, "Azure OpenAI"
-    google = 2, "Google"
-    together_ai = 3, "TogetherAI"
-    anthropic = 6, "Anthropic"
-    groq = 7, "groq"
-    fireworks = 8, "Fireworks AI"
+    gemini = 2, "Gemini GenerateContent"
+    anthropic_messages = 6, "Anthropic Messages"
+    groq = 7, "Groq"
     mistral = 9, "Mistral AI"
-    sarvam = 10, "sarvam.ai"
     fal_ai = 11, "fal.ai"
-    twilio = 12, "Twilio"
-    sea_lion = 13, "sea-lion.ai"
-    publicai = 14, "PublicAI"
     modal = 15, "Modal"
     aks = 5, "Azure Kubernetes Service"
-    deepgram = 20, "Deepgram"
-    azure_speech = 21, "Azure Speech"
-    elevenlabs = 22, "ElevenLabs"
-    intron = 23, "Intron"
-    lelapa = 25, "Lelapa AI"
-    replicate = 28, "Replicate"
-    openrouter = 29, "OpenRouter"
-    sunbird = 30, "Sunbird AI"
 
 
 class AIModelEndpoint(models.Model):
     name = models.CharField(max_length=150, unique=True)
-    base_url = models.URLField(max_length=2048)
+    base_url = models.CharField(
+        max_length=2048,
+        help_text="In the form the model's provider expects, e.g. Anthropic Messages and "
+        "Mistral AI take no /v1, OpenAI Realtime takes the full wss:// URL.",
+    )
     api_key = models.ForeignKey(
         ManagedSecret,
         on_delete=models.PROTECT,
@@ -83,20 +71,18 @@ class AIModelEndpoint(models.Model):
 
     def clean(self):
         try:
-            url = furl(self.base_url)
+            furl(self.base_url)
         except ValueError:
             raise ValidationError({"base_url": "Enter a valid base URL."}) from None
-        if (
-            url.scheme != "https"
-            or url.username is not None
-            or url.query
-            or url.fragment
-        ):
-            raise ValidationError(
-                {
-                    "base_url": "Use an HTTPS base URL without credentials, query or fragment."
-                }
-            )
+
+    def get_api_key(self) -> str:
+        if not self.api_key_id:
+            raise ValueError("This AI model endpoint has no API key.")
+        self.api_key.load_value()
+        value = self.api_key.value
+        if not value.strip():
+            raise ValueError("The AI model endpoint API key is empty.")
+        return value
 
 
 # inside the Featured group a model's own priority decides the order; for every other
@@ -173,7 +159,8 @@ class AIModelSpec(models.Model):
 
     provider = models.IntegerField(
         choices=ModelProvider.choices,
-        help_text="The API provider for this model.",
+        help_text="The API this model is called with, which decides the client we use. "
+        "The URL and key come from the endpoint.",
         default=ModelProvider.modal,
     )
     paid_only = models.BooleanField(default=False)
@@ -275,6 +262,14 @@ class AIModelSpec(models.Model):
 
     def clean(self):
         errors = {}
+        # Queue-backed AKS models have no provider HTTP endpoint.
+        if (
+            self.category == self.Categories.llm
+            and not self.is_deprecated
+            and self.provider != ModelProvider.aks
+            and not self.endpoint_id
+        ):
+            errors["endpoint"] = "Select the endpoint for this model."
         # a redirect must not quietly move a regional run somewhere else
         if self.redirect_to and self.redirect_to.region != self.region:
             errors["redirect_to"] = "Must redirect to a model in the same region."
@@ -305,6 +300,9 @@ class AIModelSpec(models.Model):
     def __str__(self):
         return f"{self.label} ({self.model_id})"
 
+    def is_requesty_endpoint(self) -> bool:
+        return bool(self.endpoint) and is_requesty_url(self.endpoint.base_url)
+
     def is_openai_model(self):
         return self.creator and "openai" in self.creator.website_url
 
@@ -314,8 +312,10 @@ class AIModelSpec(models.Model):
         )
 
     def is_google_model(self):
-        return (
-            self.model_id.startswith("google/")
-            or "gemini" in self.model_id.lower()
-            or (self.creator and "google" in self.creator.website_url)
+        return "gemini" in self.model_id.lower() or (
+            self.creator and "google" in self.creator.website_url
         )
+
+
+def is_requesty_url(base_url: str | None) -> bool:
+    return bool(base_url) and "requesty.ai" in base_url

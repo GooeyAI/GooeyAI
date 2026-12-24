@@ -134,7 +134,6 @@ def create_pricing_from_input_price(sku: ModelSku, ratios: dict[str, float]):
                 unit_cost=prompt_pricing.unit_cost * Decimal(str(ratio)),
                 unit_quantity=prompt_pricing.unit_quantity,
                 category=prompt_pricing.category,
-                provider=prompt_pricing.provider,
                 pricing_url=prompt_pricing.pricing_url,
                 notes=f"{ratio * 100:g}% of the input price",
             ),

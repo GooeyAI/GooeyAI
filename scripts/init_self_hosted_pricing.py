@@ -11,7 +11,7 @@ from daras_ai_v2.stable_diffusion import (
 )
 from recipes.DeforumSD import AnimationModels
 from usage_costs.models import ModelPricing
-from usage_costs.models import ModelSku, ModelCategory, ModelProvider
+from usage_costs.models import ModelSku, ModelCategory
 
 category = ModelCategory.SELF_HOSTED
 
@@ -45,7 +45,6 @@ def add_model(model_id: str, model_name: str):
             unit_cost=Decimal("3.673"),
             unit_quantity=3600000,
             category=category,
-            provider=ModelProvider.aks,
             notes="NC24ads A100 v4 - 1 X A100 - Pay as you go - $3.6730/hour",
             pricing_url="https://azure.microsoft.com/en-in/pricing/details/virtual-machines/linux/#pricing",
         ),

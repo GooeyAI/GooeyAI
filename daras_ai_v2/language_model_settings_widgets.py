@@ -139,9 +139,11 @@ def llm_picker_options(
 
 def _live_llms(selected: str | None) -> QuerySet[AIModelSpec]:
     """Non-deprecated LLMs, plus `selected` even if deprecated, in display order."""
-    return AIModelSpec.objects.filter(
-        category=AIModelSpec.Categories.llm,
-    ).order_for_frontend(selected_models=selected)
+    return (
+        AIModelSpec.objects.filter(category=AIModelSpec.Categories.llm)
+        .order_for_frontend(selected_models=selected)
+        .select_related("endpoint")  # each option's CO2e estimate needs it
+    )
 
 
 def _model_picker_options(llms: list[AIModelSpec]) -> list[ModelPickerOption]:
@@ -301,7 +303,7 @@ def language_model_settings(
             max_value=4,
         )
     if any(
-        not llm.llm_is_chat_model and llm.provider == ModelProvider.openai
+        not llm.llm_is_chat_model and llm.provider == ModelProvider.openai_chat
         for llm in llms
     ):
         with col2:

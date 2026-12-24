@@ -35,7 +35,6 @@ def test_copilot_get_raw_price_round_up(transactional_db):
         unit_cost=2.1,
         unit_quantity=1,
         category=1,
-        provider=1,
         model_name="test_model",
     )
 
@@ -79,7 +78,6 @@ def test_multiple_llm_sums_usage_cost(transactional_db):
         unit_cost=2.1,
         unit_quantity=1,
         category=1,
-        provider=1,
         model_name="test_model1",
     )
     model_pricing2 = ModelPricing.objects.create(
@@ -88,7 +86,6 @@ def test_multiple_llm_sums_usage_cost(transactional_db):
         unit_cost=1,
         unit_quantity=1,
         category=1,
-        provider=1,
         model_name="test_model2",
     )
 
@@ -138,7 +135,6 @@ def test_workflowmetadata_2x_multiplier(transactional_db):
         unit_cost=2.1,
         unit_quantity=1,
         category=1,
-        provider=1,
         model_name="test_model",
     )
 

@@ -1,5 +1,5 @@
 from usage_costs.twilio_usage_cost import IVRPlatformMedium
-from usage_costs.models import ModelProvider, ModelSku, ModelPricing, ModelCategory
+from usage_costs.models import ModelSku, ModelPricing, ModelCategory
 
 category = ModelCategory.IVR
 
@@ -11,7 +11,6 @@ def run():
         model_name=IVRPlatformMedium.twilio_voice.name,
         unit_cost=0.0085,
         unit_quantity=60,
-        provider=ModelProvider.twilio,
         pricing_url="https://www.twilio.com/en-us/voice/pricing/us",
         notes="cost is per minute, quantity is duration in seconds. actual unit cost ends up varying based on the number.",
     )
@@ -23,7 +22,6 @@ def ivr_pricing_create(
     model_name: str,
     unit_quantity: int,
     unit_cost: float,
-    provider: ModelProvider,
     pricing_url: str = "",
     notes: str = "",
 ):
@@ -35,7 +33,6 @@ def ivr_pricing_create(
             unit_cost=unit_cost,
             unit_quantity=unit_quantity,
             category=category,
-            provider=provider,
             pricing_url=pricing_url,
             notes=notes,
         ),

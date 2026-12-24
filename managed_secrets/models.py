@@ -1,7 +1,9 @@
 import uuid
 
-from daras_ai_v2 import settings
 from django.db import models
+
+from daras_ai_v2 import settings
+from daras_ai_v2.crypto import safe_preview
 
 'az role assignment create --role "Key Vault Secrets Officer" --assignee "<upn>" --scope "/subscriptions/<subscription-id>/resourceGroups/<resource-group-name>/providers/Microsoft.KeyVault/vaults/<your-unique-keyvault-name>"'
 
@@ -17,6 +19,12 @@ class ManagedSecret(models.Model):
     external_id = models.UUIDField(default=uuid.uuid4, editable=False)
 
     name = models.CharField(max_length=255)
+    preview = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="A masked preview of the value, the only part users can see.",
+    )
 
     workspace = models.ForeignKey(
         "workspaces.Workspace", on_delete=models.CASCADE, related_name="managed_secrets"
@@ -58,6 +66,7 @@ class ManagedSecret(models.Model):
         client = _get_az_secret_client()
         client.set_secret(self._external_name(), value)
         self._value = value
+        self._update_preview()
 
     def load_value(self):
         import azure.core.exceptions
@@ -67,6 +76,15 @@ class ManagedSecret(models.Model):
             self._value = client.get_secret(self._external_name()).value
         except azure.core.exceptions.ResourceNotFoundError:
             self._value = None
+        # secrets saved before previews existed
+        if self._value and not self.preview:
+            self._update_preview()
+
+    def _update_preview(self):
+        if not self._value:
+            return None
+        self.preview = safe_preview(self._value)
+        self.save(update_fields=["preview"])
 
     def delete_value(self):
         import azure.core.exceptions

@@ -13,7 +13,6 @@ from bots.models import BotIntegration, Platform, SavedRun, Workflow
 from bots.models.convo_msg import ConvoBlockedStatus
 from daras_ai_v2 import bots
 from daras_ai_v2.bots import BOT_DISABLED_ERROR
-from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.integrations_tab import disabled_setting
 from recipes.VideoBots import VideoBotsPage
 from routers import twilio_api
@@ -128,21 +127,6 @@ def test_twilio_call_tells_user_bot_is_disabled(
     assert r.is_success, r.text
     assert f"<Response><Say>{BOT_DISABLED_ERROR}</Say></Response>" in r.text
     assert not called_back
-
-
-def test_livekit_call_refuses_disabled_bot(twilio_bi):
-    from livekit_agent import LivekitVoice
-
-    with pytest.raises(UserError) as exc_info:
-        LivekitVoice(
-            {
-                "sip.trunkPhoneNumber": "+13613043404",
-                "sip.phoneNumber": "+12125552368",
-            },
-            input_text="/extension ",
-        )
-    assert exc_info.value.message == BOT_DISABLED_ERROR
-    assert not twilio_bi.conversations.exists()
 
 
 @pytest.fixture

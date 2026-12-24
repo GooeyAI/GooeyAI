@@ -12,8 +12,7 @@ from time import time
 import aifail
 import requests
 import typing_extensions
-from aifail import retry_if, try_all, vertex_ai_should_retry
-from django.conf import settings
+from aifail import retry_if, try_all
 from furl import furl
 from loguru import logger
 from openai.types.chat import (
@@ -28,14 +27,14 @@ import gooey_gui as gui
 from ai_models.models import AIModelSpec, ModelProvider
 from bots.models import Platform
 from daras_ai.image_input import gcs_public_url_to_uri
-from daras_ai_v2.asr import audio_url_to_wav, get_google_auth_session
+from daras_ai_v2 import settings
+from daras_ai_v2.asr import audio_url_to_wav
 from daras_ai_v2.custom_enum import GooeyEnum
 from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.functional import flatten
 from daras_ai_v2.gpu_server import call_celery_task
 from daras_ai_v2.language_model_body import LLMMessageExtraContent, to_llm_body
 from daras_ai_v2.language_model_openai_audio import run_openai_audio
-from daras_ai_v2.redis_cache import redis_cache_decorator
 from daras_ai_v2.text_splitter import default_length_function, default_separators
 from functions.base_llm_tool import BaseLLMTool
 
@@ -181,7 +180,9 @@ def run_language_model(
     # Accept this deprecated option for backward compatibility, but ignore its value.
     avoid_repetition = False
 
-    model: AIModelSpec = AIModelSpec.objects.get(name=model)
+    model: AIModelSpec = AIModelSpec.objects.select_related("endpoint__api_key").get(
+        name=model
+    )
 
     if "gemini_live" in model.name:
         raise UserError(
@@ -216,7 +217,9 @@ def run_language_model(
             ]
         if model.llm_is_audio_model and not stream:
             # audio is only supported in streaming mode, fall back to text
-            model = AIModelSpec.objects.get(name="gpt_4_o")
+            model = AIModelSpec.objects.select_related("endpoint__api_key").get(
+                name="gpt_4_o"
+            )
         if not model.llm_is_vision_model:
             # remove images from the messages
             messages = list(
@@ -284,8 +287,7 @@ def run_language_model(
                 if images:
                     break
         msgs = _run_text_model(
-            api=model.provider,
-            model=model.model_id,
+            spec=model,
             prompt=prompt,
             images=images,
             max_tokens=max_tokens,
@@ -319,8 +321,7 @@ def output_stream_generator(
 
 def _run_text_model(
     *,
-    api: ModelProvider,
-    model: str | tuple,
+    spec: AIModelSpec,
     prompt: str,
     images: list[str],
     max_tokens: int,
@@ -330,11 +331,12 @@ def _run_text_model(
     avoid_repetition: bool,
     quality: float,
 ) -> list[str]:
+    api, model = spec.provider, spec.model_id
     logger.info(f"{api=} {model=}, {len(prompt)=}, {max_tokens=}, {temperature=}")
     match api:
-        case ModelProvider.openai:
+        case ModelProvider.openai_chat:
             return _run_openai_text(
-                model=model,
+                spec=spec,
                 prompt=prompt,
                 max_tokens=max_tokens,
                 num_outputs=num_outputs,
@@ -343,12 +345,12 @@ def _run_text_model(
                 avoid_repetition=avoid_repetition,
                 quality=quality,
             )
-        case ModelProvider.google:
+        case ModelProvider.gemini:
             return _run_gemini_pro_vision(
-                model_id=model,
+                spec=spec,
                 prompt=prompt,
                 images=images,
-                max_output_tokens=min(max_tokens, 1024),  # because of Vertex AI limits
+                max_output_tokens=min(max_tokens, 1024),
                 temperature=temperature,
                 stop=stop,
             )
@@ -364,7 +366,7 @@ def _run_text_model(
                 )
             ]
         case _:
-            raise UserError(f"Unsupported text api: {api}")
+            raise UserError(f"Unsupported text provider: {spec.get_provider_display()}")
 
 
 def _run_chat_model(
@@ -392,7 +394,7 @@ def _run_chat_model(
     match model.provider:
         case ModelProvider.mistral:
             return _run_mistral_chat(
-                model=model.model_id,
+                spec=model,
                 avoid_repetition=avoid_repetition,
                 max_tokens=max_tokens,
                 messages=messages,
@@ -402,24 +404,7 @@ def _run_chat_model(
                 tools=tools,
                 response_format_type=response_format_type,
             )
-        case ModelProvider.fireworks:
-            return run_openai_chat(
-                model=model,
-                avoid_repetition=avoid_repetition,
-                max_tokens=max_tokens,
-                messages=messages,
-                num_outputs=num_outputs,
-                stop=stop,
-                temperature=temperature,
-                tools=tools,
-                response_format_type=response_format_type,
-                reasoning_effort=reasoning_effort,
-                stream=stream,
-                start_chunk_size=start_chunk_size,
-                stop_chunk_size=stop_chunk_size,
-                step_chunk_size=step_chunk_size,
-            )
-        case ModelProvider.openai_audio:
+        case ModelProvider.openai_realtime:
             return run_openai_audio(
                 model=model,
                 audio_url=audio_url,
@@ -427,7 +412,7 @@ def _run_chat_model(
                 messages=messages,
                 tools=tools,
             )
-        case ModelProvider.openai | ModelProvider.requesty:
+        case ModelProvider.openai_chat:
             return run_openai_chat(
                 model=model,
                 avoid_repetition=avoid_repetition,
@@ -458,11 +443,11 @@ def _run_chat_model(
                 stop_chunk_size=stop_chunk_size,
                 step_chunk_size=step_chunk_size,
             )
-        case ModelProvider.google:
+        case ModelProvider.gemini:
             if tools:
                 raise ValueError("Only OpenAI chat models support Tools")
             return _run_gemini_pro(
-                model_id=model.model_id,
+                spec=model,
                 messages=messages,
                 max_output_tokens=max_tokens,
                 temperature=temperature,
@@ -470,7 +455,7 @@ def _run_chat_model(
             )
         case ModelProvider.groq:
             return _run_groq_chat(
-                model=model.model_id,
+                spec=model,
                 messages=messages,
                 max_tokens=max_tokens,
                 tools=tools,
@@ -479,7 +464,7 @@ def _run_chat_model(
                 response_format_type=response_format_type,
                 stop=stop,
             )
-        case ModelProvider.anthropic:
+        case ModelProvider.anthropic_messages:
             from daras_ai_v2.language_model_anthropic import run_anthropic_chat
 
             return run_anthropic_chat(
@@ -511,7 +496,9 @@ def _run_chat_model(
                 },
             ]
         case _:
-            raise UserError(f"Unsupported chat api: {model.provider}")
+            raise UserError(
+                f"Unsupported chat provider: {model.get_provider_display()}"
+            )
 
 
 def _run_self_hosted_llm(
@@ -621,10 +608,8 @@ def run_openai_responses(
         response, used_model = try_all(
             *[
                 _get_responses_create(
-                    provider=model.provider,
                     model=model_id,
-                    api_key=model.api_key,
-                    base_url=model.base_url,
+                    spec=model,
                     messages=messages,
                     stream=stream,
                     **kwargs,
@@ -690,20 +675,7 @@ def run_openai_chat(
             re = ReasoningEffort.from_api(reasoning_effort)
             if re == ReasoningEffort.minimal:  # deprecated
                 re = ReasoningEffort.low
-            if (
-                "gemini" in model.name
-                and model.version < 3
-                and model.provider != ModelProvider.requesty
-            ):
-                thinking_budget = re.thinking_budget
-                kwargs["extra_body"] = {
-                    "google": {
-                        "thinking_config": {
-                            "thinking_budget": thinking_budget,
-                        },
-                    }
-                }
-            elif "claude" in model.name and model.provider != ModelProvider.requesty:
+            if model.is_anthropic_model() and not model.is_requesty_endpoint():
                 thinking_budget = re.thinking_budget
                 kwargs["extra_body"] = {
                     "thinking": {
@@ -761,7 +733,7 @@ def run_openai_chat(
     if temperature is not None:
         kwargs["temperature"] = temperature
 
-    if model.provider == ModelProvider.requesty:
+    if model.is_requesty_endpoint():
         _apply_requesty_options(kwargs, stream=stream)
 
     model_ids = model.model_id
@@ -773,9 +745,7 @@ def run_openai_chat(
             *[
                 _get_chat_completions_create(
                     model=model_id,
-                    api_key=model.api_key,
-                    base_url=model.base_url,
-                    provider=model.provider,
+                    spec=model,
                     messages=messages,
                     stop=stop or NOT_GIVEN,
                     n=num_outputs,
@@ -787,7 +757,7 @@ def run_openai_chat(
         )
         if stream:
             return _stream_openai_chunked(
-                completion.__stream__(),
+                iter(completion),
                 used_model,
                 messages,
                 start_chunk_size=start_chunk_size,
@@ -897,25 +867,20 @@ def _format_anthropic_json_response(
 
 
 def _get_responses_create(
-    provider: ModelProvider,
+    spec: AIModelSpec,
     model: str,
-    api_key: str | None,
-    base_url: str | None,
     stream: bool,
     **kwargs,
 ):
-    if provider == ModelProvider.litellm_responses:
+    if spec.provider == ModelProvider.litellm_responses:
         import litellm
 
+        endpoint = spec.endpoint
         responses_create = litellm.responses
-        if api_key:
-            kwargs["api_key"] = api_key
-        if base_url:
-            kwargs["api_base"] = base_url
-        if model.startswith(("vertex_ai/", "vertex_ai_beta/")):
-            kwargs["vertex_location"] = "global"
+        kwargs["api_key"] = endpoint.get_api_key()
+        kwargs["api_base"] = endpoint.base_url
     else:
-        responses_create = get_openai_client(model, api_key, base_url).responses.create
+        responses_create = get_openai_client(model, spec=spec).responses.create
 
     @wraps(responses_create)
     def wrapper():
@@ -974,17 +939,14 @@ def chat_completion_msg_to_responses_input_msg(msg: dict) -> list[dict]:
 
 def _get_chat_completions_create(
     model: str,
-    api_key: str | None,
-    base_url: str | None,
-    provider: ModelProvider | None,
+    spec: AIModelSpec,
     **kwargs,
 ):
-    client = get_openai_client(model, api_key, base_url, provider)
+    create = get_openai_client(model, spec=spec).chat.completions.create
 
-    @wraps(client.chat.completions.create)
+    @wraps(create)
     def wrapper():
-        # logger.debug(f"{model=} {kwargs=}")
-        return client.chat.completions.create(model=model, **kwargs), model
+        return create(model=model, **kwargs), model
 
     return wrapper
 
@@ -1241,7 +1203,7 @@ def record_openai_llm_usage(
 
 @retry_if(openai_should_retry)
 def _run_openai_text(
-    model: str,
+    spec: AIModelSpec,
     prompt: str,
     max_tokens: int,
     num_outputs: int,
@@ -1250,7 +1212,8 @@ def _run_openai_text(
     avoid_repetition: bool,
     quality: float,
 ):
-    r = get_openai_client(model).completions.create(
+    model = spec.model_id
+    r = get_openai_client(model, spec=spec).completions.create(
         model=model,
         prompt=prompt,
         max_tokens=max_tokens,
@@ -1281,92 +1244,37 @@ def _run_openai_text(
 
 def get_openai_client(
     model: str,
+    *,
+    spec: AIModelSpec | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
-    provider: ModelProvider | None = None,
 ):
     import openai
 
-    if base_url:
-        client = openai.OpenAI(
-            api_key=api_key or settings.OPENAI_API_KEY,
-            max_retries=0,
-            base_url=base_url,
-        )
-    elif provider == ModelProvider.requesty:
-        if not settings.REQUESTY_API_KEY:
-            raise ValueError(f"{model} has no Requesty API key. Set REQUESTY_API_KEY.")
-        client = openai.OpenAI(
-            api_key=settings.REQUESTY_API_KEY,
-            max_retries=0,
-            base_url=settings.REQUESTY_BASE_URL,
-        )
-    elif model.startswith("sarvam-"):
-        client = openai.OpenAI(
-            api_key=settings.SARVAM_API_KEY,
-            max_retries=0,
-            base_url="https://api.sarvam.ai/v1",
-        )
-    elif model.startswith("claude-"):
-        client = openai.OpenAI(
-            api_key=settings.ANTHROPIC_API_KEY,
-            max_retries=0,
-            base_url="https://api.anthropic.com/v1",
-        )
-    elif model.startswith("google/"):
-        client = openai.OpenAI(
-            api_key=get_google_auth_token(),
-            max_retries=0,
-            base_url=f"https://aiplatform.googleapis.com/v1/projects/{settings.GCP_PROJECT}/locations/{settings.GCP_REGION}/endpoints/openapi",
-        )
-    elif model.startswith("aisingapore/"):
-        client = openai.OpenAI(
-            api_key=settings.SEA_LION_API_KEY,
-            max_retries=0,
-            base_url="https://api.sea-lion.ai/v1",
-        )
-    elif model.startswith("swiss-ai/"):
-        client = openai.OpenAI(
-            api_key=settings.PUBLICAI_API_KEY,
-            max_retries=0,
-            base_url="https://api.publicai.co/v1",
-            default_headers={"User-Agent": "gooey/openai-sdk"},
-        )
-    elif model.startswith("AI71ai/"):
-        import modal
-
-        from modal_functions.agri_llm import app
-
-        modal_fn = modal.Function.from_name(app.name, "serve")
-        client = openai.OpenAI(
-            api_key=settings.MODAL_VLLM_API_KEY,
-            max_retries=0,
-            base_url=str(furl(modal_fn.get_web_url()) / "v1"),
-        )
-    elif model.startswith("mistral-"):
-        client = openai.OpenAI(
-            api_key=settings.MISTRAL_API_KEY,
-            max_retries=0,
-            base_url="https://api.mistral.ai/v1",
-        )
-    elif model.startswith("accounts/fireworks/"):
-        client = openai.OpenAI(
-            api_key=settings.FIREWORKS_API_KEY,
-            max_retries=0,
-            base_url="https://api.fireworks.ai/inference/v1",
-        )
+    if spec:
+        api_key = spec.endpoint.get_api_key()
+        base_url = spec.endpoint.base_url
+    elif not base_url:
+        api_key = settings.OPENAI_API_KEY
+        base_url = "https://api.openai.com/v1"
+    if not api_key:
+        raise UserError(f"No API key was given for {model}.")
+    if model.startswith("swiss-ai/"):
+        default_headers = {"User-Agent": "gooey/openai-sdk"}
     else:
-        client = openai.OpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            max_retries=0,
-        )
-    return client
+        default_headers = None
+    return openai.OpenAI(
+        api_key=api_key,
+        base_url=base_url,
+        max_retries=0,
+        default_headers=default_headers,
+    )
 
 
 @aifail.retry_if(aifail.http_should_retry)
 def _run_groq_chat(
     *,
-    model: str,
+    spec: AIModelSpec,
     messages: list[ConversationEntry],
     max_tokens: int,
     tools: list[BaseLLMTool] | None,
@@ -1378,6 +1286,8 @@ def _run_groq_chat(
     from usage_costs.cost_utils import record_cost_auto
     from usage_costs.models import ModelSku
 
+    model = spec.model_id
+    endpoint = spec.endpoint
     data = dict(
         model=model,
         messages=to_llm_body(messages),
@@ -1394,8 +1304,8 @@ def _run_groq_chat(
         data["frequency_penalty"] = 0.1
         data["presence_penalty"] = 0.25
     r = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
+        (furl(endpoint.base_url) / "chat/completions").url,
+        headers={"Authorization": f"Bearer {endpoint.get_api_key()}"},
         json=data,
     )
     raise_for_status(r)
@@ -1415,7 +1325,7 @@ def _run_groq_chat(
 @retry_if(aifail.http_should_retry)
 def _run_mistral_chat(
     *,
-    model: str,
+    spec: AIModelSpec,
     messages: list[ConversationEntry],
     max_tokens: int,
     num_outputs: int,
@@ -1428,6 +1338,8 @@ def _run_mistral_chat(
     from usage_costs.cost_utils import record_cost_auto
     from usage_costs.models import ModelSku
 
+    model = spec.model_id
+    endpoint = spec.endpoint
     data = dict(
         model=model,
         messages=to_llm_body(messages),
@@ -1445,8 +1357,8 @@ def _run_mistral_chat(
     if response_format_type:
         data["response_format"] = {"type": response_format_type}
     r = requests.post(
-        "https://api.mistral.ai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {settings.MISTRAL_API_KEY}"},
+        (furl(endpoint.base_url) / "v1/chat/completions").url,
+        headers={"Authorization": f"Bearer {endpoint.get_api_key()}"},
         json=data,
     )
     raise_for_status(r)
@@ -1495,10 +1407,9 @@ gemini_role_map = {
 }
 
 
-@retry_if(vertex_ai_should_retry)
 def _run_gemini_pro(
     *,
-    model_id: str,
+    spec: AIModelSpec,
     messages: list[ConversationEntry],
     max_output_tokens: int,
     temperature: float,
@@ -1531,7 +1442,7 @@ def _run_gemini_pro(
                 },
             )
     msg = _call_gemini_api(
-        model_id=model_id,
+        spec=spec,
         contents=contents,
         max_output_tokens=max_output_tokens,
         temperature=temperature,
@@ -1542,7 +1453,7 @@ def _run_gemini_pro(
 
 def _run_gemini_pro_vision(
     *,
-    model_id: str,
+    spec: AIModelSpec,
     prompt: str,
     images: list[str],
     max_output_tokens: int,
@@ -1568,7 +1479,7 @@ def _run_gemini_pro_vision(
     ]
     return [
         _call_gemini_api(
-            model_id=model_id,
+            spec=spec,
             contents=contents,
             max_output_tokens=max_output_tokens,
             temperature=temperature,
@@ -1577,17 +1488,17 @@ def _run_gemini_pro_vision(
     ]
 
 
-@retry_if(vertex_ai_should_retry)
+@retry_if(aifail.http_should_retry)
 def _call_gemini_api(
     *,
-    model_id: str,
+    spec: AIModelSpec,
     contents: list[dict],
     max_output_tokens: int,
     temperature: float,
     stop: list[str] | None = None,
     response_format_type: ResponseFormatType | None = None,
 ) -> str:
-    session, project = get_google_auth_session()
+    model_id = spec.model_id
     generation_config = {
         "temperature": temperature,
         "maxOutputTokens": max_output_tokens,
@@ -1595,12 +1506,12 @@ def _call_gemini_api(
     }
     if response_format_type == "json_object":
         generation_config["response_mime_type"] = "application/json"
-    r = session.post(
-        f"https://{settings.GCP_REGION}-aiplatform.googleapis.com/v1/projects/{project}/locations/{settings.GCP_REGION}/publishers/google/models/{model_id}:generateContent",
-        json={
-            "contents": contents,
-            "generation_config": generation_config,
-        },
+    body = {"contents": contents, "generation_config": generation_config}
+    endpoint = spec.endpoint
+    r = requests.post(
+        (furl(endpoint.base_url) / f"v1beta/models/{model_id}:generateContent").url,
+        headers={"x-goog-api-key": endpoint.get_api_key()},
+        json=body,
     )
     raise_for_status(r)
     ret = "".join(
@@ -1679,13 +1590,3 @@ def format_chat_entry(
         )
     content.append({"type": "text", "text": text_with_urls})
     return {"role": role, "content": content}
-
-
-@redis_cache_decorator(ex=3600)  # Cache for 1 hour
-def get_google_auth_token():
-    import google.auth.transport.requests
-    from google.auth import default
-
-    credentials, _ = default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    credentials.refresh(google.auth.transport.requests.Request())
-    return credentials.token

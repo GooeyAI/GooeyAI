@@ -15,5 +15,5 @@ class ManagedSecretAdmin(GooeyModelAdmin):
         "last_used_at",
     ]
     autocomplete_fields = ["workspace", "created_by"]
-    readonly_fields = ["usage_count", "last_used_at", "external_id"]
+    readonly_fields = ["preview", "usage_count", "last_used_at", "external_id"]
     search_fields = ["name", "external_id"]
