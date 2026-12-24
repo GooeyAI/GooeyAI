@@ -35,6 +35,7 @@ from routers.custom_api_router import CustomAPIRouter
 FIREBASE_SESSION_COOKIE = "firebase_session"
 ANONYMOUS_USER_COOKIE = "anonymous_user"
 LOGIN_ERROR_SESSION_KEY = "login_error"
+SSO_LINK_UID_SESSION_KEY = "sso_link_uid"
 
 
 app = CustomAPIRouter()
@@ -97,6 +98,9 @@ def login_sso(request: fastapi.Request):
         "login_url": login_url,
         "login_error": request.session.pop(LOGIN_ERROR_SESSION_KEY, None),
     }
+    # one-time, so the next person on a shared computer can't link their SSO to it
+    if link_uid := request.session.pop(SSO_LINK_UID_SESSION_KEY, None):
+        context["sso_link_token"] = auth.create_custom_token(link_uid).decode()
     return templates.TemplateResponse("login_sso.html", context=context)
 
 
@@ -149,9 +153,10 @@ def login_error_redirect(
     error = sso_required_login_error(user, decoded_claims)
     if error:
         request.session[LOGIN_ERROR_SESSION_KEY] = error
-        # firebase allows one login per email, so this one would block SSO. Their
-        # AppUser is kept, and matched by email when they sign in via SSO
-        auth.delete_user(user.uid)
+        # firebase allows one login per email, so SSO has to be linked to this one
+        sso_provider = get_sso_provider_for_email(user.email)
+        if all(info.provider_id != sso_provider for info in user.provider_data):
+            request.session[SSO_LINK_UID_SESSION_KEY] = user.uid
         return str(furl(get_route_path(login_sso), query_params=request.query_params))
     error = refused_account_login_error(user) or alias_email_login_error(
         user.uid, user.email

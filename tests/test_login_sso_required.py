@@ -64,7 +64,6 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
             return_value=_firebase_user(RCA, ["google.com"]),
         ),
         mock.patch("routers.firebase_auth.auth.create_session_cookie") as create_cookie,
-        mock.patch("routers.firebase_auth.auth.delete_user"),
     ):
         r = client.post(
             "/login/?next=/copilot/", data={"idToken": "x"}, follow_redirects=False
@@ -83,17 +82,23 @@ def test_google_login_with_sso_email_redirects_to_sso_page_with_error():
     not settings.ENABLE_FIREBASE_AUTH, reason="Firebase auth is not enabled"
 )
 @pytest.mark.django_db(transaction=True)
-def test_only_refused_firebase_login_is_deleted_and_app_user_is_kept():
-    AppUser.objects.create(uid="uid-new", email=RCA, is_anonymous=False, balance=0)
-    for email, provider, deleted in [
-        (RCA, "google.com", True),
-        (RCA, "oidc.rca", False),
-        ("someone@dara.network", "google.com", False),
-    ]:
-        with mock.patch("routers.firebase_auth.auth.delete_user") as delete_user:
-            _login(TestClient(app), _firebase_user(email, [provider]), provider)
-        assert delete_user.called == deleted, (email, provider)
-    assert AppUser.objects.filter(uid="uid-new", email=RCA).exists()
+@pytest.mark.parametrize(
+    "providers, can_link",
+    # if SSO is linked already, signing in with it just works
+    [(["google.com"], True), (["google.com", "oidc.rca"], False)],
+)
+def test_sso_page_links_to_the_refused_login_once(providers, can_link):
+    client = TestClient(app)
+    with mock.patch(
+        "routers.firebase_auth.auth.create_custom_token", return_value=b"link-token"
+    ) as create_token:
+        r = _login(client, _firebase_user(RCA, providers), "google.com")
+        page = client.get(r.headers["location"])
+        has_token = 'window._anonymous_user_token = "link-token"' in page.text
+        assert has_token == can_link
+        if can_link:
+            create_token.assert_called_once_with("uid-new")
+        assert "link-token" not in client.get("/login/sso/").text
 
 
 def _login(client, firebase_user, provider):
