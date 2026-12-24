@@ -1470,14 +1470,14 @@ test = ["pytest"]
 
 [[package]]
 name = "ecocost"
-version = "0.2.16"
+version = "0.2.18"
 description = "Per-run carbon, energy and water estimates for AI inference, with computed confidence and sourced inputs"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "ecocost-0.2.16-py3-none-any.whl", hash = "sha256:726f90ba05abd31f8ecc67ffc7662c995a3780e7fada2f5f6863e50111d7d028"},
-    {file = "ecocost-0.2.16.tar.gz", hash = "sha256:5102454ad89d12006200d0dc07b8c9a410bfb91615ebbe5067a45a72ec51ab9f"},
+    {file = "ecocost-0.2.18-py3-none-any.whl", hash = "sha256:791d083ec1f5d5b6f65bade770eeb196748ed8210ec0f8ab6da87f3356f3a2d8"},
+    {file = "ecocost-0.2.18.tar.gz", hash = "sha256:fe5c6ac2f9f2c76daf5d923ad37ef1a91da9179027997a33abaac090d9b54f4b"},
 ]
 
 [package.dependencies]
