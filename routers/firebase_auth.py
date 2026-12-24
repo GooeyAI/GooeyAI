@@ -153,7 +153,7 @@ def sign_in_with_pending_token(
     body = dict(
         pendingToken=pending_token,
         # required by the api, but unused: there's no redirect when retrying a sign-in
-        requestUri="http://localhost",
+        requestUri=settings.APP_BASE_URL,
     )
     if link_to_uid:
         custom_token = auth.create_custom_token(link_to_uid).decode()
