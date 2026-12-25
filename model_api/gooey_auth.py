@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from auth.token_authentication import authenticate_credentials
 from gooeysite.bg_db_conn import db_middleware
+from model_api.catalog import catalog
 
 # The routes a Gooey API key may call. The Proxy checks every request against
 # the returned key's allowed_routes (exact or "/"-prefix match), so its admin,
@@ -25,6 +26,7 @@ INFERENCE_ROUTES = [
     "/v1/messages",
     "/v1/models",
     "/models",
+    "/v1/model/info",
 ]
 
 
@@ -50,11 +52,19 @@ async def user_api_key_auth(request: Request, api_key: str) -> UserAPIKeyAuth:
         # APIAuth errors carry {"error": msg}
         raise auth_error(e.status_code, e.detail["error"])
 
+    # not at the top: the Proxy imports this module while it starts
+    from litellm.proxy import proxy_server
+
+    await catalog.start(proxy_server.llm_router)
+    # list only Gooey's names; raw model IDs still work in calls
+    is_list = request.scope["path"] in ("/models", "/v1/models", "/v1/model/info")
+
     # older keys have no created_by; they act for the workspace owner
     user_id = gooey_api_key.created_by_id or gooey_api_key.workspace.created_by_id
     return UserAPIKeyAuth(
         user_id=str(user_id),
         allowed_routes=INFERENCE_ROUTES,
+        models=catalog.gooey_names if is_list else [],
         metadata={
             "gooey_workspace_id": gooey_api_key.workspace_id,
             "gooey_user_id": user_id,

@@ -1,6 +1,5 @@
 __import__("gooeysite.wsgi")  # Note: this must always be at the top
 
-import litellm
 import sentry_sdk
 from asgiref.sync import sync_to_async
 from litellm.integrations.custom_logger import CustomLogger
@@ -10,6 +9,7 @@ from app_users.models import AppUser
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import InsufficientCredits, PaymentRequired, UserError
 from gooeysite.bg_db_conn import db_middleware
+from model_api.catalog import catalog
 from payments import credits
 from workspaces.models import Workspace
 
@@ -22,10 +22,12 @@ class GooeyBilling(CustomLogger):
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         model = data["model"]
-        if not is_priced(model):
+        if model not in catalog.deployments:
             raise proxy_error(
                 400, "invalid_request_error", f"Model {model} is not available."
             )
+        # don't let the client pick another endpoint
+        data.pop("litellm_credential_name", None)
 
         gooey = user_api_key_dict.metadata
         try:
@@ -104,15 +106,6 @@ def deduct_cost(gooey: dict, call_id: str, cost_usd: float):
     credits.deduct_credits(
         workspace, user, amount, invoice_id=f"gooey_model_api_{call_id}"
     )
-
-
-def is_priced(model: str) -> bool:
-    """Whether LiteLLM's cost map can price the model, so it can be billed."""
-    # the cost map keys OpenAI and Anthropic models by their bare IDs
-    # (Vertex ones as vertex_ai/<id> too)
-    bare_model = model.removeprefix("openai/").removeprefix("anthropic/")
-    info = litellm.model_cost.get(bare_model) or {}
-    return bool(info.get("input_cost_per_token") and info.get("output_cost_per_token"))
 
 
 def billing_url() -> str:

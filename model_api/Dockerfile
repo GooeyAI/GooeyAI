@@ -44,12 +44,10 @@ ENV DEBUG=False
 ENV FORWARDED_ALLOW_IPS='*'
 ENV PORT=8000
 
-# the Proxy's admin UI and API docs stay off; prices change only when LiteLLM
-# is upgraded, not on every start
+# the Proxy's admin UI and API docs stay off
 ENV DISABLE_ADMIN_UI=True
 ENV NO_DOCS=True
 ENV NO_REDOC=True
-ENV LITELLM_LOCAL_MODEL_COST_MAP=True
 
 ARG CAPROVER_GIT_COMMIT_SHA=${CAPROVER_GIT_COMMIT_SHA}
 ENV CAPROVER_GIT_COMMIT_SHA=${CAPROVER_GIT_COMMIT_SHA}

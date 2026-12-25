@@ -76,11 +76,6 @@ services:
     environment:
       <<: *gooey-env
       PYTHONPATH: /app
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      # optional: Claude calls fail without it
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # optional: Gemini runs on Vertex with this project's service account
-      GCP_PROJECT: ${GCP_PROJECT:-}
       DISABLE_ADMIN_UI: "True"
       NO_DOCS: "True"
       NO_REDOC: "True"

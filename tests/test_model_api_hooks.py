@@ -2,10 +2,18 @@ import asyncio
 
 import pytest
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
+from litellm.types.router import Deployment, LiteLLM_Params
 
 from bots.models import AppUser
 from model_api import hooks
 from workspaces.models import Workspace
+
+
+@pytest.fixture(autouse=True)
+def served_models(monkeypatch):
+    params = LiteLLM_Params(model="openai/gpt-4.1-mini", litellm_credential_name="1")
+    deployment = Deployment(model_name="gpt-4.1-mini", litellm_params=params)
+    monkeypatch.setattr(hooks.catalog, "deployments", {"gpt-4.1-mini": deployment})
 
 
 def test_pre_call_hook_serves_paying_workspace(transactional_db):
@@ -14,22 +22,10 @@ def test_pre_call_hook_serves_paying_workspace(transactional_db):
     assert run_pre_call_hook(key, data) is data
 
 
-# by native ID, and by the provider/<id> that /v1/models lists
-@pytest.mark.parametrize(
-    "model",
-    [
-        "claude-haiku-4-5",
-        "claude-opus-5-5",
-        "gemini-3.5-flash",
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-haiku-4-5",
-        "vertex_ai/gemini-3.5-flash",
-    ],
-)
-def test_pre_call_hook_serves_claude_and_gemini(transactional_db, model):
-    key = make_key(balance=100, is_paying=True)
-    data = {"model": model}
-    assert run_pre_call_hook(key, data) is data
+def test_pre_call_hook_refuses_unknown_model():
+    with pytest.raises(ProxyException) as e:
+        run_pre_call_hook(UserAPIKeyAuth(), {"model": "not-a-real-model"})
+    assert e.value.code == "400"
 
 
 def test_pre_call_hook_refuses_free_workspace_with_free_credits(transactional_db):

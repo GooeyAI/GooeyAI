@@ -6,69 +6,19 @@
 # custom_auth (model_api/gooey_auth.py) and the billing callbacks in
 # model_api/hooks.py; module paths are relative to this file.
 
-model_list:
-  # native OpenAI IDs as clients send them (gpt-4.1-mini, o3, ...), by the name
-  # prefixes of OpenAI's chat models; any other OpenAI model as openai/<id>
-  # TODO: replace with real native-ID resolution and a pricing gate (ticket 04)
-  - model_name: "gpt-*"
-    litellm_params:
-      model: "openai/gpt-*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "o1*"
-    litellm_params:
-      model: "openai/o1*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "o3*"
-    litellm_params:
-      model: "openai/o3*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "o4*"
-    litellm_params:
-      model: "openai/o4*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "chatgpt-*"
-    litellm_params:
-      model: "openai/chatgpt-*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "codex-*"
-    litellm_params:
-      model: "openai/codex-*"
-      api_key: os.environ/OPENAI_API_KEY
-  - model_name: "openai/*"
-    litellm_params:
-      model: "openai/*"
-      api_key: os.environ/OPENAI_API_KEY
-
-  # Claude, by native ID (claude-opus-5-5) and as anthropic/<id>. Only the
-  # provider routes (anthropic/*, vertex_ai/*) put models in /v1/models.
-  - model_name: "claude-*"
-    litellm_params:
-      model: "anthropic/claude-*"
-      api_key: os.environ/ANTHROPIC_API_KEY
-  - model_name: "anthropic/*"
-    litellm_params:
-      model: "anthropic/*"
-      api_key: os.environ/ANTHROPIC_API_KEY
-
-  # Gemini on Vertex, by native ID (gemini-3.5-flash) and as vertex_ai/<id>,
-  # with the service account daras_ai_v2.settings points
-  # GOOGLE_APPLICATION_CREDENTIALS at
-  - model_name: "gemini-*"
-    litellm_params:
-      model: "vertex_ai/gemini-*"
-      vertex_project: os.environ/GCP_PROJECT
-      vertex_location: global
-  - model_name: "vertex_ai/*"
-    litellm_params:
-      model: "vertex_ai/*"
-      vertex_project: os.environ/GCP_PROJECT
-      vertex_location: global
+# model_api/catalog.py loads the models, with the URL and key of their endpoints
+model_list: [ ]
 
 litellm_settings:
+  # most OpenAI-compatible endpoints don't have the Responses API
+  use_chat_completions_url_for_anthropic_messages: true
   drop_params: true
   num_retries: 0
   request_timeout: 600
   callbacks: hooks.gooey_model_api
+
+router_settings:
+  disable_cooldowns: true
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
