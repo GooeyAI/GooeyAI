@@ -155,3 +155,41 @@ def _message(stop_reason: str, content: list) -> Message:
         stop_reason=stop_reason,
         usage=Usage(input_tokens=1, output_tokens=1),
     )
+
+
+@pytest.mark.parametrize("version,expected", [(5.6, True), (5.1, True), (5, False)])
+def test_thinking_models_drop_blocks_that_fail_the_prefix_check(version, expected):
+    from unittest import mock
+
+    from daras_ai_v2 import language_model_anthropic as lma
+
+    model = mock.Mock(
+        model_id="claude-test",
+        version=version,
+        llm_is_thinking_model=True,
+        llm_max_output_tokens=0,
+    )
+    with mock.patch("anthropic.Anthropic") as client_cls:
+        lma.run_anthropic_chat(
+            model=model,
+            messages=[{"role": "user", "content": "hi"}],
+            max_tokens=100,
+            temperature=None,
+            stop=None,
+            tools=None,
+            response_format_type=None,
+            reasoning_effort=None,
+            stream=True,
+            start_chunk_size=0,
+            stop_chunk_size=0,
+            step_chunk_size=0,
+        )
+    kwargs = client_cls.return_value.messages.stream.call_args.kwargs
+    assert kwargs["thinking"]["type"] == "adaptive"
+    assert (
+        kwargs["thinking"].get("block_binding")
+        == {"prefix_mismatch_behavior": "drop_block"}
+    ) is expected
+    assert (
+        kwargs.get("extra_headers") == {"anthropic-beta": lma.THINKING_BINDING_BETA}
+    ) is expected

@@ -26,6 +26,11 @@ if typing.TYPE_CHECKING:
 # so that tool call loops can replay them to claude unchanged
 ANTHROPIC_CONTENT_KEY = "anthropic_content"
 
+# models from this version on tie each thinking block to the system prompt, tools & messages before it
+# https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
+PRESERVED_THINKING_MIN_VERSION = 5.1
+THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
 # claude has no json mode, so it gives json answers as the input to this tool
 JSON_OUTPUT_TOOL = {
     "name": "json_output",
@@ -68,6 +73,14 @@ def run_anthropic_chat(
     if model.llm_is_thinking_model:
         # newer claude models reject sampling params & fixed thinking budgets
         kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
+        if model.version >= PRESERVED_THINKING_MIN_VERSION:
+            # load_tools changes the tools list mid tool loop, which makes the thinking
+            # blocks before it fail claude's prefix check with a 400.
+            # drop just those blocks instead, valid ones are still replayed.
+            kwargs["thinking"]["block_binding"] = {
+                "prefix_mismatch_behavior": "drop_block"
+            }
+            kwargs["extra_headers"] = {"anthropic-beta": THINKING_BINDING_BETA}
         if reasoning_effort:
             re = ReasoningEffort.from_api(reasoning_effort)
             if re == ReasoningEffort.minimal:  # deprecated
