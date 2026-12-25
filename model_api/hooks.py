@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
+from litellm.proxy.auth.auth_utils import iter_request_fallback_targets
 
 from app_users.models import AppUser
 from daras_ai_v2 import settings
@@ -46,8 +47,10 @@ class GooeyBilling(CustomLogger):
             raise proxy_error(
                 400, "invalid_request_error", f"Model {model} is not available."
             )
-        # don't let the client pick another endpoint
-        data.pop("litellm_credential_name", None)
+        # don't let the client pick another endpoint, for the call or its fallbacks
+        for params in [data, *iter_request_fallback_targets(data)]:
+            if isinstance(params, dict):
+                params.pop("litellm_credential_name", None)
 
         gooey = user_api_key_dict.metadata
         try:

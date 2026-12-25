@@ -23,6 +23,25 @@ def test_pre_call_hook_serves_paying_workspace(transactional_db):
     assert run_pre_call_hook(key, data) is data
 
 
+def test_pre_call_hook_ignores_client_chosen_endpoint(transactional_db):
+    key = make_key(balance=100, is_paying=True)
+    other_endpoint = {"model": "gpt-4.1-mini", "litellm_credential_name": "7"}
+    data = run_pre_call_hook(
+        key,
+        {
+            **other_endpoint,
+            "fallbacks": [
+                {**other_endpoint, "fallbacks": [{**other_endpoint}]},
+            ],
+            "context_window_fallbacks": [{"gpt-4.1-mini": [{**other_endpoint}]}],
+            "content_policy_fallbacks": ["gpt-4.1-mini", {**other_endpoint}],
+            "router_settings_override": {"fallbacks": [{**other_endpoint}]},
+        },
+    )
+    assert "litellm_credential_name" not in str(data)
+    assert data["fallbacks"][0]["model"] == "gpt-4.1-mini"
+
+
 def test_pre_call_hook_refuses_unknown_model():
     with pytest.raises(ProxyException) as e:
         run_pre_call_hook(UserAPIKeyAuth(), {"model": "not-a-real-model"})
