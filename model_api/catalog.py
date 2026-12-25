@@ -43,24 +43,24 @@ class ModelCatalog:
         self.credentials: dict[str, CredentialItem] = {}
         # the version of LiteLLM's models and prices
         self._cost_map_revision: str | None = None
-        self._refresher: asyncio.Task | None = None
-        self._lock = asyncio.Lock()
 
-    async def start(self, router: litellm.Router):
-        """Load the models on the first call, then refresh them in the background."""
-        async with self._lock:
-            if self._refresher:
-                return
-            await self.refresh(router)
-            self._refresher = asyncio.create_task(self.refresh_periodically(router))
+    async def refresh_periodically(self):
+        # not at the top: the Proxy imports this module while it starts
+        from litellm.proxy import proxy_server
 
-    async def refresh_periodically(self, router: litellm.Router):
+        # there once the Proxy has read its config
+        while not proxy_server.llm_router:
+            await asyncio.sleep(0.1)
         while True:
-            await asyncio.sleep(REFRESH_INTERVAL_SEC)
             try:
-                await self.refresh(router)
+                await self.refresh(proxy_server.llm_router)
             except Exception:
                 logger.exception("Cannot refresh the Model API catalog")
+            if self.deployments:
+                await asyncio.sleep(REFRESH_INTERVAL_SEC)
+            else:
+                # the first load failed, so try again soon
+                await asyncio.sleep(10)
 
     async def refresh(self, router: litellm.Router):
         # new models and prices; if it fails, LiteLLM logs why
@@ -138,13 +138,14 @@ def create_credential(
         except Exception as e:
             logger.error(f"Cannot load the API key of {endpoint}: {type(e).__name__}")
             return None
+    if endpoint.litellm_provider:
+        # LiteLLM knows the URLs of its own providers
+        base_url = None
+    else:
+        base_url = endpoint.base_url
     return CredentialItem(
         credential_name=str(endpoint.id),
-        credential_values={
-            # LiteLLM knows the URLs of its own providers
-            "api_base": None if endpoint.litellm_provider else endpoint.base_url,
-            "api_key": api_key,
-        },
+        credential_values={"api_base": base_url, "api_key": api_key},
         credential_info=version,
     )
 

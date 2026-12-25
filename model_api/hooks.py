@@ -1,5 +1,7 @@
 __import__("gooeysite.wsgi")  # Note: this must always be at the top
 
+import asyncio
+
 import sentry_sdk
 from asgiref.sync import sync_to_async
 from litellm.integrations.custom_logger import CustomLogger
@@ -12,6 +14,12 @@ from gooeysite.bg_db_conn import db_middleware
 from model_api.catalog import catalog
 from payments import credits
 from workspaces.models import Workspace
+
+
+async def start_catalog():
+    """Run by LiteLLM as the Proxy starts (see start.sh)."""
+    # asyncio only keeps a weak reference to a task
+    catalog.refresher = asyncio.create_task(catalog.refresh_periodically())
 
 
 class GooeyBilling(CustomLogger):

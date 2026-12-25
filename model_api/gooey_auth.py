@@ -52,10 +52,6 @@ async def user_api_key_auth(request: Request, api_key: str) -> UserAPIKeyAuth:
         # APIAuth errors carry {"error": msg}
         raise auth_error(e.status_code, e.detail["error"])
 
-    # not at the top: the Proxy imports this module while it starts
-    from litellm.proxy import proxy_server
-
-    await catalog.start(proxy_server.llm_router)
     # list only Gooey's names; raw model IDs still work in calls
     is_list = request.scope["path"] in ("/models", "/v1/models", "/v1/model/info")
 

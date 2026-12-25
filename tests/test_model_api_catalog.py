@@ -3,6 +3,7 @@ import asyncio
 import litellm
 import pytest
 from litellm.litellm_core_utils.credential_accessor import CredentialAccessor
+from litellm.proxy import proxy_server
 from litellm.types.router import Deployment, LiteLLM_Params
 
 from ai_models.models import AIModelEndpoint, AIModelSpec, ModelProvider
@@ -115,26 +116,28 @@ def test_refresh(api_keys):
 
 def test_background_refresh(monkeypatch):
     monkeypatch.setattr(catalog_module, "REFRESH_INTERVAL_SEC", 0.01)
+    monkeypatch.setattr(proxy_server, "llm_router", None)
     calls = []
 
     async def refresh(self, router):
         calls.append(router)
-        # the first load fails for the request; a later failure doesn't stop the timer
-        if len(calls) in (1, 3):
+        self.deployments = {"a": None}
+        # a failure doesn't stop the next refresh
+        if len(calls) == 2:
             raise RuntimeError
 
     monkeypatch.setattr(ModelCatalog, "refresh", refresh)
 
     async def run():
-        catalog = ModelCatalog()
-        with pytest.raises(RuntimeError):
-            await catalog.start(None)
-        await asyncio.gather(*[catalog.start(None) for _ in range(5)])
-        assert len(calls) == 2
+        task = asyncio.create_task(ModelCatalog().refresh_periodically())
         await asyncio.sleep(0.2)
-        assert len(calls) > 4
+        assert not calls  # the Proxy is still starting
+        monkeypatch.setattr(proxy_server, "llm_router", "router")
+        await asyncio.sleep(0.5)
+        task.cancel()
 
     asyncio.run(run())
+    assert len(calls) > 3 and set(calls) == {"router"}
 
 
 def get_credentials(catalog: ModelCatalog, model: str) -> dict:
