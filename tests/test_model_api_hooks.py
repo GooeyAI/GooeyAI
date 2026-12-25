@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from fastapi import HTTPException
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 from litellm.types.router import Deployment, LiteLLM_Params
 
@@ -63,3 +64,13 @@ def make_key(balance: int, is_paying: bool) -> UserAPIKeyAuth:
     return UserAPIKeyAuth(
         metadata={"gooey_workspace_id": workspace.id, "gooey_user_id": user.id}
     )
+
+
+def test_health_check_waits_for_the_models(monkeypatch):
+    monkeypatch.setattr(hooks.catalog, "deployments", {})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(hooks.health_models())
+    assert exc.value.status_code == 503
+
+    monkeypatch.setattr(hooks.catalog, "deployments", {"a": None})
+    assert asyncio.run(hooks.health_models()) == "ok"

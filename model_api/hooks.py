@@ -4,6 +4,7 @@ import asyncio
 
 import sentry_sdk
 from asgiref.sync import sync_to_async
+from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
 
@@ -18,8 +19,19 @@ from workspaces.models import Workspace
 
 async def start_catalog():
     """Run by LiteLLM as the Proxy starts (see start.sh)."""
+    # not at the top: the Proxy imports this module while it starts
+    from litellm.proxy import proxy_server
+
+    proxy_server.app.add_api_route("/health/models", health_models)
     # asyncio only keeps a weak reference to a task
     catalog.refresher = asyncio.create_task(catalog.refresh_periodically())
+
+
+async def health_models():
+    """The Dockerfile's health check: no traffic until the models have loaded."""
+    if not catalog.deployments:
+        raise HTTPException(503, "The models are still loading")
+    return "ok"
 
 
 class GooeyBilling(CustomLogger):

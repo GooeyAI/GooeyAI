@@ -54,6 +54,7 @@ ENV CAPROVER_GIT_COMMIT_SHA=${CAPROVER_GIT_COMMIT_SHA}
 
 EXPOSE 8000
 
-HEALTHCHECK CMD curl -fsS "127.0.0.1:${PORT}/health/liveliness" || exit 1
+# fails until the models have loaded, which can take a while at the start
+HEALTHCHECK --start-period=2m CMD curl -fsS "127.0.0.1:${PORT}/health/models" || exit 1
 
 CMD ["sh", "model_api/start.sh"]
