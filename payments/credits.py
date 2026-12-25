@@ -15,6 +15,9 @@ from payments.auto_recharge import (
 from payments.plans import PricingPlan
 from workspaces.models import Workspace, WorkspaceMembership
 
+# invoice ids of Model API (Router) charges, which have no run of their own
+MODEL_API_INVOICE_PREFIX = "gooey_model_api_"
+
 
 def ensure_credits_and_auto_recharge(
     workspace: Workspace, user: AppUser, price: int

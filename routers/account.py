@@ -31,6 +31,7 @@ from routers.base_auth import get_login_url
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import explore_page, sidebar_page_wrapper, get_og_url_path
 from widgets.credit_usage import render_credit_usage
+from widgets.history import OWNER_ALL, OWNER_PARAM, is_mine_only, owner_options
 from widgets.saved_workflow import render_saved_workflow_preview
 from workspaces.models import Workspace, WorkspaceInvite
 from workspaces.files import (
@@ -332,7 +333,7 @@ class AccountTabs(TabData, Enum):
         else:
             ret.remove(cls.profile)
             if not workspace.memberships.get(user=user).can_edit_workspace():
-                ret.remove(cls.usage)
+                # members see Usage, limited to their own spend
                 ret.remove(cls.billing)
 
         return ret
@@ -355,16 +356,42 @@ def usage_tab(
     start: str | None = None,
     end: str | None = None,
 ):
-    if not workspace.memberships.get(user=request.user).can_edit_workspace():
-        raise gui.RedirectException(get_route_path(members_route))
+    is_admin = workspace.memberships.get(user=request.user).can_edit_workspace()
+    # members only ever see their own spend; a personal workspace's spend is
+    # all its owner's. Either way there's nothing to choose between.
+    can_choose = is_admin and not workspace.is_personal
+    mine_only = is_mine_only(request, can_choose=can_choose)
+    options = []
+    if can_choose:
+        options = owner_options(
+            request.user,
+            workspace,
+            mine_only=mine_only,
+            me_href=usage_href(start, end, mine_only=True),
+            all_href=usage_href(start, end, mine_only=False),
+        )
     render_credit_usage(
         workspace=workspace,
         workspace_name=workspace.display_name(request.user),
-        billing_href=get_route_path(account_route),
-        base_href=get_route_path(usage_route),
+        # members can't open Billing
+        billing_href=get_route_path(account_route) if is_admin else None,
+        base_href=usage_href(None, None, mine_only=mine_only),
         start=start,
         end=end,
+        # not filtered in a personal workspace: older charges there may have
+        # no user on them, and all of them are its owner's anyway
+        user=request.user if mine_only and not workspace.is_personal else None,
+        owner_options=options,
     )
+
+
+def usage_href(start: str | None, end: str | None, *, mine_only: bool) -> str:
+    """The Usage page for the same range, for the whole workspace or just me."""
+    href = furl(get_route_path(usage_route))
+    href.args.update({k: v for k, v in dict(start=start, end=end).items() if v})
+    if not mine_only:
+        href.args[OWNER_PARAM] = OWNER_ALL
+    return str(href)
 
 
 def profile_tab(request: Request, workspace: Workspace):
