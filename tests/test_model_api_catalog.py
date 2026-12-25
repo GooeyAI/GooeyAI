@@ -1,9 +1,10 @@
 import asyncio
+from types import SimpleNamespace
 
 import litellm
+import litellm.proxy
 import pytest
 from litellm.litellm_core_utils.credential_accessor import CredentialAccessor
-from litellm.proxy import proxy_server
 from litellm.types.router import Deployment, LiteLLM_Params
 
 from ai_models.models import AIModelEndpoint, AIModelSpec, ModelProvider
@@ -116,7 +117,9 @@ def test_refresh(api_keys):
 
 def test_background_refresh(monkeypatch):
     monkeypatch.setattr(catalog_module, "REFRESH_INTERVAL_SEC", 0.01)
-    monkeypatch.setattr(proxy_server, "llm_router", None)
+    # the real one needs litellm[proxy], which the main app doesn't install
+    proxy_server = SimpleNamespace(llm_router=None)
+    monkeypatch.setattr(litellm.proxy, "proxy_server", proxy_server, raising=False)
     calls = []
 
     async def refresh(self, router):
@@ -132,7 +135,7 @@ def test_background_refresh(monkeypatch):
         task = asyncio.create_task(ModelCatalog().refresh_periodically())
         await asyncio.sleep(0.2)
         assert not calls  # the Proxy is still starting
-        monkeypatch.setattr(proxy_server, "llm_router", "router")
+        proxy_server.llm_router = "router"
         await asyncio.sleep(0.5)
         task.cancel()
 
