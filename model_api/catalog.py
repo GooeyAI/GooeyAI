@@ -6,23 +6,24 @@ LiteLLM's catalog can be called by model ID, for endpoints with a litellm_provid
 
 import asyncio
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 import litellm
+from asgiref.sync import sync_to_async
 from litellm.litellm_core_utils.get_model_cost_map import (
-    ModelCostMapReloadUnavailable,
-    adopt_model_cost_map,
+    get_model_cost_map_loaded_at,
     refetch_model_cost_map,
 )
 from litellm.types.router import Deployment, LiteLLM_Params
 from litellm.types.utils import CredentialItem
 from loguru import logger
-from starlette.concurrency import run_in_threadpool
 
 from ai_models.models import AIModelEndpoint, AIModelSpec
 from gooeysite.bg_db_conn import db_middleware
 from usage_costs.models import ModelPricing, ModelSku
 
 REFRESH_INTERVAL_SEC = 5 * 60
+COST_MAP_MAX_AGE = timedelta(hours=6)
 
 TOKEN_RATES = {
     ModelSku.llm_prompt: "input_cost_per_token",
@@ -41,8 +42,6 @@ class ModelCatalog:
         # the URL and key of each endpoint, by its id. Kept out of the deployments because
         # /v1/model/info shows them. If a key fails to load, the last one stays.
         self.credentials: dict[str, CredentialItem] = {}
-        # the version of LiteLLM's models and prices
-        self._cost_map_revision: str | None = None
 
     async def refresh_periodically(self):
         # not at the top: the Proxy imports this module while it starts
@@ -63,18 +62,7 @@ class ModelCatalog:
                 await asyncio.sleep(10)
 
     async def refresh(self, router: litellm.Router):
-        # new models and prices; if it fails, LiteLLM logs why
-        result = await refetch_model_cost_map(url=litellm.model_cost_map_url)
-        # only when they change, because this blocks all requests for a few seconds
-        if (
-            not isinstance(result, ModelCostMapReloadUnavailable)
-            and result.revision != self._cost_map_revision
-        ):
-            adopt_model_cost_map(result.model_cost_map)
-            self._cost_map_revision = result.revision
-        deployments, gooey_names = await run_in_threadpool(
-            load_deployments, self.credentials
-        )
+        deployments, gooey_names = await load_deployments(self.credentials)
 
         litellm.credential_list = list(self.credentials.values())
         for name in self.deployments.keys() - deployments.keys():
@@ -83,9 +71,18 @@ class ModelCatalog:
             current = self.deployments.get(name)
             if not current or current.litellm_params != deployment.litellm_params:
                 router.upsert_deployment(deployment)
+
+        # get LiteLLM's new prices, and its new models for the next refresh. Only when our
+        # models change or every few hours, because this blocks all requests for a few seconds
+        cost_map_age = datetime.now(timezone.utc) - get_model_cost_map_loaded_at()
+        if gooey_names != self.gooey_names or cost_map_age > COST_MAP_MAX_AGE:
+            # if it fails, LiteLLM logs why
+            await refetch_model_cost_map(url=litellm.model_cost_map_url)
+
         self.deployments, self.gooey_names = deployments, gooey_names
 
 
+@sync_to_async(thread_sensitive=False)
 @db_middleware
 def load_deployments(
     credentials: dict[str, CredentialItem],

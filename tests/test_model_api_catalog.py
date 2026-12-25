@@ -1,10 +1,15 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import litellm
 import litellm.proxy
 import pytest
 from litellm.litellm_core_utils.credential_accessor import CredentialAccessor
+from litellm.litellm_core_utils.get_model_cost_map import (
+    adopt_model_cost_map,
+    refetch_model_cost_map,
+)
 from litellm.types.router import Deployment, LiteLLM_Params
 
 from ai_models.models import AIModelEndpoint, AIModelSpec, ModelProvider
@@ -24,6 +29,25 @@ def api_keys(transactional_db, monkeypatch):
     keys = {}
     monkeypatch.setattr(AIModelEndpoint, "get_api_key", lambda self: keys[self.name])
     return keys
+
+
+@pytest.fixture(autouse=True)
+def cost_map(monkeypatch):
+    """When LiteLLM's models and prices were loaded, and how often they were reloaded."""
+    state = SimpleNamespace(loaded_at=datetime.now(timezone.utc), reloads=0)
+
+    async def refetch(url):
+        # the Proxy's LiteLLM also installs what it fetched, unlike the main app's
+        result = await refetch_model_cost_map(url=url)
+        adopt_model_cost_map(result.model_cost_map)
+        state.loaded_at = datetime.now(timezone.utc)
+        state.reloads += 1
+
+    monkeypatch.setattr(catalog_module, "refetch_model_cost_map", refetch)
+    monkeypatch.setattr(
+        catalog_module, "get_model_cost_map_loaded_at", lambda: state.loaded_at
+    )
+    return state
 
 
 def test_gooey_models(api_keys):
@@ -87,7 +111,7 @@ def test_litellm_models_are_served_but_not_listed(api_keys):
     assert "gpt-4.1-mini" not in catalog.deployments
 
 
-def test_refresh(api_keys):
+def test_refresh(api_keys, cost_map):
     api_keys.update(a="old", b="old")
     make_spec("one", "one", make_endpoint("a", "https://api.openai.com/v1", "openai"))
     make_spec("two", "two", make_endpoint("b", "https://b.com/v1"))
@@ -109,10 +133,35 @@ def test_refresh(api_keys):
     # our prices survive a reload of LiteLLM's catalog, and a key is only loaded again
     # when its secret changes
     api_keys["a"] = "not loaded"
-    catalog._cost_map_revision = "old"
+    cost_map.loaded_at -= timedelta(hours=7)
+    reloads = cost_map.reloads
     refresh(catalog, router)
+    assert cost_map.reloads == reloads + 1
     assert get_credentials(catalog, "one")["api_key"] == "new"
     assert litellm.model_cost["gooey:one"]["input_cost_per_token"] == 2e-6
+
+
+def test_cost_map_reloads_when_models_change_or_after_6_hours(api_keys, cost_map):
+    api_keys.update(a="sk-a")
+    endpoint = make_endpoint("a", "https://a.com/v1")
+    make_spec("one", "one", endpoint)
+    catalog, router = load_catalog()
+    assert cost_map.reloads == 1
+    refresh(catalog, router)
+    assert cost_map.reloads == 1
+
+    make_spec("two", "two", endpoint)
+    refresh(catalog, router)
+    refresh(catalog, router)
+    assert cost_map.reloads == 2
+
+    cost_map.loaded_at -= timedelta(hours=5)
+    refresh(catalog, router)
+    assert cost_map.reloads == 2
+    cost_map.loaded_at -= timedelta(hours=2)
+    refresh(catalog, router)
+    refresh(catalog, router)
+    assert cost_map.reloads == 3
 
 
 def test_background_refresh(monkeypatch):
