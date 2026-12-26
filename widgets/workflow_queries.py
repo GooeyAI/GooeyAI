@@ -20,6 +20,14 @@ router = CustomAPIRouter()
 SAVED_WORKFLOW_LIST_LIMIT = 3
 RECENT_WORKFLOW_SCAN_LIMIT = 200
 
+# a /new/ conversation that never built a workflow: its thread's latest prompt,
+# with no builder_child run under it
+STANDALONE_BUILDER_CHAT = Q(
+    surface=SavedRun.Surface.builder_prompt,
+    thread_as_last_run__isnull=False,
+    child_builder_saved_runs__isnull=True,
+)
+
 
 @router.post("/__/workflows/recent/", dependencies=[fastapi_login_required])
 def recent_workflow_items(request: Request):
@@ -86,14 +94,9 @@ def recent_run_ids(
             .order_by("-updated_at")
             .values("id", "updated_at")[:limit]
         )
-        # /new page builder runs
         builder_prompt_runs = (
             SavedRun.objects.filter(
-                uid=user.uid,
-                workspace=workspace,
-                surface=SavedRun.Surface.builder_prompt,
-                thread_as_last_run__isnull=False,
-                child_builder_saved_runs__isnull=True,
+                STANDALONE_BUILDER_CHAT, uid=user.uid, workspace=workspace
             )
             .order_by("-updated_at")
             .values("id", "updated_at")[:limit]
