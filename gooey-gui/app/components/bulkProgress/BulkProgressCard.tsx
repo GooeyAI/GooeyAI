@@ -11,10 +11,23 @@ import type {
 import "./BulkProgressCard.css";
 import type { CustomComponentProps } from "~/components";
 
-export function BulkProgressCard({
+export function BulkProgressCard(
+  props: CustomComponentProps & BulkProgressCardProps
+) {
+  // the card sizes itself to this wrapper (a CSS container), not the viewport,
+  // so it lays out the same in a narrow desktop column as on a phone
+  return (
+    <div className="bulk-progress-container">
+      <BulkProgressCardBody {...props} />
+    </div>
+  );
+}
+
+function BulkProgressCardBody({
   snapshot,
   rerun_all_key,
-}: CustomComponentProps & BulkProgressCardProps) {
+  resume_key,
+}: BulkProgressCardProps) {
   const liveElapsedSeconds = useLiveElapsedSeconds(
     snapshot.elapsed_seconds,
     snapshotTicksElapsed(snapshot)
@@ -23,20 +36,35 @@ export function BulkProgressCard({
 
   if (model.kind === "complete") {
     return (
-      <div className="bulk-progress-card bulk-progress-card-complete">
+      <div
+        className={`bulk-progress-card bulk-progress-card-complete${
+          model.hasFailures ? " bulk-progress-card-complete-warning" : ""
+        }`}
+      >
         <div className="bulk-progress-complete-header">
-          <span className="bulk-progress-status-icon">
-            <i className="fa-solid fa-check" />
-          </span>
-          <div>
-            <div className="bulk-progress-kicker">
-              <strong>{model.title}</strong>
-            </div>
+          <i
+            aria-hidden="true"
+            className={`bulk-progress-status-icon fa-solid ${
+              model.hasFailures ? "fa-circle-exclamation" : "fa-circle-check"
+            }`}
+          />
+          <div className="bulk-progress-kicker">
+            <strong>{model.title}</strong>
           </div>
         </div>
         <div className="bulk-progress-summary-grid">
-          <SummaryStat label="Total runs" value={model.totalRuns}>
-            all completed
+          <SummaryStat label="Runs" value={model.totalRuns}>
+            {model.hasFailures ? (
+              <span className="bulk-progress-failed-count">
+                <i
+                  aria-hidden="true"
+                  className="fa-solid fa-triangle-exclamation"
+                />{" "}
+                {model.runsCaption}
+              </span>
+            ) : (
+              model.runsCaption
+            )}
           </SummaryStat>
           <SummaryStat label="Rows" value={model.totalRows}>
             {model.rowsCaption}
@@ -44,13 +72,16 @@ export function BulkProgressCard({
           <SummaryStat label="Credits" value={model.credits}>
             {model.averageCredits}
           </SummaryStat>
-          <SummaryStat label="Total time" value={model.totalTime}>
+          <SummaryStat label="Time" value={model.totalTime}>
             {model.averageRunTime}
           </SummaryStat>
         </div>
         <RerunAllActions
           rerunAllKey={rerun_all_key}
           showRerun={model.showRerun}
+          resumeKey={resume_key}
+          resumeLabel={model.resumeLabel}
+          resumeIcon="fa-arrows-rotate"
         />
       </div>
     );
@@ -90,6 +121,9 @@ export function BulkProgressCard({
       <RerunAllActions
         rerunAllKey={rerun_all_key}
         showRerun={model.showRerun}
+        resumeKey={resume_key}
+        resumeLabel={model.resumeLabel}
+        resumeIcon="fa-play"
       />
     </div>
   );
@@ -98,9 +132,15 @@ export function BulkProgressCard({
 function RerunAllActions({
   rerunAllKey,
   showRerun,
+  resumeKey,
+  resumeLabel,
+  resumeIcon,
 }: {
   rerunAllKey?: string | null;
   showRerun: boolean;
+  resumeKey?: string | null;
+  resumeLabel: string | null;
+  resumeIcon: string;
 }) {
   if (!rerunAllKey || !showRerun) {
     return null;
@@ -108,6 +148,17 @@ function RerunAllActions({
 
   return (
     <div className="bulk-progress-actions">
+      {resumeKey && resumeLabel ? (
+        <button
+          className="btn btn-theme btn-tertiary bulk-progress-action"
+          name={resumeKey}
+          type="submit"
+          value="1"
+        >
+          <i aria-hidden="true" className={`fa-solid ${resumeIcon}`} />
+          {resumeLabel}
+        </button>
+      ) : null}
       <button
         className="btn btn-theme btn-tertiary bulk-progress-action"
         name={rerunAllKey}

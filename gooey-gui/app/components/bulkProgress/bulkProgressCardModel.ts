@@ -20,6 +20,7 @@ type ActiveRunStateProfile = {
   title: string;
   tickElapsed: boolean;
   showRerun: boolean;
+  resumeLabel?: string;
   marker: ActiveCardModel["marker"];
   cardClass: string;
 };
@@ -57,6 +58,7 @@ const ACTIVE_RUN_STATE_PROFILE: Record<ActiveRunState, ActiveRunStateProfile> = 
     title: "Bulk run stopped",
     tickElapsed: false,
     showRerun: true,
+    resumeLabel: "Resume",
     marker: "stop",
     cardClass: "stopped",
   },
@@ -96,10 +98,13 @@ export function snapshotTicksElapsed(snapshot: BulkProgressSnapshot): boolean {
 }
 
 function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
+  const failures = failureCaption(snapshot);
   return {
     kind: "complete",
-    title: "Bulk run complete",
+    title: failures ? "Bulk run completed with errors" : "Bulk run complete",
+    hasFailures: !!failures,
     totalRuns: snapshot.total_unit_runs,
+    runsCaption: failures ?? "all completed",
     totalRows: snapshot.total_rows,
     rowsCaption: `× ${snapshot.total_workflows} workflows`,
     totalTime:
@@ -111,7 +116,33 @@ function buildCompleteModel(snapshot: BulkProgressSnapshot): CompleteCardModel {
       snapshot.credits_used != null ? String(snapshot.credits_used) : "-",
     averageCredits: formatAverageCredits(snapshot),
     showRerun: true,
+    resumeLabel: retryLabel(snapshot),
   };
+}
+
+function failureCaption(snapshot: BulkProgressSnapshot): string | null {
+  if (snapshot.failed_unit_runs) {
+    return `${snapshot.failed_unit_runs} failed`;
+  }
+  if (snapshot.failed_eval_runs) {
+    return `${pluralizeEvals(snapshot.failed_eval_runs)} failed`;
+  }
+  return null;
+}
+
+function retryLabel(snapshot: BulkProgressSnapshot): string | null {
+  // retrying failed runs also runs all the evals again
+  if (snapshot.failed_unit_runs) {
+    return `Retry ${snapshot.failed_unit_runs} failed`;
+  }
+  if (snapshot.failed_eval_runs) {
+    return `Retry ${pluralizeEvals(snapshot.failed_eval_runs)}`;
+  }
+  return null;
+}
+
+function pluralizeEvals(count: number): string {
+  return count === 1 ? "1 evaluation" : `${count} evaluations`;
 }
 
 function buildEvaluatingModel(
@@ -179,6 +210,9 @@ function buildTerminalUnitRunModel(
   const metaParts = [
     `${snapshot.completed_unit_runs} of ${snapshot.total_unit_runs} total runs (${remaining} remaining)`,
   ];
+  if (snapshot.failed_unit_runs) {
+    metaParts.push(`${snapshot.failed_unit_runs} failed`);
+  }
   const elapsed = runState === "stopped" ? snapshot.elapsed_seconds : undefined;
   appendCreditsAndElapsed(metaParts, snapshot, elapsed);
   const rowLabel =
@@ -221,6 +255,7 @@ function activeFromProfile(
     ringLabel: fields.ringLabel,
     detail: fields.detail,
     showRerun: profile.showRerun,
+    resumeLabel: profile.resumeLabel ?? null,
   };
 }
 

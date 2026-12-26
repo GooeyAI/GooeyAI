@@ -9,6 +9,7 @@ export interface BulkEvalProgress {
 }
 export interface BulkProgressUnitCounts {
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -17,6 +18,7 @@ export interface BulkProgressUnitCounts {
 }
 export interface BulkProgressCounts {
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -29,6 +31,7 @@ export interface BulkProgressCounts {
 export interface BulkProgressCompletionInfo {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;
@@ -42,6 +45,7 @@ export interface BulkProgressCompletionInfo {
 export interface BulkProgress {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;
@@ -52,6 +56,7 @@ export interface BulkProgress {
   input_audio: string | null;
   workflow_run_time_seconds: number | null;
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -67,6 +72,7 @@ export interface BulkProgress {
 export interface BulkProgressSnapshot {
   credits_used: number | null;
   total_eval_runs: number | null;
+  failed_eval_runs: number;
   last_completed_workflow_title: string | null;
   last_completed_workflow_url: string | null;
   last_completed_run_time_seconds: number | null;
@@ -77,6 +83,7 @@ export interface BulkProgressSnapshot {
   input_audio: string | null;
   workflow_run_time_seconds: number | null;
   completed_unit_runs: number;
+  failed_unit_runs: number;
   total_unit_runs: number;
   total_rows: number;
   current_row_number: number;
@@ -91,4 +98,5 @@ export interface BulkProgressSnapshot {
 export interface BulkProgressCardProps {
   snapshot: BulkProgressSnapshot;
   rerun_all_key: string | null;
+  resume_key: string | null;
 }
