@@ -1,8 +1,10 @@
 __import__("gooeysite.wsgi")  # Note: this must always be at the top
 
-import litellm
+import asyncio
+
 import sentry_sdk
 from asgiref.sync import sync_to_async
+from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
 
@@ -10,8 +12,34 @@ from app_users.models import AppUser
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import InsufficientCredits, PaymentRequired, UserError
 from gooeysite.bg_db_conn import db_middleware
+from model_api.catalog import catalog
 from payments import credits
 from workspaces.models import Workspace
+
+# the fields of a call that can hold fallbacks, each with its own params
+FALLBACK_FIELDS = [
+    "fallbacks",
+    "context_window_fallbacks",
+    "content_policy_fallbacks",
+    "router_settings_override",
+]
+
+
+async def start_catalog():
+    """Run by LiteLLM as the Proxy starts (see start.sh)."""
+    # not at the top: the Proxy imports this module while it starts
+    from litellm.proxy import proxy_server
+
+    proxy_server.app.add_api_route("/health/models", health_models)
+    # asyncio only keeps a weak reference to a task
+    catalog.refresher = asyncio.create_task(catalog.refresh_periodically())
+
+
+async def health_models():
+    """The Dockerfile's health check: no traffic until the models have loaded."""
+    if not catalog.deployments:
+        raise HTTPException(503, "The models are still loading")
+    return "ok"
 
 
 class GooeyBilling(CustomLogger):
@@ -22,10 +50,14 @@ class GooeyBilling(CustomLogger):
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         model = data["model"]
-        if not is_priced(model):
+        if model not in catalog.deployments:
             raise proxy_error(
                 400, "invalid_request_error", f"Model {model} is not available."
             )
+        # don't let the client pick another endpoint, for the call or its fallbacks
+        data.pop("litellm_credential_name", None)
+        for field in FALLBACK_FIELDS:
+            drop_credential_names(data.get(field))
 
         gooey = user_api_key_dict.metadata
         try:
@@ -70,6 +102,18 @@ class GooeyBilling(CustomLogger):
         )
 
 
+def drop_credential_names(value):
+    # LiteLLM's own iter_request_fallback_targets needs the Proxy's dependencies, which
+    # the main app doesn't install
+    if isinstance(value, dict):
+        value.pop("litellm_credential_name", None)
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for item in value:
+        drop_credential_names(item)
+
+
 @sync_to_async(thread_sensitive=False)
 @db_middleware
 def check_credits(workspace_id: int, user_id: int, model: str):
@@ -104,15 +148,6 @@ def deduct_cost(gooey: dict, call_id: str, cost_usd: float):
     credits.deduct_credits(
         workspace, user, amount, invoice_id=f"gooey_model_api_{call_id}"
     )
-
-
-def is_priced(model: str) -> bool:
-    """Whether LiteLLM's cost map can price the model, so it can be billed."""
-    # the cost map keys OpenAI and Anthropic models by their bare IDs
-    # (Vertex ones as vertex_ai/<id> too)
-    bare_model = model.removeprefix("openai/").removeprefix("anthropic/")
-    info = litellm.model_cost.get(bare_model) or {}
-    return bool(info.get("input_cost_per_token") and info.get("output_cost_per_token"))
 
 
 def billing_url() -> str:

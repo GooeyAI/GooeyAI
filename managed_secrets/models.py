@@ -84,7 +84,7 @@ class ManagedSecret(models.Model):
         if not self._value:
             return None
         self.preview = safe_preview(self._value)
-        self.save(update_fields=["preview"])
+        self.save(update_fields=["preview", "updated_at"])
 
     def delete_value(self):
         import azure.core.exceptions

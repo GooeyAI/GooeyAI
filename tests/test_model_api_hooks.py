@@ -1,11 +1,20 @@
 import asyncio
 
 import pytest
+from fastapi import HTTPException
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
+from litellm.types.router import Deployment, LiteLLM_Params
 
 from bots.models import AppUser
 from model_api import hooks
 from workspaces.models import Workspace
+
+
+@pytest.fixture(autouse=True)
+def served_models(monkeypatch):
+    params = LiteLLM_Params(model="openai/gpt-4.1-mini", litellm_credential_name="1")
+    deployment = Deployment(model_name="gpt-4.1-mini", litellm_params=params)
+    monkeypatch.setattr(hooks.catalog, "deployments", {"gpt-4.1-mini": deployment})
 
 
 def test_pre_call_hook_serves_paying_workspace(transactional_db):
@@ -14,22 +23,29 @@ def test_pre_call_hook_serves_paying_workspace(transactional_db):
     assert run_pre_call_hook(key, data) is data
 
 
-# by native ID, and by the provider/<id> that /v1/models lists
-@pytest.mark.parametrize(
-    "model",
-    [
-        "claude-haiku-4-5",
-        "claude-opus-5-5",
-        "gemini-3.5-flash",
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-haiku-4-5",
-        "vertex_ai/gemini-3.5-flash",
-    ],
-)
-def test_pre_call_hook_serves_claude_and_gemini(transactional_db, model):
+def test_pre_call_hook_ignores_client_chosen_endpoint(transactional_db):
     key = make_key(balance=100, is_paying=True)
-    data = {"model": model}
-    assert run_pre_call_hook(key, data) is data
+    other_endpoint = {"model": "gpt-4.1-mini", "litellm_credential_name": "7"}
+    data = run_pre_call_hook(
+        key,
+        {
+            **other_endpoint,
+            "fallbacks": [
+                {**other_endpoint, "fallbacks": [{**other_endpoint}]},
+            ],
+            "context_window_fallbacks": [{"gpt-4.1-mini": [{**other_endpoint}]}],
+            "content_policy_fallbacks": ["gpt-4.1-mini", {**other_endpoint}],
+            "router_settings_override": {"fallbacks": [{**other_endpoint}]},
+        },
+    )
+    assert "litellm_credential_name" not in str(data)
+    assert data["fallbacks"][0]["model"] == "gpt-4.1-mini"
+
+
+def test_pre_call_hook_refuses_unknown_model():
+    with pytest.raises(ProxyException) as e:
+        run_pre_call_hook(UserAPIKeyAuth(), {"model": "not-a-real-model"})
+    assert e.value.code == "400"
 
 
 def test_pre_call_hook_refuses_free_workspace_with_free_credits(transactional_db):
@@ -67,3 +83,13 @@ def make_key(balance: int, is_paying: bool) -> UserAPIKeyAuth:
     return UserAPIKeyAuth(
         metadata={"gooey_workspace_id": workspace.id, "gooey_user_id": user.id}
     )
+
+
+def test_health_check_waits_for_the_models(monkeypatch):
+    monkeypatch.setattr(hooks.catalog, "deployments", {})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(hooks.health_models())
+    assert exc.value.status_code == 503
+
+    monkeypatch.setattr(hooks.catalog, "deployments", {"a": None})
+    assert asyncio.run(hooks.health_models()) == "ok"

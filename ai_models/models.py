@@ -2,13 +2,14 @@ import html
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Case, F, Q, Value, When
+from django.db.models import Case, Exists, F, OuterRef, Q, Value, When
 from furl import furl
 
 from ai_models.regions import Region, region_label
 from bots.custom_fields import CustomURLField
 from daras_ai_v2.preview_img import media_preview_img
 from managed_secrets.models import ManagedSecret
+from usage_costs.models import ModelPricing, ModelSku
 
 
 class AIModelCreator(models.Model):
@@ -62,6 +63,16 @@ class AIModelEndpoint(models.Model):
         blank=True,
         help_text="Select a managed secret. Rotate it in its workspace settings.",
     )
+    litellm_provider = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Only for the Router. Calls this endpoint with LiteLLM's client for "
+        "the provider, at the provider's default URL instead of the base URL above, and "
+        "also serves the provider's models that aren't on Gooey. "
+        "Leave blank for other OpenAI-compatible endpoints and for regional URLs.",
+    )
 
     class Meta:
         verbose_name = "AI model endpoint"
@@ -113,6 +124,18 @@ class AIModelSpecQuerySet(models.QuerySet):
             else:
                 q |= Q(name__in=selected_models)
         return self.filter(q)
+
+    def for_model_api(self):
+        """Chat models that the Model API can call and bill."""
+        prices = ModelPricing.objects.filter(model_id=OuterRef("model_id"))
+        return self.exclude_deprecated().filter(
+            Exists(prices.filter(sku=ModelSku.llm_prompt)),
+            Exists(prices.filter(sku=ModelSku.llm_completion)),
+            category=AIModelSpec.Categories.llm,
+            llm_is_chat_model=True,
+            llm_is_audio_model=False,
+            endpoint__api_key__isnull=False,
+        )
 
 
 class AIModelSpec(models.Model):

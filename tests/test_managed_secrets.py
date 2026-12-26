@@ -31,10 +31,12 @@ def test_secrets_table_shows_only_the_preview(vault, secret):
 
 
 def test_preview_follows_the_value(vault, secret):
+    updated_at = secret.updated_at
     secret.value = "short"
-    secret.save()
     secret.refresh_from_db()
     assert secret.preview == "****"
+    # the Model API loads the new value when this changes
+    assert secret.updated_at > updated_at
 
 
 def test_older_secrets_get_a_preview_when_used(vault, secret):
