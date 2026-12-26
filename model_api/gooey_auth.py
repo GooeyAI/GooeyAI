@@ -8,9 +8,9 @@ from auth.token_authentication import authenticate_credentials
 from gooeysite.bg_db_conn import db_middleware
 from model_api.catalog import catalog
 
-# The routes a Gooey API key may call. The Proxy checks every request against
-# the returned key's allowed_routes (exact or "/"-prefix match), so its admin,
-# key-management and UI routes stay closed.
+# The routes a Gooey API key may call. route_allowlist.py closes every other path. The
+# Proxy also checks the returned key's allowed_routes, but by prefix, so on its own
+# "/models" would open "/models/<model>:streamGenerateContent" too.
 #
 # TODO: open the Responses protocol (and /cursor/chat/completions, which
 # bridges to it) once it's stateless: POST only, no previous_response_id, and
@@ -24,6 +24,7 @@ INFERENCE_ROUTES = [
     "/v1/chat/completions",
     "/chat/completions",
     "/v1/messages",
+    "/v1/messages/count_tokens",
     "/v1/models",
     "/models",
     "/v1/model/info",
