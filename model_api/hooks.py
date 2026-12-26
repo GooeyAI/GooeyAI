@@ -7,7 +7,6 @@ from asgiref.sync import sync_to_async
 from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
-from litellm.proxy.auth.auth_utils import iter_request_fallback_targets
 
 from app_users.models import AppUser
 from daras_ai_v2 import settings
@@ -16,6 +15,14 @@ from gooeysite.bg_db_conn import db_middleware
 from model_api.catalog import catalog
 from payments import credits
 from workspaces.models import Workspace
+
+# the fields of a call that can hold fallbacks, each with its own params
+FALLBACK_FIELDS = [
+    "fallbacks",
+    "context_window_fallbacks",
+    "content_policy_fallbacks",
+    "router_settings_override",
+]
 
 
 async def start_catalog():
@@ -48,9 +55,9 @@ class GooeyBilling(CustomLogger):
                 400, "invalid_request_error", f"Model {model} is not available."
             )
         # don't let the client pick another endpoint, for the call or its fallbacks
-        for params in [data, *iter_request_fallback_targets(data)]:
-            if isinstance(params, dict):
-                params.pop("litellm_credential_name", None)
+        data.pop("litellm_credential_name", None)
+        for field in FALLBACK_FIELDS:
+            drop_credential_names(data.get(field))
 
         gooey = user_api_key_dict.metadata
         try:
@@ -93,6 +100,18 @@ class GooeyBilling(CustomLogger):
         await deduct_cost(
             logged_metadata["user_api_key_auth_metadata"], call_id, cost_usd
         )
+
+
+def drop_credential_names(value):
+    # LiteLLM's own iter_request_fallback_targets needs the Proxy's dependencies, which
+    # the main app doesn't install
+    if isinstance(value, dict):
+        value.pop("litellm_credential_name", None)
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for item in value:
+        drop_credential_names(item)
 
 
 @sync_to_async(thread_sensitive=False)
