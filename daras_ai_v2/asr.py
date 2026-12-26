@@ -21,7 +21,7 @@ from daras_ai.image_input import (
     is_gcs_public_media_url,
     upload_file_from_bytes,
 )
-from daras_ai_v2 import settings
+from daras_ai_v2 import safe_requests, settings
 from daras_ai_v2.azure_asr import azure_asr
 from daras_ai_v2.enum_selector_widget import enum_selector
 from daras_ai_v2.exceptions import (
@@ -1240,7 +1240,7 @@ def elevenlabs_asr(audio_url: str, language: str | None, model_id: str) -> dict:
     """
     Call ElevenLabs Speech-to-Text API
     """
-    audio_r = requests.get(audio_url)
+    audio_r = safe_requests.get(audio_url)
     raise_for_status(audio_r, is_user_url=True)
 
     # Set up the files and form data for the multipart request
@@ -1326,7 +1326,7 @@ def intron_asr(audio_url: str, language: str | None = None) -> dict:
         raise UserError("Intron ASR is not configured: missing INTRON_API_KEY")
 
     intron_base_url = furl("https://infer.voice.intron.io")
-    audio_r = requests.get(audio_url)
+    audio_r = safe_requests.get(audio_url)
     raise_for_status(audio_r, is_user_url=True)
 
     data = {"audio_file_name": "audio.wav"}
@@ -1512,7 +1512,7 @@ def _run_asr_model(
             language = normalised_lang_in_collection(
                 language, asr_supported_languages[selected_model]
             )
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
         data = openrouter_asr(
             model_id=asr_model_ids[selected_model],
@@ -1523,7 +1523,7 @@ def _run_asr_model(
     elif selected_model == AsrModels.sunflower_asr:
         if not language:
             raise UserError(f"{selected_model.value} requires a language.")
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
         data = sunbird_asr(
             audio=audio_r.content,
@@ -1700,7 +1700,7 @@ def _run_asr_model(
             # queue_prefix="gooey-gpu/short" if is_short else "gooey-gpu/long",
         )
     elif selected_model == AsrModels.ghana_nlp_asr_v2:
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
         r = requests.post(
             furl(
@@ -1717,7 +1717,7 @@ def _run_asr_model(
         raise_for_status(r)
         data = r.json()
     elif selected_model == AsrModels.lelapa:
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         params = language and {"lang_code": language} or None
         r = requests.post(
             "https://vulavula-services.lelapa.ai/api/v2alpha/transcribe/sync/file",
@@ -1734,7 +1734,7 @@ def _run_asr_model(
         if not language:
             raise UserError("Mansa Transcribe requires a spoken language.")
         language = normalised_lang_in_collection(language, MANSA_ASR_SUPPORTED)
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
         r = _call_mansa_transcribe(
             json={
@@ -1785,7 +1785,7 @@ def _run_asr_model(
     }:
         from daras_ai_v2.language_model import get_openai_client
 
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
 
         model_id = asr_model_ids[selected_model]
@@ -1800,7 +1800,7 @@ def _run_asr_model(
     elif selected_model in {AsrModels.voxtral_mini}:
         from daras_ai_v2.language_model import get_openai_client
 
-        audio_r = requests.get(audio_url)
+        audio_r = safe_requests.get(audio_url)
         raise_for_status(audio_r, is_user_url=True)
 
         model_id = asr_model_ids[selected_model]
@@ -2010,7 +2010,7 @@ def audio_url_to_wav(audio_url: str) -> tuple[bytes, int, float]:
         )
         return audio_bytes_to_wav(anybytes)
 
-    r = requests.get(audio_url)
+    r = safe_requests.get(audio_url)
     raise_for_status(r, is_user_url=True)
     return audio_bytes_to_wav(r.content)
 
@@ -2035,7 +2035,7 @@ def audio_url_to_wav_url(audio_url: str) -> tuple[str, int, float]:
     if is_yt_dlp_able_url(audio_url):
         return download_youtube_to_wav_url(audio_url)
 
-    r = requests.get(audio_url)
+    r = safe_requests.get(audio_url)
     raise_for_status(r, is_user_url=True)
     audio_bytes = r.content
     wavdata, size, duration = audio_bytes_to_wav(audio_bytes)

@@ -1,4 +1,5 @@
 import requests
+from daras_ai_v2 import safe_requests
 from furl import furl
 from loguru import logger
 
@@ -22,7 +23,6 @@ from daras_ai_v2.bots import (
 )
 from daras_ai_v2.csv_lines import csv_decode_row, unicode_unescape
 from daras_ai_v2.exceptions import UserError, raise_for_status
-from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
 from daras_ai_v2.text_splitter import text_splitter
 
 WA_GRAPH_API = "https://graph.facebook.com/v27.0"
@@ -337,12 +337,12 @@ def retrieve_wa_media_by_id(
 
 def _get_media_mimetype(url: str) -> str:
     try:
-        kwargs = requests_scraping_kwargs() | dict(
-            timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC
+        kwargs = dict(
+            use_scraping_proxy=True, timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC
         )
-        r = requests.head(url, **kwargs)
+        r = safe_requests.head(url, **kwargs)
         if r.status_code == 405:
-            r = requests.get(url, **kwargs, stream=True)
+            r = safe_requests.get(url, **kwargs, stream=True)
             r.close()
         raise_for_status(r)
         return get_mimetype_from_response(r)
