@@ -166,8 +166,15 @@ def make_deployment(
     endpoint: AIModelEndpoint,
     prices: dict[str, float],
 ) -> Deployment:
-    # "openai" is LiteLLM's client for any OpenAI-compatible URL, such as Requesty's
-    provider = endpoint.litellm_provider or "openai"
+    if endpoint.litellm_provider:
+        provider = endpoint.litellm_provider
+    elif ".modal.run" in endpoint.base_url:
+        # LiteLLM polls /v1/models of "openai" endpoints for their token limits, which
+        # would keep Modal's GPUs running. It doesn't poll "custom_openai", the same client
+        provider = "custom_openai"
+    else:
+        # LiteLLM's client for any OpenAI-compatible URL, such as Requesty's
+        provider = "openai"
     params = LiteLLM_Params(
         model=f"{provider}/{model_id}",
         litellm_credential_name=str(endpoint.id),
