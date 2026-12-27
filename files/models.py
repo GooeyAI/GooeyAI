@@ -134,12 +134,13 @@ def get_access_level_choices():
 class Artifact(models.Model):
     """
     Something Ask Gooey makes and keeps editing, rather than a workflow's output: today a
-    website, an `index.html` and the files beside it in the workspace files.
+    website, an `index.html` and the files beside it.
 
-    Its files are a folder named after its id (`folder`), edited in place by the Bash
-    function runs Ask Gooey writes; there are no versions or drafts. Sharing, as for a
-    workflow, is its only publishing: what its workspace's members may do with it
-    (`workspace_access`), and whether anyone with the link may view it (`public_access`).
+    Its files are a folder named after its id in the workspace's Modal Volume (see
+    files/artifact_files.py), edited in place by the Bash function runs Ask Gooey writes;
+    there are no versions or drafts. Sharing, as for a workflow, is its only publishing:
+    what its workspace's members may do with it (`workspace_access`), and whether anyone
+    with the link may view it (`public_access`).
     """
 
     artifact_id = models.CharField(
@@ -167,24 +168,12 @@ class Artifact(models.Model):
         choices=get_access_level_choices,
         default=1,  # VIEW_ONLY
     )
-    cloned_from = models.ForeignKey(
-        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="copies"
-    )
-    # the Ask Gooey chat that edits it: its latest turn
-    builder_saved_run = models.ForeignKey(
-        "bots.SavedRun",
+    parent = models.ForeignKey(
+        "self",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="+",
-    )
-    # the Ask Gooey turn that made it, so the rest of that chat finds it too
-    created_by_run = models.ForeignKey(
-        "bots.SavedRun",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
+        related_name="children",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -193,16 +182,11 @@ class Artifact(models.Model):
         return self.title or self.artifact_id
 
     @property
-    def folder(self) -> str:
-        """Its files' bucket folder, inside what the workspace's Bash sandbox mounts."""
-        from daras_ai_v2 import gcs_v2
-
-        return gcs_v2.gcs_workspace_sandbox_path(self.workspace_id) + self.sandbox_path
-
-    @property
     def sandbox_path(self) -> str:
-        """`folder` as the Bash sandbox sees it, relative to its working directory."""
-        return f".artifacts/{self.artifact_id}/"
+        """Its files' folder as the Bash sandbox sees it."""
+        from files.artifact_files import VOLUME_MOUNT_PATH
+
+        return f"{VOLUME_MOUNT_PATH}/{self.artifact_id}/"
 
     def get_app_url(self) -> str:
         from routers.artifacts import get_artifact_url

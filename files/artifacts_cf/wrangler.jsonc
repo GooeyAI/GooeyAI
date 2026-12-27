@@ -1,0 +1,38 @@
+//
+// Serves artifacts' files from their Modal Volumes, each on its own subdomain.
+// See files/artifact_links.py for the addresses.
+//
+// Locally, `<label>.localhost` resolves by itself. Put ARTIFACTS_WORKER_SECRET in .dev.vars, then:
+//    cd files/artifacts_cf && npm install && npx wrangler dev --port 8787
+// and run Gooey with ARTIFACTS_BASE_URL=http://localhost:8787 and the same secret.
+//
+// Production is *.gooey.art: not a Gooey domain, as artifacts run code people write. gooey.art
+// itself only redirects to Gooey. Both need a proxied DNS record (AAAA 100::). To deploy:
+//    npx wrangler secret put ARTIFACTS_WORKER_SECRET --env production
+//    npx wrangler deploy --env production
+// and run Gooey with ARTIFACTS_BASE_URL=https://gooey.art and the same secret.
+//
+{
+  "name": "gooey-artifacts",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-07-08",
+  "vars": {
+    "GOOEY_API_URL": "http://localhost:8080"
+  },
+  // its own environment, as `wrangler dev` would otherwise give every request the route's
+  // host name instead of the artifact's
+  "env": {
+    "production": {
+      "name": "gooey-artifacts",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        { "pattern": "*.gooey.art/*", "zone_name": "gooey.art" },
+        { "pattern": "gooey.art/*", "zone_name": "gooey.art" }
+      ],
+      "vars": {
+        "GOOEY_API_URL": "https://api.gooey.ai"
+      }
+    }
+  }
+}

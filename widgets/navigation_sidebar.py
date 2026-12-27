@@ -152,8 +152,6 @@ def _load_nav_items(
     history_items_url: str,
     history_cache_key: str | None,
 ) -> list[NavItemData]:
-    from routers.artifacts import artifacts_route
-
     explore_item = NavItemData(
         key="explore",
         label="Explore",
@@ -176,12 +174,6 @@ def _load_nav_items(
             href=home_path,
         ),
         explore_item,
-        NavItemData(
-            key="artifacts",
-            label="Artifacts",
-            icon='<i class="fa-regular fa-layer-group"></i>',
-            href=get_route_path(artifacts_route),
-        ),
         NavItemData(
             key="saved",
             label="Saved",
@@ -397,18 +389,11 @@ def _sr_to_nav_workflow(sr: SavedRun) -> NavWorkflowItem:
         builder_intent = "open"
         href = sr.get_app_url()
     elif sr.surface == SavedRun.Surface.builder_prompt:
-        # standalone builder conversation -> the /new/ page for this run, or the page of
-        # the artifact it edits, with the chat open beside it
-        from routers.artifacts import get_chat_artifact
+        # standalone builder conversation -> the /new/ page for this run
         from routers.ask_gooey_new import get_gooey_builder_run_url
 
         title = (sr.builder_prompt_title or "").strip()
-        artifact = get_chat_artifact(sr)
-        if artifact:
-            builder_intent = "open"
-            href = artifact.get_app_url()
-        else:
-            href = get_gooey_builder_run_url(sr)
+        href = get_gooey_builder_run_url(sr)
     else:
         title = _history_title(sr, pr)
         href = sr.get_app_url()

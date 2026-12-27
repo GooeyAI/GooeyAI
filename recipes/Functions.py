@@ -24,6 +24,7 @@ from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import PydanticEnumMixin
 from daras_ai_v2.variables_widget import variables_input
+from files.artifact_files import get_sandbox_volumes
 from functions.models import CalledFunction, FunctionScopes, VariableSchema
 from managed_secrets.models import ManagedSecret
 from managed_secrets.widgets import edit_secret_button_with_dialog
@@ -509,6 +510,7 @@ def execute_python(
                     key_prefix=bucket_path,
                     secret=modal.Secret.from_name("gooey-gcs-writer"),
                 ),
+                **get_sandbox_volumes(workspace_id),
             },
             gpu=gpu,
             timeout=30 * 60,  # 30 minutes
@@ -642,6 +644,7 @@ def execute_bash(
                 key_prefix=bucket_path,
                 secret=modal.Secret.from_name("gooey-gcs-writer"),
             ),
+            **get_sandbox_volumes(workspace_id),
         },
         gpu=gpu,
         timeout=30 * 60,  # 30 minutes

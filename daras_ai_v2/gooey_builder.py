@@ -350,8 +350,6 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
         builder_sr, builder_sr.state, input_data
     )
     insert_gooey_builder_variables(request_body, workflow_url)
-    if artifact:
-        insert_artifact_variables(request_body, artifact, request.user)
     # an edit re-asks an earlier turn, so it isn't a reply to builder_sr's answer
     if not input_data.get("edit_run_url"):
         insert_collect_feedback_variable(request_body, request.user, builder_sr)
@@ -366,6 +364,7 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
             request_body=request_body,
             surface=SavedRun.Surface.builder_prompt,
             message_thread=message_thread,
+            artifact=artifact,
             run_status=None,
         )[1]
     else:
@@ -375,14 +374,13 @@ def gooey_builder_send_message(request: fastapi.Request, body: GooeyBuilderSendM
             request_body=request_body,
             surface=SavedRun.Surface.builder_prompt,
             message_thread=message_thread,
+            artifact=artifact,
         )[1]
     if workflow_sr:
         workflow_sr.parent_builder_saved_run = builder_prompt_sr
         workflow_sr.save(update_fields=["parent_builder_saved_run"])
     if artifact:
-        artifact.builder_saved_run = builder_prompt_sr
-        artifact.save(update_fields=["builder_saved_run", "updated_at"])
-        return artifact.get_app_url()
+        artifact.save(update_fields=["updated_at"])
     if request.user.is_anonymous:
         # with or without a workflow, the standalone builder page sends them through
         # login and back to run it (see gooey_builder_run_route)
@@ -420,15 +418,6 @@ def get_edited_artifact(
     if artifact and artifact.can_edit(user):
         return artifact
     return None
-
-
-def insert_artifact_variables(request_body: dict, artifact: Artifact, user: AppUser):
-    """Tell Ask Gooey which folder holds the artifact's files, as Bash sees them."""
-    from routers.artifacts import get_artifact_variables
-
-    for name, value in get_artifact_variables(artifact, user).items():
-        request_body["variables"][name] = value
-        request_body["variables_schema"][name] = {"role": "system"}
 
 
 def insert_collect_feedback_variable(

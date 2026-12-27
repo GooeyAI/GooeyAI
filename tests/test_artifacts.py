@@ -1,14 +1,21 @@
+from collections import defaultdict
 from unittest.mock import MagicMock, patch
 
 import pytest
 import yarl
+from grpclib import GRPCError, Status
+from modal.exception import NotFoundError
 from starlette.testclient import TestClient
 
 from app_users.models import AppUser
+from auth import auth_backend
 from bots.models import MessageThread, SavedRun, Workflow
-from files import artifact_files
+from daras_ai_v2 import settings
+from files import artifact_files, artifact_links
+from files.artifact_links import get_preview_url, get_public_url, resolve_host_label
 from bots.models.workflow import WorkflowAccessLevel
 from files.models import Artifact
+from functions.create_artifact_tool import CreateArtifactLLMTool
 from routers.artifacts import (
     get_artifact_from_url,
     get_artifact_url,
@@ -19,21 +26,25 @@ from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole
 
 client = TestClient(app)
 
-# the client state a press of the title menu's Delete > confirm posts
-CONFIRM_DELETE = {"artifact-delete": True, "artifact-delete:confirm": True}
+
+class FakeVolume:
+    """The parts of modal.Volume artifacts use, raising what Modal raises."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+
+    def read_file(self, path: str):
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        yield self.files[path]
 
 
 @pytest.fixture
-def empty_bucket():
-    bucket = MagicMock()
-    bucket.get_blob.return_value = None
-    bucket.list_blobs.return_value = []
-    with (
-        patch.object(artifact_files, "_bucket", return_value=bucket),
-        # no Ask Gooey panel beside the page, whatever the local env names
-        patch("daras_ai_v2.settings.GOOEY_BUILDER_INTEGRATION_ID", ""),
-    ):
-        yield bucket
+def volumes():
+    """Each workspace's volume, by workspace id."""
+    volumes = defaultdict(FakeVolume)
+    with patch.object(artifact_files, "get_volume", side_effect=volumes.__getitem__):
+        yield volumes
 
 
 @pytest.fixture
@@ -107,112 +118,211 @@ def test_get_artifact_from_url(owner, team):
 
 
 def test_get_chat_artifact(owner, team):
-    """Any turn of the chat that made an artifact finds it, even after a turn sent from
-    the artifact's page moved its latest turn into a new thread."""
-    made_in = MessageThread.objects.create()
-    create_turn = _builder_run("create", made_in)
+    """Every turn of a chat finds its artifact, and the artifact finds its latest turn."""
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    thread = MessageThread.objects.create()
+    before = _builder_run("before", thread)
+    made_it = _builder_run("made-it", thread, artifact)
+    # sent from the artifact's page, forked into a thread of its own
+    forked = _builder_run("forked", MessageThread.objects.create(), artifact)
+    for sr in (before, made_it, forked):
+        assert get_chat_artifact(sr) == artifact
+    assert artifact.saved_runs.order_by("-created_at").first() == forked
+
+    # the same chat then makes another: its earlier turns keep the first
+    second = Artifact.objects.create(workspace=team, created_by=owner)
+    assert get_chat_artifact(_builder_run("second", thread, second)) == second
+    assert get_chat_artifact(made_it) == artifact
+
+    other = _builder_run("other", MessageThread.objects.create())
+    assert get_chat_artifact(other) is None
+    # deleting an artifact keeps its chat
+    artifact.delete()
+    forked.refresh_from_db()
+    assert get_chat_artifact(forked) is None
+
+
+def test_create_artifact_links_its_run(owner, team):
+    sr = _builder_run("create", MessageThread.objects.create())
+    sr.uid, sr.workspace = owner.uid, team
+    sr.save()
+    result = CreateArtifactLLMTool(sr).call(title="New Year")
+    sr.refresh_from_db()
+    assert sr.artifact.title == "New Year"
+    assert sr.artifact.sandbox_path == result["artifact_files"]
+    assert result["artifact_url"] == sr.artifact.get_app_url()
+    # the person stays in the chat
+    assert not sr.redirect_url
+
+
+def test_ask_gooey_is_told_which_artifact_it_edits(owner, team):
+    sr = _builder_run("no-artifact", MessageThread.objects.create())
+    assert "/artifacts/" not in CreateArtifactLLMTool(sr).spec_function["description"]
+
+    original = Artifact.objects.create(workspace=team, created_by=owner)
+    copy = Artifact.objects.create(workspace=team, created_by=owner, parent=original)
+    # the first turn of a new chat
+    sr = _builder_run("new-chat", MessageThread.objects.create(), copy)
+    sr.uid = owner.uid
+    description = CreateArtifactLLMTool(sr).spec_function["description"]
+    assert copy.sandbox_path in description
+    assert original.sandbox_path in description
+
+
+def test_read_index_html_skips_big_pages(volumes, owner, team):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    path = f"{artifact.artifact_id}/index.html"
+    assert artifact_files.read_index_html(artifact) is None
+
+    volumes[team.id].files[path] = b"<p>hi</p>"
+    assert "<p>hi</p>" in artifact_files.read_index_html(artifact)
+
+    volumes[team.id].files[path] = b"x" * (artifact_files.MAX_INLINE_HTML_BYTES + 1)
+    assert artifact_files.read_index_html(artifact) is None
+
+
+def test_sandbox_mounts_only_its_workspace_volume(volumes, owner, team):
+    """Nothing before the workspace has an artifact, then its own volume."""
+    assert artifact_files.get_sandbox_volumes(team.id) == {}
+
+    Artifact.objects.create(workspace=team, created_by=owner)
+
+    assert artifact_files.get_sandbox_volumes(team.id) == {
+        "/artifacts": volumes[team.id]
+    }
+
+
+@pytest.fixture
+def artifacts_domain():
+    with (
+        patch.object(settings, "ARTIFACTS_BASE_URL", "https://artifacts.example"),
+        patch.object(settings, "ARTIFACTS_WORKER_SECRET", "s3cret"),
+    ):
+        yield
+
+
+def test_private_link(artifacts_domain, volumes, team, owner):
+    """It shows the artifact to its creator; others are sent to log in, or get a 404."""
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    outsider = AppUser.objects.create(uid="outsider_uid", is_anonymous=False)
+    volumes[team.id].files = {f"{artifact.artifact_id}/index.html": b"hi"}
+
+    def open_as(user: AppUser | None):
+        with patch.object(auth_backend, "authlocal", [user] if user else []):
+            return client.post(_path(artifact), json={}, follow_redirects=False)
+
+    response = open_as(owner)
+    assert response.status_code == 200
+    assert get_preview_url(artifact, owner) in response.text
+    assert open_as(outsider).status_code == 404
+    response = open_as(None)
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("/login/")
+
+
+def test_preview_link_follows_its_viewers_access(artifacts_domain, owner, team):
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    WorkspaceMembership.objects.create(workspace=team, user=member)
     artifact = Artifact.objects.create(
         workspace=team,
         created_by=owner,
-        created_by_run=create_turn,
-        builder_saved_run=create_turn,
+        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
     )
-    # a later turn of that chat, sent from /new/, without the artifact's folder
-    later_turn = _builder_run("later", made_in)
-    # a turn sent from the artifact's page, forked into a thread of its own
-    page_turn = _builder_run(
-        "page",
-        MessageThread.objects.create(),
-        variables=dict(artifact_files=artifact.sandbox_path),
-    )
-    artifact.builder_saved_run = page_turn
+    label = _label(get_preview_url(artifact, member))
+    assert len(label) <= 63
+    assert resolve_host_label(label) == (artifact, True)
+    # the same link all day, so the frame isn't reloaded
+    assert _label(get_preview_url(artifact, member)) == label
+
+    # made private: the member's link stops working, the creator's doesn't
+    artifact.workspace_access = WorkflowAccessLevel.VIEW_ONLY
     artifact.save()
+    assert resolve_host_label(label) is None
+    assert resolve_host_label(_label(get_preview_url(artifact, owner)))
 
-    assert get_chat_artifact(later_turn) == artifact
-    assert get_chat_artifact(page_turn) == artifact
-    assert (
-        get_chat_artifact(_builder_run("other", MessageThread.objects.create())) is None
-    )
+    AppUser.objects.filter(id=owner.id).update(is_disabled=True)
+    assert resolve_host_label(_label(get_preview_url(artifact, owner))) is None
 
 
-def test_outsider_post_cannot_delete_public_artifact(empty_bucket, team, owner):
-    """Anyone with the link can view it; deleting needs edit rights, whatever state the
-    client posts."""
+def test_preview_link_cannot_be_forged_or_kept(artifacts_domain, owner, team):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    other = Artifact.objects.create(workspace=team, created_by=owner)
+    label = _label(get_preview_url(artifact, owner))
+    _, user, day, signature = label.split("-")
+
+    assert resolve_host_label(f"{other.artifact_id}-{user}-{day}-{signature}") is None
+    assert resolve_host_label(f"{artifact.artifact_id}-{user}-{day}-") is None
+    # a private artifact has no address of its own
+    assert resolve_host_label(artifact.artifact_id) is None
+    assert get_public_url(artifact) is None
+    assert get_preview_url(artifact, None) is None
+
+    today = artifact_links.get_today()
+    with patch.object(artifact_links, "get_today", return_value=today + 1):
+        assert resolve_host_label(label)
+    with patch.object(artifact_links, "get_today", return_value=today + 2):
+        assert resolve_host_label(label) is None
+
+
+def test_artifact_file_route(artifacts_domain, owner, team):
     artifact = Artifact.objects.create(
         workspace=team,
         created_by=owner,
         public_access=WorkflowAccessLevel.FIND_AND_VIEW,
     )
+    path = f"/__/artifact-file/{artifact.artifact_id}/?path=css/a.css"
+    headers = {"authorization": "Bearer s3cret"}
 
-    client.post(_path(artifact), json={"state": CONFIRM_DELETE}, follow_redirects=False)
+    assert client.get(path).status_code == 403
+    with patch("routers.artifacts.get_download_urls", return_value=["https://m/1"]):
+        response = client.get(path, headers=headers)
+    assert response.json()["download_urls"] == ["https://m/1"]
+    assert not response.json()["is_preview"]
+    # an empty file has no links; a missing one is a 404
+    with patch("routers.artifacts.get_download_urls", return_value=[]):
+        assert client.get(path, headers=headers).status_code == 200
+    with patch("routers.artifacts.get_download_urls", return_value=None):
+        assert client.get(path, headers=headers).status_code == 404
 
-    assert Artifact.objects.filter(id=artifact.id).exists()
+    artifact.public_access = WorkflowAccessLevel.VIEW_ONLY
+    artifact.save()
+    assert client.get(path, headers=headers).status_code == 404
 
-
-def test_owner_delete_removes_artifact_and_files(
-    transactional_db, empty_bucket, force_authentication
-):
-    user = force_authentication
-    workspace, _ = user.get_or_create_personal_workspace()
-    artifact = Artifact.objects.create(workspace=workspace, created_by=user)
-    file = MagicMock(name=artifact.folder + "index.html")
-    empty_bucket.list_blobs.return_value = [file]
-
-    client.post(_path(artifact), json={"state": CONFIRM_DELETE}, follow_redirects=False)
-
-    assert not Artifact.objects.filter(id=artifact.id).exists()
-    empty_bucket.list_blobs.assert_called_with(prefix=artifact.folder)
-    file.delete.assert_called_once()
-
-
-def test_share_saves_the_posted_access(
-    transactional_db, empty_bucket, force_authentication
-):
-    """The form posts the picked level back as a string; it was once dropped for not
-    matching an int option."""
-    user = force_authentication
-    workspace = Workspace.objects.create(created_by=user, name="team")
-    WorkspaceMembership.objects.update_or_create(
-        workspace=workspace, user=user, defaults=dict(role=WorkspaceRole.OWNER)
-    )
-    artifact = Artifact.objects.create(workspace=workspace, created_by=user)
-
-    client.post(
-        _path(artifact),
-        json={
-            "state": {
-                "artifact-share": True,
-                "artifact-workspace-access": str(WorkflowAccessLevel.EDIT.value),
-                "artifact-public-access": True,
-            }
-        },
-        follow_redirects=False,
-    )
-
-    artifact.refresh_from_db()
-    assert artifact.workspace_access == WorkflowAccessLevel.EDIT
-    assert artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW
+    # with no secret set, nothing gets in
+    with patch.object(settings, "ARTIFACTS_WORKER_SECRET", ""):
+        empty = {"authorization": "Bearer "}
+        assert client.get(path, headers=empty).status_code == 403
 
 
-def test_copy_dir_removes_a_partial_copy():
-    """Half a copy would pass for a finished one."""
-    copied = MagicMock()
-    copied.name = "dst/a.html"
-    sources = [MagicMock(), MagicMock()]
-    sources[0].name, sources[1].name = "src/a.html", "src/b.html"
-    bucket = MagicMock()
-    bucket.list_blobs.side_effect = lambda prefix: {
-        "src/": sources,
-        "dst/": [copied],
-    }[prefix]
-    bucket.copy_blob.side_effect = [None, RuntimeError("quota")]
+def test_download_urls_stay_in_the_artifacts_folder(owner, team):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    get_urls = MagicMock(return_value=["https://m/1"])
+    with (
+        patch.object(artifact_files, "get_volume_id", return_value="vo-1"),
+        patch.object(artifact_files, "get_volume_file_urls", return_value=get_urls),
+    ):
+        assert artifact_files.get_download_urls(artifact, "a/b.js") == ["https://m/1"]
+        get_urls.assert_called_once_with("vo-1", f"{artifact.artifact_id}/a/b.js")
+        for path in (
+            "../x/index.html",
+            "a/../../x",
+            "/etc",
+            "a//b",
+            ".git/HEAD",
+            "..\\x",
+            "",
+        ):
+            assert artifact_files.get_download_urls(artifact, path) is None
+        get_urls.assert_called_once()
 
-    with patch.object(artifact_files, "_bucket", return_value=bucket):
-        with pytest.raises(RuntimeError):
-            artifact_files.copy_dir("src/", "dst/")
-
-    # once before copying, once after the failure
-    assert copied.delete.call_count == 2
+        get_urls.side_effect = NotFoundError("no such file")
+        assert artifact_files.get_download_urls(artifact, "nope.js") is None
+        # a folder, then a failure that isn't about the file
+        get_urls.side_effect = GRPCError(Status.FAILED_PRECONDITION)
+        assert artifact_files.get_download_urls(artifact, "a") is None
+        get_urls.side_effect = GRPCError(Status.UNAVAILABLE)
+        with pytest.raises(GRPCError):
+            artifact_files.get_download_urls(artifact, "a")
 
 
 def test_get_embeddable_html():
@@ -237,15 +347,19 @@ def test_get_embeddable_html():
 
 
 def _builder_run(
-    run_id: str, thread: MessageThread, variables: dict | None = None
+    run_id: str, thread: MessageThread, artifact: Artifact | None = None
 ) -> SavedRun:
     return SavedRun.objects.create(
         workflow=Workflow.VIDEO_BOTS,
         run_id=run_id,
         surface=SavedRun.Surface.builder_prompt,
         message_thread=thread,
-        state=dict(variables=variables or {}),
+        artifact=artifact,
     )
+
+
+def _label(url: str) -> str:
+    return yarl.URL(url).host.split(".")[0]
 
 
 def _path(artifact: Artifact) -> str:

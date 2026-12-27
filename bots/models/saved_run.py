@@ -226,6 +226,16 @@ class SavedRun(models.Model):
         default=None,
     )
 
+    artifact = models.ForeignKey(
+        "files.Artifact",
+        on_delete=models.SET_NULL,
+        related_name="saved_runs",
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The artifact this Ask Gooey turn made or edits",
+    )
+
     objects = SavedRunQuerySet.as_manager()
 
     class Meta:

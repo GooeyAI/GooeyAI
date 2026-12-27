@@ -566,6 +566,16 @@ MODAL_TOKEN_SECRET = config("MODAL_TOKEN_SECRET", "")
 if MODAL_TOKEN_ID and MODAL_TOKEN_SECRET:
     os.environ["MODAL_TOKEN_ID"] = MODAL_TOKEN_ID
     os.environ["MODAL_TOKEN_SECRET"] = MODAL_TOKEN_SECRET
+# each workspace's artifacts are in the Modal Volume "<prefix>-<workspace id>". Deployments
+# sharing a Modal account need their own prefix: their workspace ids overlap
+MODAL_ARTIFACTS_VOLUME_PREFIX = config(
+    "MODAL_ARTIFACTS_VOLUME_PREFIX",
+    "gooey-artifacts-dev" if DEBUG else "gooey-artifacts",
+)
+# where files/artifacts_cf serves artifacts, each on a subdomain of this. Never a gooey.ai
+# address: they run code people write. Unset, Gooey's page embeds index.html by itself
+ARTIFACTS_BASE_URL = config("ARTIFACTS_BASE_URL", "")
+ARTIFACTS_WORKER_SECRET = config("ARTIFACTS_WORKER_SECRET", "")
 
 HF_TOKEN = config("HF_TOKEN", "")
 

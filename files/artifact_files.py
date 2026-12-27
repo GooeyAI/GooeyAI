@@ -1,26 +1,33 @@
 """
-An artifact's files: what its page shows, and copying or deleting its folder. The folder
-is always `Artifact.folder`, worked out from its id, never a path from a request or a run.
+An artifact's files.
+
+They live in a Modal Volume, one per workspace, which that workspace's Bash and Python
+sandboxes mount at VOLUME_MOUNT_PATH. Each artifact has a folder in it named after its id,
+never a path from a request or a run. A volume per workspace, rather than a shared one, is
+what keeps one workspace's code from reading another's artifacts.
+
+Files are read here through Modal's API, without a sandbox. files/artifact_links.py is how
+browsers load them.
 """
 
 from __future__ import annotations
 
 import re
 import typing
-from datetime import timedelta
-from urllib.parse import quote
+from functools import lru_cache
 
-from django.template.defaultfilters import filesizeformat
-from google.cloud import storage
+from daras_ai_v2 import settings
 
-from daras_ai_v2 import gcs_v2
-from gooey_gui.types.artifact_props import ArtifactFile
+if typing.TYPE_CHECKING:
+    import modal
+
+    from files.models import Artifact
 
 INDEX_FILE = "index.html"
-# HTML up to this size is embedded in the page (srcdoc), so it never expires
+# HTML up to this size is embedded in the page (srcdoc)
 MAX_INLINE_HTML_BYTES = 1_000_000
-MAX_SHOWN_FILE_BYTES = 200_000
-TEXT_FILE_EXTENSIONS = {"html", "htm", "css", "js", "json", "txt", "md", "svg", "csv"}
+# the Bash sandbox's Modal Volume mount; not under /workspace, which is a bucket mount
+VOLUME_MOUNT_PATH = "/artifacts"
 # scripts, forms and popups run; the page gets an opaque origin, so it can't reach Gooey
 FRAME_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
 FRAME_ALLOW = (
@@ -35,22 +42,29 @@ ESCAPE_RELAY_SCRIPT = (
 )
 
 
-def read_index_html(folder: str) -> tuple[str | None, str | None]:
+def get_sandbox_volumes(workspace_id: int | str) -> dict[str, modal.Volume]:
     """
-    (srcdoc, src) for the folder's index.html: the page embedded, up to
-    MAX_INLINE_HTML_BYTES, and a signed link to it. The frame shows srcdoc when there is
-    one; the link opens the page in its own tab, at a real origin that isn't Gooey's,
-    where it can use the camera and microphone (a sandboxed frame's opaque origin can't).
-    Both None when there's no index.html.
+    What a workspace's sandbox mounts for its artifacts. Nothing until it has one, so other
+    workspaces' functions don't each get an empty volume. `create_artifact` makes the
+    artifact before Bash writes its files, so the volume is there by then.
     """
-    blob = _bucket().get_blob(folder + INDEX_FILE)
-    if not blob:
-        return None, None
-    # files the sandbox writes through its bucket mount have no content type
-    src = get_signed_url(blob, content_type="text/html")
-    if (blob.size or 0) > MAX_INLINE_HTML_BYTES:
-        return None, src
-    return get_embeddable_html(blob.download_as_text()), src
+    from files.models import Artifact
+
+    if not Artifact.objects.filter(workspace_id=workspace_id).exists():
+        return {}
+    return {VOLUME_MOUNT_PATH: get_volume(workspace_id)}
+
+
+def read_index_html(artifact: Artifact) -> str | None:
+    """index.html, ready to embed; None when there's none or it's too big to embed."""
+    content = read_file(
+        get_volume(artifact.workspace_id),
+        f"{artifact.artifact_id}/{INDEX_FILE}",
+        max_bytes=MAX_INLINE_HTML_BYTES,
+    )
+    if content is None:
+        return None
+    return get_embeddable_html(content.decode(errors="replace"))
 
 
 def get_embeddable_html(html: str) -> str:
@@ -74,69 +88,88 @@ def get_embeddable_html(html: str) -> str:
     return html[: match.end()] + head + html[match.end() :]
 
 
-def list_artifact_files(folder: str) -> list[ArtifactFile]:
-    files = []
-    for blob in sorted(list_dir_files(folder), key=lambda b: b.name):
-        path = blob.name.removeprefix(folder)
-        ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        content = None
-        if ext in TEXT_FILE_EXTENSIONS and (blob.size or 0) <= MAX_SHOWN_FILE_BYTES:
-            content = blob.download_as_text()
-        files.append(
-            ArtifactFile(
-                path=path,
-                size_label=filesizeformat(blob.size or 0),
-                content=content,
-                download_url=get_signed_url(blob, download_name=path.split("/")[-1]),
-            )
-        )
-    return files
-
-
-def get_signed_url(
-    blob: storage.Blob,
-    *,
-    download_name: str | None = None,
-    content_type: str | None = None,
-) -> str:
-    kwargs = {}
-    if download_name:
-        kwargs["response_disposition"] = (
-            f"attachment; filename*=UTF-8''{quote(download_name)}"
-        )
-    if content_type:
-        kwargs["response_type"] = content_type
-    return blob.generate_signed_url(
-        version="v4", expiration=timedelta(minutes=60), **kwargs
-    )
-
-
-def copy_dir(source: str, destination: str) -> None:
-    """Replace `destination` with a copy of `source`; both are bucket folders."""
-    delete_dir(destination)
-    bucket = _bucket()
+def read_file(volume: modal.Volume, path: str, *, max_bytes: int) -> bytes | None:
+    """None when there's no such file, or it's over max_bytes."""
+    content = b""
     try:
-        for blob in list_dir_files(source):
-            bucket.copy_blob(blob, bucket, destination + blob.name.removeprefix(source))
-    except Exception:
-        # half a copy would pass for a finished one
-        delete_dir(destination)
+        for chunk in volume.read_file(path):
+            content += chunk
+            if len(content) > max_bytes:
+                return None
+    except Exception as e:
+        if is_not_found(e):
+            return None
+        raise
+    return content
+
+
+def get_download_urls(artifact: Artifact, path: str) -> list[str] | None:
+    """
+    Short-lived links to download the file straight from Modal's storage, one per 8 MiB of
+    it, in order; none for an empty file. None when there's no such file.
+    """
+    from grpclib import GRPCError, Status
+    from modal.exception import NotFoundError
+
+    # the volume also holds the workspace's other artifacts: `..` mustn't climb out
+    parts = path.split("/")
+    if "\\" in path or "\0" in path or not {"", ".", "..", ".git"}.isdisjoint(parts):
+        return None
+    try:
+        return get_volume_file_urls()(
+            get_volume_id(artifact.workspace_id), f"{artifact.artifact_id}/{path}"
+        )
+    except NotFoundError:
+        return None
+    except GRPCError as e:
+        # a folder
+        if e.status in (Status.FAILED_PRECONDITION, Status.INVALID_ARGUMENT):
+            return None
         raise
 
 
-def delete_dir(directory: str) -> None:
-    for blob in _bucket().list_blobs(prefix=directory):
-        blob.delete()
+@lru_cache(maxsize=1)
+def get_volume_file_urls() -> typing.Callable[[str, str], list[str]]:
+    """Modal's SDK only gives a file's contents, not the links it downloads them from, so
+    this makes the same request it does. It isn't a documented API: check it still works
+    when upgrading modal."""
+    from modal._utils.async_utils import synchronizer
+    from modal.client import _Client
+    from modal_proto import api_pb2
+
+    async def volume_file_urls(volume_id: str, path: str) -> list[str]:
+        client = await _Client.from_env()
+        response = await client.stub.VolumeGetFile2(
+            api_pb2.VolumeGetFile2Request(volume_id=volume_id, path=path)
+        )
+        return list(response.get_urls)
+
+    return synchronizer.create_blocking(volume_file_urls)
 
 
-def list_dir_files(directory: str) -> typing.Iterator[storage.Blob]:
-    # skips the zero-byte "folder/" placeholders the sandbox's bucket mount creates
-    for blob in _bucket().list_blobs(prefix=directory):
-        if not blob.name.endswith("/"):
-            yield blob
+def is_not_found(exc: Exception) -> bool:
+    """Modal raises a different error for a missing volume, file and folder."""
+    from grpclib import GRPCError, Status
+    from modal.exception import NotFoundError
+
+    if isinstance(exc, GRPCError):
+        return exc.status == Status.NOT_FOUND
+    return isinstance(exc, (FileNotFoundError, NotFoundError))
 
 
-def _bucket() -> storage.Bucket:
-    from firebase_admin import storage as firebase_storage
+@lru_cache(maxsize=1024)
+def get_volume_id(workspace_id: int) -> str:
+    """Modal's own id for the volume, which its API takes. It never changes."""
+    volume = get_volume(workspace_id)
+    volume.hydrate()
+    return volume.object_id
 
-    return firebase_storage.bucket(gcs_v2.GCS_PRIVATE_BUCKET_NAME)
+
+def get_volume(workspace_id: int | str) -> modal.Volume:
+    import modal
+
+    return modal.Volume.from_name(
+        f"{settings.MODAL_ARTIFACTS_VOLUME_PREFIX}-{workspace_id}",
+        create_if_missing=True,
+        version=2,
+    )
