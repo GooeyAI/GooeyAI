@@ -15,6 +15,8 @@ litellm_settings:
   drop_params: true
   num_retries: 0
   request_timeout: 600
+  # nginx and Azure close quiet connections, so ping while a stream waits for tokens
+  sse_keepalive_ping_interval_seconds: 15
   callbacks: hooks.gooey_model_api
 
 router_settings:
