@@ -28,6 +28,14 @@ export interface AuthorProps {
   url: string | null;
 }
 /**
+ * What one workflow's charged runs cost, with or without an eco estimate.
+ */
+export interface BulkWorkflowCost {
+  workflow_title: string;
+  cost_usd: number;
+  run_cost_usd: number[];
+}
+/**
  * An estimate and its likely range, as ecocost returns them.
  */
 export interface BulkEcoEstimate {

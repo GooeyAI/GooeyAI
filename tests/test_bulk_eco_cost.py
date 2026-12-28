@@ -4,6 +4,7 @@ from unittest import mock
 import pandas as pd
 import pytest
 
+from daras_ai_v2 import settings
 from gooey_gui.types.eco_label_props import (
     EcoCostProps,
     EcoModelTokens,
@@ -60,17 +61,10 @@ def test_rows_use_all_csv_runs_and_keep_estimate_ranges():
         water_ml_max=9,
         water_data_center_ml=1,
     )
-    with (
-        mock.patch.object(
-            bulk_eco_cost,
-            "_csv_runs",
-            return_value=[("A", "first"), ("B", "second")],
-        ),
-        mock.patch.object(
-            bulk_eco_cost, "run_eco_costs", return_value={"first": eco}
-        ) as costs,
-    ):
-        (row,) = bulk_eco_cost.bulk_eco_cost_rows(["file"], "Link")
+    with mock.patch.object(
+        bulk_eco_cost, "run_eco_costs", return_value={"first": eco}
+    ) as costs:
+        (row,) = bulk_eco_cost.bulk_eco_cost_rows({"first": "A", "second": "B"})
     assert list(costs.call_args.args[0]) == ["first", "second"]
     assert row.model_dump() == dict(
         workflow_title="A",
@@ -82,6 +76,21 @@ def test_rows_use_all_csv_runs_and_keep_estimate_ranges():
         water_ml=dict(value=8, min=7, max=9),
         confidence="low",
     )
+
+
+@pytest.mark.django_db
+def test_costs_cover_charged_runs_without_estimates():
+    from bots.models import SavedRun, Workflow
+
+    for run_id, price in [("one", 2), ("two", 4), ("failed", 0)]:
+        SavedRun.objects.create(
+            run_id=run_id, uid="owner", workflow=Workflow.VIDEO_BOTS, price=price
+        )
+    titles = {"one": "A", "two": "A", "failed": "A", "missing": "B"}
+    assert bulk_eco_cost.bulk_eco_cost_rows(titles) == []
+    (cost,) = bulk_eco_cost.bulk_workflow_costs(titles)
+    assert (cost.workflow_title, cost.run_cost_usd) == ("A", [0.02, 0.04])
+    assert cost.cost_usd == pytest.approx(0.03)
 
 
 def test_summary_is_the_mean_per_workflow_and_its_least_sure_confidence():
@@ -110,9 +119,9 @@ def _endpoint(state):
             "daras_ai_v2.workflow_url_input.url_to_runs",
             return_value=(mock.Mock(), mock.Mock(state=state), None),
         ),
-        mock.patch.object(
-            bulk_eco_cost, "bulk_eco_cost_rows", return_value=ROWS
-        ) as lookup,
+        mock.patch.object(bulk_eco_cost, "csv_workflow_titles") as lookup,
+        mock.patch.object(bulk_eco_cost, "bulk_eco_cost_rows", return_value=ROWS),
+        mock.patch.object(bulk_eco_cost, "bulk_workflow_costs", return_value=[]),
     ):
         return bulk_eco_cost.bulk_eco_cost(mock.Mock(), "https://example.com/bulk/")[
             "eco_cost"
@@ -152,7 +161,11 @@ def test_endpoint_hides_private_runs():
         with pytest.raises(HTTPException) as exc:
             bulk_eco_cost.bulk_eco_cost(mock.Mock(user=user), url)
         assert exc.value.status_code == 404
-    assert bulk_eco_cost.bulk_eco_cost(mock.Mock(user=owner), url) == {"eco_cost": None}
+    assert bulk_eco_cost.bulk_eco_cost(mock.Mock(user=owner), url) == {
+        "eco_cost": None,
+        "costs": [],
+        "methodology_url": settings.ECO_COST_METHODOLOGY_URL,
+    }
 
 
 def test_endpoint_reads_the_output_from_the_saved_run():
@@ -163,6 +176,27 @@ def test_endpoint_reads_the_output_from_the_saved_run():
     assert [(w.workflow_title, w.run_co2e_grams) for w in eco.workflows] == [
         ("A", [1, 3]),
         ("B", [4]),
+    ]
+
+
+@pytest.mark.django_db
+def test_endpoint_returns_costs_without_eco_estimates():
+    from bots.models import SavedRun, Workflow
+
+    SavedRun.objects.create(
+        run_id="one", uid="owner", workflow=Workflow.VIDEO_BOTS, price=2
+    )
+    with (
+        mock.patch(
+            "daras_ai_v2.workflow_url_input.url_to_runs",
+            return_value=(mock.Mock(), mock.Mock(state=STATE), None),
+        ),
+        mock.patch.object(bulk_eco_cost, "_csv_runs", return_value=[("A", "one")]),
+    ):
+        response = bulk_eco_cost.bulk_eco_cost(mock.Mock(), "https://example.com/bulk/")
+    assert response["eco_cost"] is None
+    assert [c.model_dump() for c in response["costs"]] == [
+        dict(workflow_title="A", cost_usd=0.02, run_cost_usd=[0.02])
     ]
 
 
@@ -292,7 +326,8 @@ def test_batch_estimates_keep_each_runs_usage_separate(django_assert_num_queries
         mock.patch("recipes.BulkRunner.read_df_any", side_effect=csvs),
         django_assert_num_queries(3),
     ):
-        rows = bulk_eco_cost.bulk_eco_cost_rows(["1.csv", "2.csv"], "Custom link")
+        titles = bulk_eco_cost.csv_workflow_titles(["1.csv", "2.csv"], "Custom link")
+        rows = bulk_eco_cost.bulk_eco_cost_rows(titles)
     assert [(r.workflow_title, r.output_tokens, r.cost_usd) for r in rows] == [
         ("A", 50, 0.03),
         ("B", 100, 0.07),

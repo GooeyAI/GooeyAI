@@ -1,8 +1,17 @@
 import { fetchServerAPI } from "../../fetchServerAPI";
-import type { BulkEcoCostReport } from "@gooey-types/bulk_eco_cost_props";
+import type {
+  BulkEcoCostReport,
+  BulkWorkflowCost,
+} from "@gooey-types/bulk_eco_cost_props";
+
+export type BulkCosts = {
+  eco_cost: BulkEcoCostReport | null;
+  costs: BulkWorkflowCost[];
+  methodology_url: string;
+};
 
 // Share pending requests across remounts and bound retained results.
-const cache = new Map<string, Promise<BulkEcoCostReport | null>>();
+const cache = new Map<string, Promise<BulkCosts>>();
 
 export function loadEcoCost(bulkRunUrl: string, cacheKey: string) {
   const cached = cache.get(cacheKey);
@@ -17,10 +26,8 @@ export function loadEcoCost(bulkRunUrl: string, cacheKey: string) {
   return request;
 }
 
-async function fetchEcoCost(bulkRunUrl: string) {
-  const result = await fetchServerAPI<{ eco_cost: BulkEcoCostReport | null }>(
-    "/__/bulk-eco-cost",
-    { bulk_run_url: bulkRunUrl }
-  );
-  return result.eco_cost;
+function fetchEcoCost(bulkRunUrl: string) {
+  return fetchServerAPI<BulkCosts>("/__/bulk-eco-cost", {
+    bulk_run_url: bulkRunUrl,
+  });
 }

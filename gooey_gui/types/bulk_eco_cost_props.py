@@ -24,6 +24,14 @@ class BulkEcoCostProps(BaseModel):
     has_run_url: bool
 
 
+class BulkWorkflowCost(BaseModel):
+    """What one workflow's charged runs cost, with or without an eco estimate."""
+
+    workflow_title: str
+    cost_usd: float  # the mean per run
+    run_cost_usd: list[float]
+
+
 class BulkEcoEstimate(BaseModel):
     """An estimate and its likely range, as ecocost returns them."""
 
