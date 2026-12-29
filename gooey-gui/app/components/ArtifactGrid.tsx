@@ -1,5 +1,6 @@
 import { useNavigate } from "@remix-run/react";
 import { useEffect, useRef, useState } from "react";
+import { useDebouncedCallback } from "use-debounce";
 import type {
   ArtifactCard,
   ArtifactGridProps,
@@ -19,6 +20,18 @@ export function ArtifactGrid({
   empty_message,
 }: CustomComponentProps & ArtifactGridProps) {
   const navigate = useNavigate();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const runSearch = useDebouncedCallback((q: string) => {
+    // replace, so Back leaves the page instead of stepping through searches
+    navigate(q ? `?${new URLSearchParams({ q })}` : "?", { replace: true });
+  }, 400);
+
+  // follow the address when something else changes it, but not over someone's typing
+  useEffect(() => {
+    const input = searchRef.current;
+    if (input && input !== document.activeElement) input.value = search_value;
+  }, [search_value]);
+
   return (
     <div className="d-flex flex-column gap-4 py-4 px-1">
       <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap">
@@ -36,13 +49,16 @@ export function ArtifactGrid({
               style={{ left: 12, top: "50%", transform: "translateY(-50%)" }}
             />
             <input
+              ref={searchRef}
               type="search"
+              // the search is in the address, so typing needn't post the page's form
+              data-submit-disabled
               defaultValue={search_value}
+              onChange={(event) => runSearch(event.currentTarget.value.trim())}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 event.preventDefault();
-                const q = event.currentTarget.value.trim();
-                navigate(q ? `?${new URLSearchParams({ q })}` : "?");
+                runSearch.flush();
               }}
               placeholder="Search..."
               className="form-control"
