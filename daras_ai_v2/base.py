@@ -1492,11 +1492,15 @@ class BasePage:
         if not self._show_delete_run:
             return
         picked = gui.button(
-            f"{icons.trash} Delete Chat",
+            f"{icons.trash} {self._delete_run_label}",
             key=self.MENU_DELETE_RUN,
             className="w-100 text-danger",
         )
         self._render_delete_run_dialog(picked)
+
+    @property
+    def _delete_run_label(self) -> str:
+        return "Delete Chat" if self.current_sr.message_thread_id else "Delete Run"
 
     @cached_property
     def _show_delete_run(self) -> bool:
@@ -1517,7 +1521,10 @@ class BasePage:
         if not ref.is_open:
             return
 
-        title = "#### Delete this chat?"
+        title = "#### Delete this run?"
+        if sr.message_thread_id:
+            title = "#### Delete this chat?"
+
         try:
             if ref.pressed_confirm:
                 delete_run(sr, user=self.request.user)
@@ -1528,7 +1535,7 @@ class BasePage:
                 ):
                     example_id = parent.published_run_id
                 tab = RecipeTabs.run
-                if sr.surface == SavedRun.Surface.run:
+                if sr.message_thread_id and sr.surface == SavedRun.Surface.run:
                     tab = RecipeTabs.preview
                 raise gui.RedirectException(
                     self.app_url(tab=tab, example_id=example_id)
@@ -1545,15 +1552,21 @@ class BasePage:
         with gui.confirm_dialog(
             ref=ref,
             modal_title=title,
-            confirm_label="Delete Chat",
+            confirm_label=self._delete_run_label,
             confirm_className="border-danger bg-danger text-white",
         ):
             gui.write("This permanently deletes:")
             self._render_delete_run_list(preview)
-            gui.write("Files in this chat are not deleted.")
+            if preview.files:
+                gui.write(
+                    "If you use these files anywhere else, they will be gone from there "
+                    "too."
+                )
+            gui.write("Files you uploaded are not deleted.")
             if preview.others_get_a_copy:
                 gui.write(
-                    "Anyone else who uses this in a workflow or bot keeps their own copy."
+                    "Anyone else who uses this in a workflow or bot keeps their own "
+                    "copy, without the files."
                 )
             for link in preview.stopped:
                 bot = link if isinstance(link, BotIntegration) else link.bot_integration
@@ -1569,33 +1582,38 @@ class BasePage:
                 gui.html(f"<p>{html.escape(name)} will stop working.</p>")
 
     def _render_delete_run_list(self, preview: RunDeletePreview):
-        count = len(preview.runs)
-        # the first and last 2 are enough to recognize the chat
-        shown = preview.runs if count <= 4 else preview.runs[:2] + preview.runs[-2:]
-        prompts = dict(
-            SavedRun.objects.filter(id__in=[run.id for run in shown]).values_list(
-                "id", KT("state__input_prompt")
-            )
-        )
-        messages = _delete_run_links(
-            "message",
-            [
-                (
-                    truncate_text_words(prompts.get(run.id) or "", maxlen=60)
-                    or "(no text)",
-                    run.get_app_url(),
+        items = ["The text and results of this run"]
+        if self.current_sr.message_thread_id:
+            count = len(preview.runs)
+            # the first and last 2 are enough to recognize the chat
+            shown = preview.runs if count <= 4 else preview.runs[:2] + preview.runs[-2:]
+            prompts = dict(
+                SavedRun.objects.filter(id__in=[run.id for run in shown]).values_list(
+                    "id", KT("state__input_prompt")
                 )
-                for run in shown
-            ],
+            )
+            messages = _delete_run_links(
+                "message",
+                [
+                    (
+                        truncate_text_words(prompts.get(run.id) or "", maxlen=60)
+                        or "(no text)",
+                        run.get_app_url(),
+                    )
+                    for run in shown
+                ],
+            )
+            if (more := count - len(shown)) > 0:
+                messages.insert(2, f"{more} more message{'s' if more > 1 else ''}")
+            title = (
+                f"All {count} messages and replies"
+                if count > 1
+                else "The message and its reply"
+            )
+            items = [title + _html_list(messages)]
+        items += _delete_run_links(
+            "file", [(f.metadata.name or "Unnamed", f.f_url) for f in preview.files]
         )
-        if (more := count - len(shown)) > 0:
-            messages.insert(2, f"{more} more message{'s' if more > 1 else ''}")
-        title = (
-            f"All {count} messages and replies"
-            if count > 1
-            else "The message and its reply"
-        )
-        items = [title + _html_list(messages)]
         items += _delete_run_links(
             "tool run",
             [

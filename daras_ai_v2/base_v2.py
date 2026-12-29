@@ -661,7 +661,7 @@ class BasePage(BasePageV1):
             items.append(
                 TopBarMenuItem(
                     key=self.MENU_DELETE_RUN,
-                    label="Delete Chat",
+                    label=self._delete_run_label,
                     icon_html=icons.trash,
                     target=SubmitTarget(
                         intent=MenuIntent(item_key=self.MENU_DELETE_RUN)

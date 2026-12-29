@@ -22,12 +22,14 @@ from recipes.VideoBots_v2 import VideoBotsPageV2
 from routers.root import RecipeTabs
 from server import app
 from tests.test_delete_run import (
+    BUCKET,
     _add_version,
     _call_tool,
     _join,
     _make_bot,
     _make_chat,
-    _make_run as _make_plain_run,
+    _make_file,
+    _make_run,
     _make_team,
     _make_user,
     _publish,
@@ -59,14 +61,6 @@ def test_who_sees_delete_run(owner, monkeypatch):
         assert MENU not in _menu(sr, user)
 
 
-def test_hidden_for_a_run_outside_a_chat(owner):
-    sr = _make_plain_run(owner)
-    assert MENU not in _menu(sr, owner)
-    assert MENU not in _options(sr, owner)
-    assert _confirm(sr).status_code == 200
-    assert not _reload(sr).is_deleted
-
-
 def test_needs_explicit_run_and_uid(owner):
     sr = _make_run(owner)
     pr = _publish(sr, owner)
@@ -94,15 +88,15 @@ def test_hidden_for_deployed_and_ask_gooey_chats(owner):
         assert MENU not in _options(sr, owner)
 
 
-def test_both_layouts_distinguish_workflow_from_chat(owner):
-    assert "Delete Chat" in _options(_make_run(owner), owner)
+def test_both_layouts_distinguish_workflow_from_run(owner):
+    assert "Delete Run" in _options(_make_run(owner), owner)
     pr = _publish(_make_run(owner), owner)
     sr = _make_run(owner, parent_version=pr.versions.latest())
     options = _options(sr, owner)
     assert "Delete Workflow" in options
-    assert options.index("Delete Chat") < options.index("Version History")
+    assert options.index("Delete Run") < options.index("Version History")
     items = _menu(sr, owner)
-    assert list(items.values())[-3:] == ["Duplicate", "Delete Chat", "Delete Workflow"]
+    assert list(items.values())[-3:] == ["Duplicate", "Delete Run", "Delete Workflow"]
 
 
 def test_refusals_have_no_confirm_button(owner):
@@ -112,7 +106,7 @@ def test_refusals_have_no_confirm_button(owner):
     root = VideoBotsPage.get_root_pr()
     _add_version(root, recipe, owner)
     tools = _make_run(owner)
-    _call_tool(tools, _make_plain_run(owner, run_status="Running"))
+    _call_tool(tools, _make_run(owner, run_status="Running"))
     _, turns = _make_chat(owner)
     SavedRun.objects.filter(pk=turns[0].pk).update(run_status="Running")
     for sr, reason in [
@@ -142,7 +136,7 @@ def test_preview_warns_about_copies_and_names_only_own_bots(owner):
     BotIntegrationAnalysisRun.objects.create(bot_integration=bot, saved_run=sr)
     BotIntegrationScheduledRun.objects.create(bot_integration=bot, saved_run=sr)
     body = _open_dialog(sr, owner)
-    assert "keeps their own copy." in body
+    assert "keeps their own copy, without the files" in body
     assert "Private title" not in body
     assert "Private bot" not in body
     assert "bot will stop working" in body
@@ -152,7 +146,7 @@ def test_preview_warns_about_copies_and_names_only_own_bots(owner):
 
 
 @pytest.mark.parametrize("v2", [False, True])
-def test_confirm_deletes_chat_only_and_redirects_to_workflow(owner, monkeypatch, v2):
+def test_confirm_deletes_run_only_and_redirects_to_workflow(owner, monkeypatch, v2):
     monkeypatch.setattr(settings, "ENABLE_LAYOUT_V2", v2)
     pr = _publish(_make_run(owner), owner)
     sr = _make_run(owner, parent_version=pr.versions.latest())
@@ -169,16 +163,14 @@ def test_confirm_deletes_chat_only_and_redirects_to_workflow(owner, monkeypatch,
 
     response = _post(sr, state | {f"{key}:confirm": True})
     assert response.status_code == 302
-    assert response.headers["location"] == VideoBotsPage.app_url(
-        tab=RecipeTabs.preview, example_id=pr.published_run_id
-    )
+    assert response.headers["location"] == pr.get_app_url()
     assert _reload(sr).is_deleted
     assert _confirm(sr).status_code == 404
     assert PublishedRun.objects.get(pk=pr.pk).saved_run_id == pr.saved_run_id
 
 
 def test_no_warning_for_a_bot_on_a_tool_run_that_stays(owner):
-    sr, tool = _make_run(owner), _make_plain_run(owner)
+    sr, tool = _make_run(owner), _make_run(owner)
     _call_tool(sr, tool)
     bot = _make_bot(owner, saved_run=tool)
     assert "will stop working" in _open_dialog(sr, owner)
@@ -236,22 +228,7 @@ def test_delete_chat_redirects_to_parent_preview(owner):
     assert not thread.saved_runs.filter(is_deleted=False).exists()
 
 
-def test_dialog_lists_tool_runs_and_says_files_stay(owner):
-    sr, tool = _make_run(owner), _make_plain_run(owner)
-    _call_tool(sr, tool)
-    body = _open_dialog(sr, owner)
-    assert "The message and its reply" in body
-    assert "(tool run)" in body
-    assert "Files in this chat are not deleted." in body
-
-
-def test_chat_without_a_workflow_returns_to_recipe(owner):
-    assert _confirm(_make_run(owner)).headers["location"] == VideoBotsPage.app_url(
-        tab=RecipeTabs.preview
-    )
-
-
-def test_dialog_lists_its_messages(owner):
+def test_chat_is_called_a_chat_and_lists_its_messages(owner):
     thread, runs = _make_chat(owner)
     runs += [_make_run(owner, message_thread=thread) for _ in range(4)]
     for i, state in enumerate([dict(input_prompt="<b>hello</b>"), dict()]):
@@ -271,6 +248,25 @@ def test_dialog_lists_its_messages(owner):
     assert body.index("3 more messages") < body.index(runs[5].run_id)
 
 
+def test_dialog_lists_files_and_tool_runs(owner, monkeypatch):
+    monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", BUCKET)
+    sr, tool = _make_run(owner), _make_run(owner)
+    _call_tool(sr, tool)
+    for i in range(7):
+        _make_file(f"<b>{i}</b>", saved_run=sr)
+    body = _open_dialog(sr, owner)
+    assert "The text and results of this run" in body
+    assert body.count(f"/{BUCKET}/") == 5
+    assert "<b>0</b>" not in body
+    assert "2 more files" in body
+    assert "(tool run)" in body
+
+
+def test_standalone_run_returns_to_recipe(owner):
+    sr = _make_run(owner)
+    assert _confirm(sr).headers["location"] == VideoBotsPage.app_url()
+
+
 def test_forged_confirm_by_stranger_does_nothing(owner):
     sr = _make_run(_make_user("stranger"))
     assert _confirm(sr).status_code == 200
@@ -279,18 +275,12 @@ def test_forged_confirm_by_stranger_does_nothing(owner):
 
 def test_refusal_on_confirm_stays_in_dialog(owner):
     sr = _make_run(owner)
-    assert "Delete this chat?" in _open_dialog(sr, owner)
+    assert "Delete this run?" in _open_dialog(sr, owner)
     _publish(sr, owner)
     response = _confirm(sr)
     assert "Delete that workflow first" in response.text
     assert f"--delete-saved-run-modal:{sr.pk}:confirm" not in response.text
     assert not _reload(sr).is_deleted
-
-
-def _make_run(user, **kwargs):
-    """A chat with one message."""
-    kwargs.setdefault("message_thread", MessageThread.objects.create())
-    return _make_plain_run(user, **kwargs)
 
 
 def _menu(sr, user):

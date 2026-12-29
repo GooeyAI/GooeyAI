@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import datetime
+import re
 import typing
 from collections import defaultdict
+from urllib.parse import unquote
 
 from django.db import transaction
 from django.db.models import Q
@@ -18,8 +20,12 @@ from bots.models import (
     PublishedRun,
     PublishedRunVersion,
     SavedRun,
+    WorkflowMetadata,
 )
+from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.gcs_v2 import GCS_BASE_URL
+from files.models import UploadedFile
 from files.tasks import purge_deleted_runs
 from functions.models import CalledFunction
 
@@ -34,8 +40,7 @@ class RunDeleteRefused(UserError):
 def delete_run(sr: SavedRun, *, user: AppUser):
     """
     Empty a run, the rest of its chat, and the runs they started as tool calls. The rows stay
-    for billing, and so do the files. Anyone else who uses one of the runs gets their own copy
-    first.
+    for billing. Anyone else who uses one of the runs gets their own copy first.
 
     Raises RunDeleteRefused, and changes nothing, if any run of the chat must stay.
     """
@@ -51,6 +56,7 @@ def delete_run(sr: SavedRun, *, user: AppUser):
     run_ids = [run.id for run in runs]
     if thread:
         run_ids += _find_title_run_ids(chat_runs)
+    _keep_recipe_page_files(run_ids)
     # update() and not save(), to keep updated_at
     SavedRun.objects.filter(id__in=run_ids).update(
         is_deleted=True, **SavedRun.DELETED_CONTENT
@@ -64,15 +70,13 @@ def delete_run(sr: SavedRun, *, user: AppUser):
 
 
 def can_show_delete_run(sr: SavedRun, *, user: AppUser) -> bool:
-    # a run outside a chat is mostly its output files, and we don't delete those yet
-    if not sr.message_thread_id:
-        return False
     return _has_delete_permission(sr, user) and not _chat_refusal(sr, sr.message_thread)
 
 
 class RunDeletePreview(typing.NamedTuple):
     runs: list[SavedRun]
     tool_runs: list[SavedRun]
+    files: list[UploadedFile]
     others_get_a_copy: bool
     # the run owner's bots and bot scripts that stop
     stopped: list[BotLink]
@@ -102,8 +106,25 @@ def preview_run_delete(sr: SavedRun, *, user: AppUser) -> RunDeletePreview:
     return RunDeletePreview(
         runs=runs,
         tool_runs=checked_runs[len(runs) :],
+        files=_preview_files(checked_runs),
         others_get_a_copy=others_get_a_copy,
         stopped=stopped,
+    )
+
+
+def _preview_files(runs: list[SavedRun]) -> list[UploadedFile]:
+    """See files/tasks.py:purge_deleted_runs"""
+    files = UploadedFile.objects.filter(
+        saved_run__in=runs,
+        is_user_uploaded=False,
+        bucket_name=settings.GCS_PUBLIC_BUCKET_NAME,
+    )
+    if not files.exists():
+        return []
+    return list(
+        files.exclude(object_name__in=_get_recipe_page_object_names())
+        .select_related("metadata")
+        .order_by("id")
     )
 
 
@@ -345,10 +366,64 @@ def _find_title_run_ids(runs: list[SavedRun]) -> list[int]:
     ]
 
 
+def _keep_recipe_page_files(run_ids: list[int]):
+    """
+    Take the files that a Gooey recipe page shows off the runs, so the purge skips them.
+    Staff can use the output of a test run there, and delete the run later.
+    """
+    files = UploadedFile.objects.filter(saved_run__in=run_ids)
+    if not files.exists():
+        return
+    files.filter(object_name__in=_get_recipe_page_object_names()).update(saved_run=None)
+
+
+def _get_recipe_page_object_names() -> set[str]:
+    pages = PublishedRun.objects.filter(published_run_id="").values_list(
+        "saved_run__state", "notes", "photo_url", "banner_url", "video_url"
+    )
+    images = WorkflowMetadata.objects.values_list("default_image", "meta_image")
+    object_names = set()
+    for page in [*pages, *images]:
+        object_names |= _find_object_names(list(page))
+    return object_names
+
+
 def _start_purge(run_ids: list[int]):
     try:
         purge_deleted_runs.delay(run_ids)
     except Exception:
-        # nothing starts it again later, so don't leave the text behind
+        # nothing starts it again later, so don't leave the files behind
         logger.exception("failed to queue the purge, running it now")
         purge_deleted_runs(run_ids)
+
+
+def _find_object_names(value: typing.Any) -> set[str]:
+    """The objects in our public bucket that a run's state, or any other value, links to."""
+    prefix = f"{GCS_BASE_URL}/{settings.GCS_PUBLIC_BUCKET_NAME}/"
+    names = {
+        unquote(re.split(r"[?#]", url)[0].removeprefix(prefix))
+        for url in _find_urls(value)
+        if url.startswith(prefix)
+    }
+    # postgres can't look these up
+    return {name for name in names if "\0" not in name}
+
+
+def _find_urls(value: typing.Any) -> typing.Iterator[str]:
+    match value:
+        case dict():
+            for item in value.values():
+                yield from _find_urls(item)
+        case list():
+            for item in value:
+                yield from _find_urls(item)
+        case str():
+            # a file name with spaces is not always encoded
+            if value.startswith("http"):
+                yield value
+            for url in URL_RE.findall(value):
+                yield url.rstrip(".,;:!")
+
+
+# also finds links inside markdown and html
+URL_RE = re.compile(r"https?://[^\s\"'<>()\[\]\\]+")

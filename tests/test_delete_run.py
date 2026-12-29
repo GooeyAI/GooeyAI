@@ -1,6 +1,7 @@
 import datetime
 import json
 import pickle
+import typing
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -13,6 +14,7 @@ import pytest
 from django.contrib import admin
 from django.db import connection, transaction
 from fastapi import HTTPException
+from google.api_core.exceptions import NotFound, ServiceUnavailable
 from starlette.testclient import TestClient
 
 import files.tasks
@@ -38,6 +40,7 @@ from celeryapp.tasks import runner_task
 from daras_ai_v2 import settings
 from daras_ai_v2.bots import BOT_UNAVAILABLE_ERROR, msg_handler
 from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.preview_img import PreviewSizes
 from daras_ai_v2.workflow_url_input import LinkedRunNotFound, url_to_runs
 from files.models import FileMetadata, UploadedFile
 from functions.inbuilt_tools import UpdateConversationTitleLLMTool
@@ -61,6 +64,7 @@ def storage(monkeypatch):
     """Never touch a real bucket or redis."""
     storage = mock.MagicMock()
     monkeypatch.setattr(settings, "GCS_PUBLIC_BUCKET_NAME", BUCKET)
+    monkeypatch.setattr("files.tasks.storage", storage)
     monkeypatch.setattr("files.signals.storage", storage)
     monkeypatch.setattr("gooey_gui.realtime_push", mock.Mock())
     return storage
@@ -529,33 +533,33 @@ def test_ask_gooey_chat_is_refused_but_not_what_it_built(asha, staff):
     assert _reload(prompt).state
 
 
-def test_files_stay_and_can_still_be_found_by_run(asha, storage):
-    sr = _make_run(asha)
-    made = _make_file("made", saved_run=sr)
-    upload = _make_file("upload", saved_run=sr, is_user_uploaded=True)
+def test_only_files_that_the_run_made_are_deleted(asha, storage):
+    urls = [
+        f"https://storage.googleapis.com/{BUCKET}/{name}.png"
+        for name in ["generated", "document", "from another run"]
+    ]
+    # a chat links to the documents of its bot
+    sr = _make_run(asha, state=dict(documents=urls[1:], output_images=urls[:1]))
+    _make_file("generated", saved_run=sr, user=asha)
+    _make_file("document", user=asha, is_user_uploaded=True)
+    _make_file("from another run", user=asha, saved_run=_make_run(asha))
+    _make_file("recording", user=asha, saved_run=sr, is_user_uploaded=True)
+    _make_file("foreign", saved_run=sr, bucket_name="not-ours")
+
     delete_run(sr, user=asha)
-    assert _reload(sr).is_deleted
-    assert set(sr.uploaded_files.all()) == {made, upload}
-    storage.bucket.assert_not_called()
 
-
-def test_last_output_is_removed_from_redis(asha):
-    kept, sr = _make_run(asha), _make_run(asha)
-    files.tasks.purge_deleted_runs([kept.id])
-    gui.realtime_push.assert_not_called()
-    delete_run(sr, user=asha)
-    channel = VideoBotsPage.realtime_channel_name(sr.run_id, sr.uid)
-    gui.realtime_push.assert_called_once_with(channel, {}, ex=60)
-
-
-def test_purge_runs_now_if_it_cant_be_queued(asha):
-    sr = _make_run(asha)
-    with mock.patch.object(
-        files.tasks.purge_deleted_runs, "delay", side_effect=OSError("offline")
-    ):
-        delete_run(sr, user=asha)
-    assert _reload(sr).is_deleted
-    gui.realtime_push.assert_called_once()
+    assert set(UploadedFile.objects.values_list("object_name", flat=True)) == {
+        "document.png",
+        "from another run.png",
+        "recording.png",
+        "foreign.png",
+    }
+    deleted = {call.args[0] for call in storage.bucket().blob.call_args_list}
+    assert deleted == {
+        "generated.png",
+        *(f"thumbs/generated_{size}.png" for size in typing.get_args(PreviewSizes)),
+    }
+    assert mock.call("not-ours") not in storage.bucket.call_args_list
 
 
 def test_run_of_a_removed_account(asha, bob, staff):
@@ -567,8 +571,37 @@ def test_run_of_a_removed_account(asha, bob, staff):
     assert pr.saved_run.uid == bob.uid
 
 
-def test_failed_delete_changes_nothing(asha, bob):
+def test_file_record_is_kept_until_the_object_is_gone(asha, storage):
     sr = _make_run(asha)
+    stuck = _make_file("stuck", saved_run=sr)
+    _make_file("gone", saved_run=sr)
+
+    def blob(name):
+        error = ServiceUnavailable("down") if name == "stuck.png" else NotFound("gone")
+        return mock.Mock(delete=mock.Mock(side_effect=error))
+
+    storage.bucket().blob.side_effect = blob
+    delete_run(sr, user=asha)
+    # the delete itself is done, and the task gave up after its retries
+    assert _reload(sr).is_deleted
+    assert UploadedFile.objects.get() == stuck
+
+    storage.bucket().blob.side_effect = None
+    files.tasks.purge_deleted_runs([sr.id])
+    assert not UploadedFile.objects.exists()
+
+
+def test_purge_ignores_runs_that_are_not_deleted(asha, storage):
+    sr = _make_run(asha)
+    _make_file("photo", saved_run=sr)
+    files.tasks.purge_deleted_runs([sr.id])
+    assert UploadedFile.objects.exists()
+    storage.bucket.assert_not_called()
+
+
+def test_failed_delete_changes_nothing(asha, bob, storage):
+    sr = _make_run(asha)
+    _make_file("photo", saved_run=sr)
     pr = _publish(sr, bob)
     with (
         # the last step before the commit
@@ -582,7 +615,7 @@ def test_failed_delete_changes_nothing(asha, bob):
     assert not _reload(sr).is_deleted
     pr.refresh_from_db()
     assert pr.saved_run_id == sr.id
-    gui.realtime_push.assert_not_called()
+    storage.bucket.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -595,6 +628,7 @@ def test_late_worker_after_delete(asha, staff, outcome, expected_price):
     def main(self, sr, state):
         delete_run(sr, user=staff)
         state["output_text"] = {"model": ["secret"]}
+        _make_file("late", saved_run=sr)
         if outcome == "fail":
             raise ValueError("secret")
         if outcome == "yield":
@@ -619,8 +653,7 @@ def test_late_worker_after_delete(asha, staff, outcome, expected_price):
     assert sr.price == expected_price
     assert sr.state == sr.error_params == {}
     assert sr.error_msg == sr.error_traceback == sr.run_status == ""
-    # the last thing in redis is not the late output
-    assert gui.realtime_push.call_args.args[1] == {}
+    assert not UploadedFile.objects.exists()
 
 
 def test_run_error_is_saved_after_the_db_connection_drops(asha):
@@ -865,14 +898,59 @@ def test_preview_lists_exactly_what_is_deleted(asha):
     _call_tool(runs[0], tool)
     _call_tool(runs[0], saved_tool)
     _publish(saved_tool, asha)
+    _make_file("result", saved_run=runs[1])
+    shown = _make_file("shown", saved_run=runs[1])
+    _make_file("upload", user=asha, saved_run=runs[1], is_user_uploaded=True)
+    _make_file("tool result", saved_run=tool)
+    _make_file("saved tool result", saved_run=saved_tool)
+    root = VideoBotsPage.get_root_pr()
+    root.saved_run.state = dict(input_images=[shown.f_url])
+    root.saved_run.save()
 
     preview = preview_run_delete(runs[0], user=asha)
     assert preview.runs == runs
     assert preview.tool_runs == [tool]
+    assert [f.object_name for f in preview.files] == ["result.png", "tool result.png"]
 
+    before = set(UploadedFile.objects.values_list("id", flat=True))
     delete_run(runs[0], user=asha)
-    deleted = SavedRun.objects.filter(is_deleted=True)
-    assert set(deleted) == {*preview.runs, *preview.tool_runs}
+    after = set(UploadedFile.objects.values_list("id", flat=True))
+    assert before - after == {f.id for f in preview.files}
+
+
+def test_recipe_page_files_are_kept(staff):
+    sr = _make_run(staff)
+    # the last one has a space in its name, and a NUL in a link must not break the lookup
+    names = ["other", "shown", "banner", "in notes"]
+    for name in names:
+        _make_file(name, saved_run=sr)
+    urls = [
+        f"https://storage.googleapis.com/{BUCKET}/{quote(name)}.png" for name in names
+    ]
+    root = VideoBotsPage.get_root_pr()
+    root.saved_run.state = dict(
+        input_images=[urls[1] + "?x=1", f"https://storage.googleapis.com/{BUCKET}/%00"]
+    )
+    root.saved_run.save()
+    root.banner_url = urls[2]
+    root.notes = f"see ![pic]({urls[3]}), ok"
+    root.save()
+
+    delete_run(sr, user=staff)
+
+    kept = UploadedFile.objects.values_list("object_name", "saved_run")
+    assert set(kept) == {(f"{name}.png", None) for name in names[1:]}
+
+
+@pytest.mark.parametrize("field", ["default_image", "meta_image"])
+def test_recipe_card_images_are_kept(staff, field):
+    sr = _make_run(staff)
+    image = _make_file("card", saved_run=sr)
+    metadata = Workflow(sr.workflow).get_or_create_metadata()
+    setattr(metadata, field, image.f_url)
+    metadata.save()
+    delete_run(sr, user=staff)
+    assert UploadedFile.objects.get() == image
 
 
 def test_private_workflow_title_is_hidden_from_a_team_admin(asha, bob):
@@ -884,6 +962,30 @@ def test_private_workflow_title_is_hidden_from_a_team_admin(asha, bob):
         delete_run(sr, user=bob)
     assert "Secret" not in exc.value.message
     assert "a private workflow of its creator" in exc.value.message
+
+
+def test_file_that_is_still_uploading_is_retried(asha, storage):
+    sr = _make_run(asha)
+    late = _make_file("late", saved_run=sr, is_uploading=True)
+    delete_run(sr, user=asha)
+    assert UploadedFile.objects.get() == late
+    storage.bucket().blob.assert_not_called()
+
+    UploadedFile.objects.update(is_uploading=False)
+    files.tasks.purge_deleted_runs([sr.id])
+    assert not UploadedFile.objects.exists()
+
+
+def test_purge_runs_now_if_it_cant_be_queued(asha):
+    sr = _make_run(asha)
+    _make_file("photo", saved_run=sr)
+    with mock.patch.object(
+        files.tasks.purge_deleted_runs, "delay", side_effect=OSError("offline")
+    ):
+        delete_run(sr, user=asha)
+    assert _reload(sr).is_deleted
+    assert not UploadedFile.objects.exists()
+    gui.realtime_push.assert_called_once()
 
 
 def test_copy_for_a_bot_without_a_workspace_stays_out_of_ours(asha, bob):

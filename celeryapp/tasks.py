@@ -183,7 +183,7 @@ def runner_task(
         try:
             save_on_step(done=True)
         except SavedRunDeleted:
-            # clean up what this worker sent to redis after the delete
+            # clean up what this worker uploaded after the delete
             purge_deleted_runs.delay([sr.id])
         finally:
             threadlocal.saved_run = None
