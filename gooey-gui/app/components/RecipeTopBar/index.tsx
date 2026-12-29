@@ -654,8 +654,9 @@ export function RecipeTopBar({
   const closeMenus = () => {
     setTitleMenuOpen(false);
     setPublishMenuOpen(false);
+    setSwitcherOpen(false);
   };
-  // A pick that leads to another page of the same route (an artifact's Copy) keeps this
+  // A pick that leads to another page of the same route (an artifact's Duplicate) keeps this
   // bar mounted, so its menus would stay open there.
   useEffect(closeMenus, [title_href]);
 

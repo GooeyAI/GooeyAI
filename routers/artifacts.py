@@ -14,6 +14,7 @@ from app_users.models import AppUser
 from bots.models import SavedRun, Workflow
 from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import exceptions, icons, settings
+from daras_ai_v2.base_v2 import BasePage
 from daras_ai_v2.copy_to_clipboard_button_widget import copy_to_clipboard_button
 from daras_ai_v2.web_widget_embed import get_chat_widget_messages
 from daras_ai_v2.fastapi_tricks import get_route_path
@@ -76,8 +77,9 @@ MAX_THUMBNAIL_HTML_BYTES = 300_000
 # where the top bar posts its Share and title-menu picks
 INTENT_KEY = "artifact-intent"
 MENU_RENAME = "rename"
-MENU_DUPLICATE = "duplicate"
-MENU_DELETE = "delete"
+# a workflow's keys, which the mobile menu picks its rows by
+MENU_DUPLICATE = BasePage.MENU_DUPLICATE
+MENU_DELETE = BasePage.MENU_DELETE
 ARTIFACT_PATH_RE = re.compile(r"^/artifacts/[^/]+-([a-z0-9]+)/?$")
 # Artifact.sandbox_path
 ARTIFACT_FOLDER_RE = re.compile(r"^\.artifacts/([a-z0-9]+)/$")
@@ -310,6 +312,7 @@ def render_artifact_top_bar(
             builder_storage_key=GOOEY_BUILDER_STORAGE_KEY if hosts_builder else None,
             builder_photo_url=get_gooey_builder_photo_url() if hosts_builder else None,
             page_controls=True,
+            view_only=not can_edit,
         )
     )
 
