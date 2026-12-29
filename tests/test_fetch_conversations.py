@@ -1,10 +1,12 @@
 import uuid
 
+import pytest
 from starlette.testclient import TestClient
 
 from app_users.models import AppUser
 from bots.models import PublishedRun, SavedRun, Workflow
 from bots.models.message_thread import MessageThread
+from recipes.VideoBots import VideoBotsPage
 from server import app
 
 client = TestClient(app)
@@ -108,6 +110,21 @@ def test_fetch_chat_conversations_lists_only_latest_thread_run(
             url=latest_run.get_app_url(),
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "query", [dict(run_id="gone", uid="someone"), dict(example_id="gone")]
+)
+def test_fetch_chat_conversations_of_a_deleted_link_is_empty(
+    transactional_db, force_authentication, query
+):
+    r = client.post(
+        "/__/agent/fetch-conversations",
+        json=dict(run_url=VideoBotsPage.app_url(**query)),
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == []
 
 
 def _make_published_run(user: AppUser, workspace) -> PublishedRun:

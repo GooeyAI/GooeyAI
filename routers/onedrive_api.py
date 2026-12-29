@@ -87,7 +87,7 @@ def generate_onedrive_auth_url(sr_id: int) -> str:
 def load_sr_from_state(request: Request) -> SavedRun:
     sr_id = json.loads(request.query_params.get("state") or "{}").get("sr_id")
     try:
-        return SavedRun.objects.get(id=sr_id)
+        return SavedRun.objects.get(id=sr_id, is_deleted=False)
     except SavedRun.DoesNotExist:
         raise HTTPException(status_code=404, detail="Published Run not found")
 

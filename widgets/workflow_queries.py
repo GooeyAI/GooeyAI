@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Q, Subquery
 from starlette.requests import Request
 
 from bots.models import PublishedRun, PublishedRunVersion, SavedRun
@@ -67,7 +67,10 @@ def recent_run_ids(
 
     history_runs = (
         SavedRun.objects.filter(
-            uid=user.uid, workspace=workspace, surface=SavedRun.Surface.run
+            uid=user.uid,
+            workspace=workspace,
+            surface=SavedRun.Surface.run,
+            is_deleted=False,
         )
         .annotate(published_run_id=F("parent_version__published_run_id"))
         .order_by("-updated_at")
@@ -81,6 +84,7 @@ def recent_run_ids(
                 uid=user.uid,
                 workspace=workspace,
                 surface=SavedRun.Surface.builder_child,
+                is_deleted=False,
                 parent_builder_saved_run__thread_as_last_run__isnull=False,
             )
             .order_by("-updated_at")
@@ -92,8 +96,16 @@ def recent_run_ids(
                 uid=user.uid,
                 workspace=workspace,
                 surface=SavedRun.Surface.builder_prompt,
+                is_deleted=False,
                 thread_as_last_run__isnull=False,
-                child_builder_saved_runs__isnull=True,
+            )
+            # a chat whose workflow run was deleted must still show up
+            .exclude(
+                Exists(
+                    SavedRun.objects.filter(
+                        parent_builder_saved_run=OuterRef("pk"), is_deleted=False
+                    )
+                )
             )
             .order_by("-updated_at")
             .values("id", "updated_at")[:limit]

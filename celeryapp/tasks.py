@@ -16,7 +16,8 @@ from loguru import logger
 
 from app_users.models import AppUser, AppUserTransaction
 from bots.admin_links import change_obj_url
-from bots.models import Platform, SavedRun, Workflow, PublishedRun
+from bots.delete_run import get_output_files
+from bots.models import Platform, PublishedRun, SavedRun, SavedRunDeleted, Workflow
 from celeryapp.celeryconfig import app
 from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import gcs_v2, settings
@@ -24,6 +25,7 @@ from daras_ai_v2.base import BasePage, StateKeys
 from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.send_email import send_email_via_postmark, send_low_balance_email
 from daras_ai_v2.settings import templates
+from files.tasks import purge_deleted_runs
 from gooeysite.bg_db_conn import db_middleware
 from payments.auto_recharge import (
     run_auto_recharge_gracefully,
@@ -65,7 +67,9 @@ def runner_task(
 
     @db_middleware
     def save_on_step(yield_val: str | tuple[str, dict] = None, *, done: bool = False):
-        sr.refresh_from_db(fields=["is_cancelled"])
+        sr.refresh_from_db(fields=["is_cancelled", "is_deleted"])
+        if sr.is_deleted:
+            raise SavedRunDeleted()
 
         if isinstance(yield_val, tuple):
             run_status, extra_output = yield_val
@@ -131,6 +135,9 @@ def runner_task(
 
     # render errors nicely
     except Exception as e:
+        if isinstance(e, SavedRunDeleted):
+            return
+
         if is_task_cancelled(e):
             # SIGUSR1 from app.control.revoke(terminate=True, signal="SIGUSR1"); treat
             # as a graceful cancel only if the Stop button actually flipped the flag,
@@ -153,15 +160,18 @@ def runner_task(
         sr.error_code = getattr(e, "status_code", None)
         sr.error_params = error_params or {}
         sr.error_traceback = traceback.format_exc()
-        sr.save(
-            update_fields=[
-                "updated_at",
-                "error_type",
-                "error_code",
-                "error_params",
-                "error_traceback",
-            ]
-        )
+        try:
+            sr.save(
+                update_fields=[
+                    "updated_at",
+                    "error_type",
+                    "error_code",
+                    "error_params",
+                    "error_traceback",
+                ]
+            )
+        except SavedRunDeleted:
+            return
 
     # run completed successfully, deduct credits
     else:
@@ -171,8 +181,14 @@ def runner_task(
 
     # save everything, mark run as completed
     finally:
-        save_on_step(done=True)
-        threadlocal.saved_run = None
+        try:
+            save_on_step(done=True)
+        except SavedRunDeleted:
+            # clean up what this worker uploaded after the delete
+            files = get_output_files([sr], state=gui.session_state)
+            purge_deleted_runs.delay([sr.id], [file.id for file in files])
+        finally:
+            threadlocal.saved_run = None
 
     post_runner_tasks.delay(sr.id)
 
@@ -276,6 +292,8 @@ def run_low_balance_email_check(workspace: "Workspace"):
 
 
 def send_email_on_completion(sr: SavedRun):
+    if sr.is_deleted:
+        return
     run_time_sec = sr.run_time.total_seconds()
     if (
         run_time_sec <= settings.SEND_RUN_EMAIL_AFTER_SEC

@@ -225,7 +225,7 @@ def qr_code_settings(
         )
         raise gui.RerunException()
 
-    if bi.demo_qr_code_run:
+    if bi.demo_qr_code_run and not bi.demo_qr_code_run.is_deleted:
         with gui.link(
             to=bi.demo_qr_code_run.get_app_url(),
             target="_blank",

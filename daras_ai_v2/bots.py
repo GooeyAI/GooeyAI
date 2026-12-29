@@ -53,6 +53,7 @@ from routers.api import create_new_run, submit_api_call
 from workspaces.models import Workspace
 
 BOT_DISABLED_ERROR = "This integration has been disabled."
+BOT_UNAVAILABLE_ERROR = "This bot is unavailable."
 PAGE_NOT_CONNECTED_ERROR = (
     "💔 Looks like you haven't connected this page to a gooey.ai workflow. "
     "Please go to the Deploy Tab and connect this page."
@@ -503,6 +504,9 @@ def msg_handler_raw(bot: BotInterface):
         # a reply and not an HTTP error, because browsers hide the error body
         # from the web widget
         bot.send_msg(text=BOT_DISABLED_ERROR)
+        return
+    if bot.bi.is_linked_to_deleted_run():
+        bot.send_msg(text=BOT_UNAVAILABLE_ERROR)
         return
     if not bot.page_cls:
         bot.send_msg(text=PAGE_NOT_CONNECTED_ERROR)

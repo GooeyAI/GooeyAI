@@ -49,7 +49,9 @@ def revoke_saved_run_task_on_cancel(instance: SavedRun, **kwargs):
 
 @receiver(post_save, sender=Message)
 def run_after_message_save(instance: Message, **kwargs):
-    analysis_runs = instance.conversation.bot_integration.analysis_runs.all()
+    analysis_runs = instance.conversation.bot_integration.analysis_runs.exclude(
+        saved_run__is_deleted=True
+    )
     if (
         # analysis is enabled
         analysis_runs.exists()

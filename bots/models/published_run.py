@@ -336,6 +336,7 @@ class PublishedRun(models.Model):
         if tags is None:
             tags = []
         with transaction.atomic():
+            saved_run.lock_unless_deleted()
             version = PublishedRunVersion(
                 published_run=self,
                 version_id=get_random_doc_id(),

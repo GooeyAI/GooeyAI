@@ -40,6 +40,7 @@ describe("sheetSlots", () => {
       "api",
       "versions",
       "duplicate",
+      "deleteRun",
       "delete",
     ]);
   });
@@ -55,6 +56,7 @@ describe("sheetSlots", () => {
       "duplicate",
       "share",
       "api",
+      "deleteRun",
     ]);
   });
 
@@ -69,6 +71,7 @@ describe("sheetSlots", () => {
       "save",
       "duplicate",
       "api",
+      "deleteRun",
     ]);
   });
 

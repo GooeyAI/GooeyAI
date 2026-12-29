@@ -459,6 +459,9 @@ class BasePage(BasePageV1):
                 self.current_pr.delete()
                 raise gui.RedirectException(self.app_url())
 
+        if self._show_delete_run:
+            self._render_delete_run_dialog(picked == self.MENU_DELETE_RUN)
+
         if picked == self.MENU_DUPLICATE:
             self._duplicate_and_redirect()
 
@@ -653,11 +656,26 @@ class BasePage(BasePageV1):
             )
         )
 
+        delete_label = "Delete"
+        if self._show_delete_run:
+            items.append(
+                TopBarMenuItem(
+                    key=self.MENU_DELETE_RUN,
+                    label=self._delete_run_label,
+                    icon_html=icons.trash,
+                    target=SubmitTarget(
+                        intent=MenuIntent(item_key=self.MENU_DELETE_RUN)
+                    ),
+                    is_danger=True,
+                )
+            )
+            delete_label = "Delete Workflow"
+
         if self.can_delete_current_pr:
             items.append(
                 TopBarMenuItem(
                     key=self.MENU_DELETE,
-                    label="Delete",
+                    label=delete_label,
                     icon_html=icons.trash,
                     target=SubmitTarget(intent=MenuIntent(item_key=self.MENU_DELETE)),
                     is_danger=True,
@@ -1226,6 +1244,7 @@ class BasePage(BasePageV1):
             workflow=self.workflow,
             workspace=self._usage_workspace(),
             parent_version__published_run=self.current_pr,
+            is_deleted=False,
         ).select_related(
             "parent_version__published_run",
             "workflow_metadata",

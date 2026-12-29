@@ -16,6 +16,7 @@ from daras_ai_v2 import settings
 from daras_ai_v2.asr import normalised_lang_in_collection
 from daras_ai_v2.bots import (
     BOT_DISABLED_ERROR,
+    BOT_UNAVAILABLE_ERROR,
     BotIntegrationLookupFailed,
     msg_handler,
 )
@@ -87,6 +88,10 @@ def twilio_voice_call(
     if bi.is_disabled:
         resp = VoiceResponse()
         resp.say(BOT_DISABLED_ERROR)
+        return twiml_response(resp)
+    if bi.is_linked_to_deleted_run():
+        resp = VoiceResponse()
+        resp.say(BOT_UNAVAILABLE_ERROR)
         return twiml_response(resp)
 
     initial_text = bi.twilio_initial_text.strip()

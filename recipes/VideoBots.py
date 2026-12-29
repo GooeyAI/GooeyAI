@@ -1394,19 +1394,25 @@ Translation Glossary for LLM Language (English) -> User Language
         if not _can_use_message_thread(message_thread, self.request.user):
             message_thread = None
 
-        sr = super().create_new_run(
+        kwargs = dict(
             enable_rate_limits=enable_rate_limits,
             run_status=run_status,
             message_thread=message_thread,
             **defaults,
         )
-
         if message_thread:
-            if not message_thread.first_run:
-                message_thread.first_run = sr
-            message_thread.last_run = sr
-            message_thread.save(update_fields=["first_run", "last_run"])
-        elif should_create_thread_for_run(sr):
+            # a new turn holds the earlier ones, so it must not outlive a delete of the chat
+            with transaction.atomic():
+                message_thread.lock_unless_deleted()
+                sr = super().create_new_run(**kwargs)
+                if not message_thread.first_run:
+                    message_thread.first_run = sr
+                message_thread.last_run = sr
+                message_thread.save(update_fields=["first_run", "last_run"])
+        else:
+            sr = super().create_new_run(**kwargs)
+
+        if not message_thread and should_create_thread_for_run(sr):
             message_thread = MessageThread.objects.create(
                 title=gui.session_state.get("input_prompt") or "",
                 first_run=sr,

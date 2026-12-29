@@ -26,7 +26,7 @@ from starlette.status import (
 from api_keys.models import ApiKey
 from app_users.models import AppUser
 from auth.token_authentication import api_auth_header
-from bots.models import RetentionPolicy, SavedRun, Workflow
+from bots.models import RetentionPolicy, SavedRun, SavedRunDeleted, Workflow
 from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import settings
 from daras_ai_v2.all_pages import all_api_pages
@@ -379,6 +379,12 @@ def submit_api_call(
     surface: SavedRun.Surface = SavedRun.Surface.api,
     **defaults,
 ) -> tuple["celery.result.AsyncResult", SavedRun]:
+    # the chat can be deleted while it works. Don't pass its text on to a new run
+    if (
+        called_fn
+        and SavedRun.objects.filter(id=called_fn.saved_run_id, is_deleted=True).exists()
+    ):
+        raise SavedRunDeleted()
     page, sr = create_new_run(
         page_cls=page_cls,
         query_params=query_params,
