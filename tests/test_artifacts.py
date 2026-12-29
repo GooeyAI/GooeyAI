@@ -10,6 +10,7 @@ from files import artifact_files
 from bots.models.workflow import WorkflowAccessLevel
 from files.models import Artifact
 from routers.artifacts import (
+    copy_artifact,
     get_artifact_from_url,
     get_artifact_url,
     get_chat_artifact,
@@ -213,6 +214,21 @@ def test_copy_dir_removes_a_partial_copy():
 
     # once before copying, once after the failure
     assert copied.delete.call_count == 2
+
+
+def test_failed_duplicate_leaves_no_artifact(empty_bucket, team, owner):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner, title="Hi")
+    source = MagicMock()
+    source.name = artifact.folder + "index.html"
+    empty_bucket.list_blobs.side_effect = lambda prefix: (
+        [source] if prefix == artifact.folder else []
+    )
+    empty_bucket.copy_blob.side_effect = RuntimeError("quota")
+
+    with pytest.raises(RuntimeError):
+        copy_artifact(artifact, owner, team)
+
+    assert list(Artifact.objects.all()) == [artifact]
 
 
 def test_get_embeddable_html():

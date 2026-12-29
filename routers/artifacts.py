@@ -477,7 +477,12 @@ def copy_artifact(artifact: Artifact, user: AppUser, workspace: Workspace) -> Ar
         title=f"{artifact.title or 'Untitled'} (Copy)",
         cloned_from=artifact,
     )
-    copy_dir(artifact.folder, copy.folder)
+    try:
+        copy_dir(artifact.folder, copy.folder)
+    except Exception:
+        # copy_dir removed the files it had copied; don't leave an empty artifact behind
+        copy.delete()
+        raise
     return copy
 
 
