@@ -24,9 +24,16 @@ model_cache = modal.Volume.from_name("omnilingual-asr-cache", create_if_missing=
 image = (
     modal.Image.debian_slim()
     .apt_install("libsndfile1")  # Required for audio processing
-    .pip_install(
-        "omnilingual-asr",
+    .uv_pip_install(
+        "omnilingual-asr==0.2.0",
+        # fairseq2n (via omnilingual-asr) requires torch 2.8.0, which is built for CUDA 12.
+        # torchaudio must be the matching release, newer ones need CUDA 13 (libcudart.so.13)
+        "torch==2.8.0",
+        "torchaudio==2.8.0",
         "requests~=2.31",
+        # Freeze indirect dependencies to when omnilingual-asr 0.2.0 was released.
+        # Newer ones break it, e.g. pyarrow 27 needs numpy 2 but fairseq2 needs numpy 1
+        extra_options="--exclude-newer 2025-12-20",
     )
     .env({"FAIRSEQ2_CACHE_DIR": cache_dir, "HF_XET_HIGH_PERFORMANCE": "1"})
 )
