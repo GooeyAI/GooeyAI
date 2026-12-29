@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useNavigate } from "@remix-run/react";
+import clsx from "clsx";
+import type { RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   ArtifactFile,
   ArtifactPageProps,
@@ -46,28 +53,11 @@ export function ArtifactPage({
   empty_message,
 }: CustomComponentProps & ArtifactPageProps) {
   const [view, setView] = useState<View>("desktop");
-  const [fullScreen, setFullScreenState] = useState(false);
   // bumped to load the page again from the start
   const [frameKey, setFrameKey] = useState(0);
-  // full screen is in the address as `?view=full`, so the link opens it full screen
-  const setFullScreen = useCallback((on: boolean) => {
-    setFullScreenState(on);
-    const url = new URL(window.location.href);
-    if (on) url.searchParams.set("view", "full");
-    else url.searchParams.delete("view");
-    // not a navigation: the page around the frame stays as it is
-    window.history.replaceState(window.history.state, "", url);
-  }, []);
-  const exitFullScreen = useCallback(
-    () => setFullScreen(false),
-    [setFullScreen]
-  );
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "full") {
-      setFullScreenState(true);
-    }
-  }, []);
+  const { fullScreen, enterFullScreen, exitFullScreen } = useFullScreenUrl();
+  const stageRef = useRef<HTMLDivElement>(null);
+  useTopLayer(stageRef, fullScreen);
 
   const hasPage = Boolean(srcdoc || src);
   useProvidePageControls([
@@ -93,7 +83,7 @@ export function ArtifactPage({
       kind: "action",
       label: "Full screen",
       iconClass: "fa-regular fa-expand",
-      onPick: () => setFullScreen(true),
+      onPick: enterFullScreen,
       disabled: !hasPage,
     },
     {
@@ -105,72 +95,139 @@ export function ArtifactPage({
       disabled: !hasPage,
     },
   ]);
-  const frame = hasPage ? (
-    <iframe
-      key={frameKey}
-      // when set, the browser shows this instead of src, so the frame never hits an expired link
-      srcDoc={srcdoc ?? undefined}
-      src={srcdoc ? undefined : (src ?? undefined)}
-      title={title}
-      className="w-100 h-100 border-0 d-block"
-      style={{ background: "#fff" }}
-      sandbox={sandbox}
-      allow={allow}
-      allowFullScreen
-    />
-  ) : (
-    <div className="d-flex align-items-center justify-content-center h-100 text-muted p-4 text-center">
-      {empty_message}
-    </div>
-  );
 
-  if (fullScreen) {
-    return <ArtifactFullScreen frame={frame} onExit={exitFullScreen} />;
-  }
-
+  const isMobile = view === "mobile" && !fullScreen;
+  // The frame keeps its place in the DOM in every view, and only the styles around it
+  // change: an iframe that is moved or unmounted loads its page again from the start.
   return (
     <div className="h-100 px-2 px-lg-0" style={{ minHeight: 0 }}>
-      <div className="d-flex flex-column h-100 border rounded-3 overflow-hidden bg-body">
-        <div className="flex-grow-1" style={{ minHeight: 0 }}>
-          {view === "files" ? (
-            <ArtifactFiles files={files} />
-          ) : view === "mobile" ? (
-            <div
-              className="d-flex justify-content-center h-100 py-3"
-              style={{ background: "var(--bs-tertiary-bg, #f3f4f6)" }}
-            >
-              <div
-                className="border rounded-4 overflow-hidden shadow-sm bg-white"
-                style={{
-                  width: MOBILE_WIDTH,
-                  maxWidth: "100%",
-                  height: "100%",
-                }}
-              >
-                {frame}
-              </div>
-            </div>
-          ) : (
-            frame
+      <div className="position-relative h-100 border rounded-3 overflow-hidden bg-body">
+        <div
+          ref={stageRef}
+          className={clsx(
+            "h-100",
+            fullScreen &&
+              "position-fixed top-0 start-0 w-100 m-0 p-0 border-0 overflow-hidden bg-white",
+            isMobile && "d-flex justify-content-center py-3",
+            view === "files" && !fullScreen && "invisible"
           )}
+          style={
+            fullScreen
+              ? { zIndex: 1080 }
+              : isMobile
+                ? { background: "var(--bs-tertiary-bg, #f3f4f6)" }
+                : undefined
+          }
+        >
+          <div
+            className={clsx(
+              "h-100",
+              isMobile
+                ? "border rounded-4 overflow-hidden shadow-sm bg-white"
+                : "w-100"
+            )}
+            style={
+              isMobile ? { width: MOBILE_WIDTH, maxWidth: "100%" } : undefined
+            }
+          >
+            {hasPage ? (
+              <iframe
+                key={frameKey}
+                // when set, the browser shows this instead of src, so the frame never hits an expired link
+                srcDoc={srcdoc ?? undefined}
+                src={srcdoc ? undefined : (src ?? undefined)}
+                title={title}
+                className="w-100 h-100 border-0 d-block"
+                style={{ background: "#fff" }}
+                sandbox={sandbox}
+                allow={allow}
+                allowFullScreen
+              />
+            ) : (
+              <div className="d-flex align-items-center justify-content-center h-100 text-muted p-4 text-center">
+                {empty_message}
+              </div>
+            )}
+          </div>
+          {fullScreen && <FullScreenExit onExit={exitFullScreen} />}
         </div>
+        {view === "files" && !fullScreen && (
+          <div className="position-absolute top-0 start-0 w-100 h-100">
+            <ArtifactFiles files={files} />
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+/** Full screen, as `?view=full` in the address: a link opens it and Back closes it. */
+function useFullScreenUrl() {
+  const navigate = useNavigate();
+  const [fullScreen, setFullScreen] = useState(false);
+  // how long the history was once opening it added a step
+  const openedLengthRef = useRef<number>();
+
+  useEffect(() => {
+    const showAsAddressed = () => {
+      const params = new URLSearchParams(window.location.search);
+      setFullScreen(params.get("view") === "full");
+    };
+    showAsAddressed();
+    window.addEventListener("popstate", showAsAddressed);
+    return () => window.removeEventListener("popstate", showAsAddressed);
+  }, []);
+
+  const enterFullScreen = useCallback(() => {
+    // not a navigation, which would wait for the server; keeps the router's state
+    window.history.pushState(window.history.state, "", getViewUrl("full"));
+    openedLengthRef.current = window.history.length;
+    setFullScreen(true);
+  }, []);
+
+  const exitFullScreen = useCallback(() => {
+    if (openedLengthRef.current === window.history.length) {
+      window.history.back();
+      return;
+    }
+    // A link opened it, or links followed inside the frame have added steps of their own:
+    // going back would undo those and load the artifact again.
+    setFullScreen(false);
+    navigate(getViewUrl(null), { replace: true });
+  }, [navigate]);
+
+  return { fullScreen, enterFullScreen, exitFullScreen };
+}
+
+/** This page's address with only `view` changed. */
+function getViewUrl(view: string | null) {
+  const url = new URL(window.location.href);
+  if (view) url.searchParams.set("view", view);
+  else url.searchParams.delete("view");
+  return url.pathname + url.search;
+}
+
+/** Shows the element above everything while `active`, by making it an open popover. It stays
+ *  where it is in the DOM, yet `position: fixed` is then to the window: the workspace pane
+ *  is transformed, which would otherwise pin it to the pane. */
+function useTopLayer(ref: RefObject<HTMLElement>, active: boolean) {
+  useLayoutEffect(() => {
+    const element = ref.current as
+      | (HTMLElement & { showPopover?: () => void })
+      | null;
+    if (!active || !element?.showPopover) return;
+    element.setAttribute("popover", "manual");
+    element.showPopover();
+    return () => element.removeAttribute("popover");
+  }, [ref, active]);
+}
+
 /**
- * The page over the whole browser tab, without Gooey's chrome; the browser's own stays.
- * Esc exits, from this window or from inside the frame (which passes it up, since its key
- * presses never reach us). The exit button only shows while the mouse is at the top edge.
+ * The way out of full screen: Esc, from this window or from inside the frame (which passes
+ * it up, since its key presses never reach us), or a button that only shows while the mouse
+ * is at the top edge.
  */
-function ArtifactFullScreen({
-  frame,
-  onExit,
-}: {
-  frame: ReactNode;
-  onExit: () => void;
-}) {
+function FullScreenExit({ onExit }: { onExit: () => void }) {
   const [showExit, setShowExit] = useState(false);
 
   useEffect(() => {
@@ -188,36 +245,27 @@ function ArtifactFullScreen({
     };
   }, [onExit]);
 
-  // portalled: the workspace pane is transformed, which would pin a fixed child to the
-  // pane instead of the window (full screen only turns on after mount, so body exists)
-  return createPortal(
+  // the mouse over the frame is the page's, not ours: this edge is where we see it, and it
+  // grows to hold the button, so moving onto the button keeps it shown
+  return (
     <div
-      className="position-fixed top-0 start-0 w-100 h-100 bg-white"
-      style={{ zIndex: 1080 }}
+      className="position-absolute top-0 start-0 w-100 d-flex justify-content-center"
+      style={{ minHeight: EXIT_EDGE_PX }}
+      onMouseEnter={() => setShowExit(true)}
+      onMouseLeave={() => setShowExit(false)}
     >
-      {frame}
-      {/* the mouse over the frame is the page's, not ours: this edge is where we see it,
-          and it grows to hold the button, so moving onto the button keeps it shown */}
-      <div
-        className="position-absolute top-0 start-0 w-100 d-flex justify-content-center"
-        style={{ minHeight: EXIT_EDGE_PX }}
-        onMouseEnter={() => setShowExit(true)}
-        onMouseLeave={() => setShowExit(false)}
-      >
-        {showExit && (
-          <button
-            type="button"
-            className="my-2 btn btn-sm btn-light border shadow-sm"
-            onClick={onExit}
-            title="Exit full screen (Esc)"
-          >
-            <i className="fa-regular fa-compress me-1" />
-            Exit full screen
-          </button>
-        )}
-      </div>
-    </div>,
-    document.body
+      {showExit && (
+        <button
+          type="button"
+          className="my-2 btn btn-sm btn-light border shadow-sm"
+          onClick={onExit}
+          title="Exit full screen (Esc)"
+        >
+          <i className="fa-regular fa-compress me-1" />
+          Exit full screen
+        </button>
+      )}
+    </div>
   );
 }
 
