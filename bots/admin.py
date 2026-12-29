@@ -549,6 +549,7 @@ class SavedRunAdmin(GooeyModelAdmin):
         "surface",
         "is_cancelled",
         "is_flagged",
+        "is_deleted",
         ("run_status", admin.EmptyFieldListFilter),
         ("error_msg", admin.EmptyFieldListFilter),
         "created_at",
@@ -577,6 +578,7 @@ class SavedRunAdmin(GooeyModelAdmin):
         "parent_builder_saved_run",
         "view_bot_message",
         "view_memory_entries",
+        "is_deleted",
     ]
 
     ordering = ["-updated_at"]
@@ -641,8 +643,9 @@ class SavedRunAdmin(GooeyModelAdmin):
 
     @admin.action(description="Re-Run Tasks")
     def rerun_tasks(self, request, queryset):
+        queryset = queryset.filter(is_deleted=False)
         sr: SavedRun
-        for sr in queryset.all():
+        for sr in queryset:
             page = Workflow(sr.workflow).page_cls(
                 user=AppUser.objects.get(uid=sr.uid),
                 query_params=dict(run_id=sr.run_id, uid=sr.uid),

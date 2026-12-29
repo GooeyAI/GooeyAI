@@ -468,11 +468,14 @@ def clone_builder_workflow(
 
 
 def url_to_authorized_runs(user: AppUser, url: str) -> tuple[SavedRun, PublishedRun]:
-    """Resolve a run url, 404ing unless the user could view both the run and the
-    published run it would be submitted under."""
+    """Resolve a run url, 404ing unless it exists and the user could view both the
+    run and the published run it would be submitted under."""
     from daras_ai_v2.workflow_url_input import url_to_runs
 
-    page_cls, sr, pr = url_to_runs(url)
+    try:
+        page_cls, sr, pr = url_to_runs(url)
+    except (SavedRun.DoesNotExist, PublishedRun.DoesNotExist) as e:
+        raise fastapi.HTTPException(status_code=404, detail=str(e)) from e
     if not page_cls.is_user_authorized_for_run(user, sr, pr):
         raise fastapi.HTTPException(status_code=404)
     return sr, pr
@@ -508,6 +511,7 @@ def fetch_builder_conversations(
             # group by thread: keep only the run whose builder prompt is the
             # latest run in its thread
             parent_builder_saved_run__thread_as_last_run__isnull=False,
+            is_deleted=False,
         )
         .annotate(title=F("parent_builder_saved_run__thread_as_last_run__title"))
         .only("workflow", "run_id", "uid", "updated_at")
@@ -524,7 +528,7 @@ def fetch_chat_conversations(
 
     try:
         pr = url_to_runs(body.run_url)[2]
-    except (AssertionError, KeyError):
+    except (AssertionError, KeyError, SavedRun.DoesNotExist, PublishedRun.DoesNotExist):
         return []
     if not pr:
         return []
@@ -535,6 +539,7 @@ def fetch_chat_conversations(
             parent_version__published_run=pr,
             # group by thread: keep only the latest run in each thread
             thread_as_last_run__isnull=False,
+            is_deleted=False,
         )
         .annotate(title=F("thread_as_last_run__title"))
         .only("workflow", "run_id", "uid", "updated_at")

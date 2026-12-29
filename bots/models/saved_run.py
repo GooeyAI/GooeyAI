@@ -7,13 +7,14 @@ from multiprocessing.pool import ThreadPool
 import pytz
 from django.conf import settings
 from django.contrib import admin
-from django.db import models
+from django.db import models, transaction
 from django.db.models import IntegerChoices
 
 from app_users.models import AppUser
 from bots.admin_links import open_in_new_tab
 from bots.custom_fields import PostgresJSONEncoder
 from daras_ai_v2.crypto import get_random_doc_id
+from daras_ai_v2.exceptions import UserError
 from functions.models import CalledFunctionResponse
 from gooeysite.bg_db_conn import get_celery_result_db_safe
 from . import Platform
@@ -132,6 +133,12 @@ class SavedRun(models.Model):
 
     hidden = models.BooleanField(default=False)
     is_flagged = models.BooleanField(default=False)
+    is_deleted = models.BooleanField(
+        default=False,
+        # old code inserts rows without this column during a deploy
+        db_default=False,
+        help_text="The user deleted this run. The row stays for billing, its content is gone.",
+    )
 
     price = models.IntegerField(default=0)
     transaction = models.ForeignKey(
@@ -256,6 +263,32 @@ class SavedRun(models.Model):
             models.Index(fields=["workspace", "surface", "-updated_at"]),
         ]
 
+    # what a delete clears, and what nothing may write back afterwards
+    DELETED_CONTENT = dict(
+        state={},
+        error_msg="",
+        error_params={},
+        error_traceback="",
+        run_status="",
+        page_title="",
+        page_notes="",
+        redirect_url="",
+    )
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self._state.adding or (
+            # e.g. the price, which must still be saved for a deleted run
+            update_fields is not None
+            and {"is_deleted", *self.DELETED_CONTENT}.isdisjoint(update_fields)
+        ):
+            super().save(*args, **kwargs)
+            return
+        # whoever loaded the run before it was deleted still holds its content
+        with transaction.atomic():
+            self.lock_unless_deleted()
+            super().save(*args, **kwargs)
+
     def __str__(self):
         from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 
@@ -334,6 +367,16 @@ class SavedRun(models.Model):
             ]
         )
 
+    def lock_unless_deleted(self):
+        """Hold off a concurrent delete until the current transaction ends."""
+        is_deleted = (
+            SavedRun.objects.select_for_update(no_key=True)
+            .values_list("is_deleted", flat=True)
+            .get(pk=self.pk)
+        )
+        if is_deleted:
+            raise SavedRunDeleted()
+
     def submit_api_call(
         self,
         *,
@@ -386,7 +429,9 @@ class SavedRun(models.Model):
         if self.state.get("functions"):
             state["called_functions"] = [
                 CalledFunctionResponse.from_db(called_fn)
-                for called_fn in self.called_functions.all()
+                for called_fn in self.called_functions.filter(
+                    function_run__is_deleted=False
+                )
             ]
         return state
 
@@ -425,6 +470,14 @@ class SavedRun(models.Model):
             price=self.price,
             **kwargs,
         )
+
+
+class SavedRunDeleted(UserError, SavedRun.DoesNotExist):
+    """Also a `DoesNotExist`, so callers that already handle a missing run still do."""
+
+    # celery pickles errors, and unpickling passes the message back in
+    def __init__(self, message: str = "This run was deleted."):
+        super().__init__(message, status_code=400)
 
 
 def _parse_dt(dt) -> datetime.datetime | None:

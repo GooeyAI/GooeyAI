@@ -10,6 +10,7 @@ from bots.models import BotIntegration, Conversation, Platform
 from bots.tasks import (
     send_broadcast_msgs_chunked,
 )
+from daras_ai_v2.bots import BOT_UNAVAILABLE_ERROR
 from daras_ai_v2.slack_bot import create_personal_channel, fetch_user_info
 from recipes.VideoBots import ReplyButton, VideoBotsPage
 from routers.custom_api_router import CustomAPIRouter
@@ -96,6 +97,10 @@ def broadcast_api_json(
             detail=f"Could not find a bot in your account with the given {example_id=} & {run_id=} & {bot_request.integration_id=}. "
             "Please use the same account that you used to create the bot.",
         )
+
+    # check all of them first, before any message goes out
+    if any(bi.is_linked_to_deleted_run() for bi in bi_qs):
+        raise HTTPException(status_code=400, detail=BOT_UNAVAILABLE_ERROR)
 
     total = 0
     for bi in bi_qs:

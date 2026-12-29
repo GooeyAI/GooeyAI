@@ -29,6 +29,7 @@ from bots.models import (
     Platform,
     PublishedRun,
     SavedRun,
+    SavedRunDeleted,
     Workflow,
 )
 from daras_ai.image_input import upload_file_from_bytes
@@ -143,6 +144,9 @@ class VideoBotsStatsPage(BasePage):
         )
         if bi.published_run_id:
             run_title = bi.published_run.title
+        elif bi.is_linked_to_deleted_run():
+            run_title = "Linked to a deleted run"
+            run_url = bi.saved_run.get_app_url()
         else:
             run_title = bi.saved_run.page_title  # this is mostly for backwards compat
         self.show_title_breadcrumb_share(bi, run_title, run_url)
@@ -704,6 +708,9 @@ def jsonable_exec_export_fn(bi_id: id, sr_id: id, pr_id: id) -> str:
 
 
 def exec_export_fn(bi: BotIntegration, fn_sr: SavedRun, fn_pr: PublishedRun | None):
+    if fn_sr.is_deleted:
+        # before the messages are uploaded
+        raise SavedRunDeleted()
     now = timezone.now()
     qs = Message.objects.filter(
         conversation__bot_integration=bi,

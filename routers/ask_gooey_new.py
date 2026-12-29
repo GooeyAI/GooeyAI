@@ -52,7 +52,7 @@ def gooey_builder_run_route(request: Request, title: str, run_id: str):
 
     try:
         builder_sr = SavedRun.objects.get(
-            run_id=run_id, surface=SavedRun.Surface.builder_prompt
+            run_id=run_id, surface=SavedRun.Surface.builder_prompt, is_deleted=False
         )
     except SavedRun.DoesNotExist:
         raise fastapi.HTTPException(status_code=404)

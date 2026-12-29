@@ -177,7 +177,9 @@ def _load_history(
 ) -> tuple[list[WorkflowCardData], str | None]:
     # uses the ["workspace", "surface", "-updated_at"] index on SavedRun, or with
     # mine_only the ["uid", "workspace", "surface", "-updated_at"] one
-    qs = SavedRun.objects.filter(workspace=workspace, surface=surface).select_related(
+    qs = SavedRun.objects.filter(
+        workspace=workspace, surface=surface, is_deleted=False
+    ).select_related(
         "parent_version__published_run",
         "workflow_metadata",
         "created_by",

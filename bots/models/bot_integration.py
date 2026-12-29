@@ -526,6 +526,11 @@ class BotIntegration(models.Model):
         else:
             return self.name or platform_name
 
+    def is_linked_to_deleted_run(self) -> bool:
+        """An emptied run would answer with the recipe's defaults, so the bot must stop."""
+        sr = self.get_active_saved_run()
+        return bool(sr and sr.is_deleted)
+
     def get_active_saved_run(self) -> SavedRun | None:
         if self.published_run:
             return self.published_run.saved_run

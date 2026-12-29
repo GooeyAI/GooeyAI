@@ -18,6 +18,7 @@ from time import sleep
 import sentry_sdk
 import yarl
 from django.db.models import Q, Sum
+from django.db.models.fields.json import KT
 from django.utils.text import slugify
 from fastapi import HTTPException
 from furl import furl
@@ -29,11 +30,22 @@ import gooey_gui as gui
 from ai_models.llm_openapi import patch_ai_model_schema_enums
 from app_users.models import AppUser, AppUserTransaction, FirebaseUserRefused
 from auth.token_authentication import DISABLED_ACCOUNT_ERROR_MESSAGE
+from bots.delete_run import (
+    RunDeletePreview,
+    RunDeleteRefused,
+    can_see_name,
+    can_show_delete_run,
+    delete_run,
+    preview_run_delete,
+)
 from bots.models import (
+    BotIntegration,
+    BotIntegrationAnalysisRun,
     PublishedRun,
     PublishedRunVersion,
     RetentionPolicy,
     SavedRun,
+    SavedRunDeleted,
     Workflow,
     WorkflowAccessLevel,
 )
@@ -1089,10 +1101,13 @@ class BasePage:
                 )
                 and not self.current_pr.is_root()
             ):
+                delete_label = "Delete"
+                if self._show_delete_run:
+                    delete_label = "Delete Workflow"
                 ref = gui.use_confirm_dialog(key="--delete-run-modal")
                 gui.button_with_confirm_dialog(
                     ref=ref,
-                    trigger_label='<i class="fa-regular fa-trash"></i> Delete',
+                    trigger_label=f'<i class="fa-regular fa-trash"></i> {delete_label}',
                     trigger_className="w-100 text-danger",
                     modal_title="#### Are you sure?",
                     modal_content=f"""
@@ -1130,6 +1145,7 @@ class BasePage:
                 self.app_url(example_id=new_pr.published_run_id)
             )
 
+        self._render_delete_run_button()
         with gui.div(className="mt-4"):
             with gui.div(className="mb-4"):
                 gui.write(f"#### {icons.time} Version History", unsafe_allow_html=True)
@@ -1155,6 +1171,9 @@ class BasePage:
             )
 
         gui.write("You can then collaborate on it by creating a Team Workspace.")
+        if self._show_delete_run:
+            with gui.div(className="my-3"):
+                self._render_delete_run_button()
 
         github_url = github_url_for_file(inspect.getfile(self.__class__))
         gui.caption(
@@ -1467,6 +1486,128 @@ class BasePage:
             # Return and Don't render the run any further
             gui.stop()
 
+    MENU_DELETE_RUN = "--menu-delete-run"
+
+    def _render_delete_run_button(self):
+        if not self._show_delete_run:
+            return
+        picked = gui.button(
+            f"{icons.trash} Delete Chat",
+            key=self.MENU_DELETE_RUN,
+            className="w-100 text-danger",
+        )
+        self._render_delete_run_dialog(picked)
+
+    @cached_property
+    def _show_delete_run(self) -> bool:
+        _, run_id, uid = extract_query_params(self.request.query_params)
+        if not (run_id and uid and self.is_logged_in()):
+            return False
+        if self.tab not in (RecipeTabs.run, RecipeTabs.preview):
+            return False
+        return can_show_delete_run(self.current_sr, user=self.request.user)
+
+    def _render_delete_run_dialog(self, picked: bool):
+        sr = self.current_sr
+        ref = gui.use_confirm_dialog(
+            key=f"--delete-saved-run-modal:{sr.pk}", close_on_confirm=False
+        )
+        if picked:
+            ref.set_open(True)
+        if not ref.is_open:
+            return
+
+        title = "#### Delete this chat?"
+        try:
+            if ref.pressed_confirm:
+                delete_run(sr, user=self.request.user)
+                parent = sr.parent_published_run()
+                example_id = None
+                if parent and self.is_user_authorized_for_run(
+                    self.request.user, parent.saved_run, parent
+                ):
+                    example_id = parent.published_run_id
+                tab = RecipeTabs.run
+                if sr.surface == SavedRun.Surface.run:
+                    tab = RecipeTabs.preview
+                raise gui.RedirectException(
+                    self.app_url(tab=tab, example_id=example_id)
+                )
+            preview = preview_run_delete(sr, user=self.request.user)
+        except RunDeleteRefused as exc:
+            with gui.alert_dialog(ref=ref, modal_title=title):
+                # it can hold the title of someone else's workflow
+                gui.html(
+                    f'<p class="text-danger">{html.escape(exc.message)}</p>',
+                )
+            return
+
+        with gui.confirm_dialog(
+            ref=ref,
+            modal_title=title,
+            confirm_label="Delete Chat",
+            confirm_className="border-danger bg-danger text-white",
+        ):
+            gui.write("This permanently deletes:")
+            self._render_delete_run_list(preview)
+            gui.write("Files in this chat are not deleted.")
+            if preview.others_get_a_copy:
+                gui.write(
+                    "Anyone else who uses this in a workflow or bot keeps their own copy."
+                )
+            for link in preview.stopped:
+                bot = link if isinstance(link, BotIntegration) else link.bot_integration
+                bot_name = str(bot) or "A bot without a name"
+                if not can_see_name(bot, self.request.user):
+                    name = "A private bot or script of the run's creator"
+                elif link == bot:
+                    name = bot_name
+                elif isinstance(link, BotIntegrationAnalysisRun):
+                    name = f"The analysis script for {bot_name}"
+                else:
+                    name = f"The scheduled script for {bot_name}"
+                gui.html(f"<p>{html.escape(name)} will stop working.</p>")
+
+    def _render_delete_run_list(self, preview: RunDeletePreview):
+        count = len(preview.runs)
+        # the first and last 2 are enough to recognize the chat
+        shown = preview.runs if count <= 4 else preview.runs[:2] + preview.runs[-2:]
+        prompts = dict(
+            SavedRun.objects.filter(id__in=[run.id for run in shown]).values_list(
+                "id", KT("state__input_prompt")
+            )
+        )
+        messages = _delete_run_links(
+            "message",
+            [
+                (
+                    truncate_text_words(prompts.get(run.id) or "", maxlen=60)
+                    or "(no text)",
+                    run.get_app_url(),
+                )
+                for run in shown
+            ],
+        )
+        if (more := count - len(shown)) > 0:
+            messages.insert(2, f"{more} more message{'s' if more > 1 else ''}")
+        title = (
+            f"All {count} messages and replies"
+            if count > 1
+            else "The message and its reply"
+        )
+        items = [title + _html_list(messages)]
+        items += _delete_run_links(
+            "tool run",
+            [
+                (
+                    f"{Workflow(run.workflow).page_cls.get_recipe_title()} (tool run)",
+                    run.get_app_url(),
+                )
+                for run in preview.tool_runs
+            ],
+        )
+        gui.html(_html_list(items))
+
     def update_flag_for_run(self, is_flagged: bool):
         sr = self.current_sr
         sr.is_flagged = is_flagged
@@ -1581,6 +1722,8 @@ class BasePage:
             pr = example_pr or cls.get_root_pr()
             sr = pr.saved_run
 
+        if sr and sr.is_deleted:
+            raise SavedRunDeleted()
         return sr, pr
 
     @classmethod
@@ -2145,6 +2288,7 @@ class BasePage:
 
         updated_count = SavedRun.objects.filter(
             id=self.current_sr.id,
+            is_deleted=False,
             # filter for RecipeRunState.standby
             run_status="",
             error_msg="",
@@ -2446,7 +2590,7 @@ class BasePage:
 
         # Filter by workspace
         qs = SavedRun.objects.filter(
-            workflow=self.workflow, workspace=self.current_workspace
+            workflow=self.workflow, workspace=self.current_workspace, is_deleted=False
         )
 
         if not self.is_current_user_admin():
@@ -2775,6 +2919,23 @@ class BasePage:
                 return True
         # members can access
         return bool(user and workspace in user.cached_workspaces)
+
+
+MAX_DELETE_RUN_LINKS = 5
+
+
+def _delete_run_links(kind: str, links: list[tuple[str, str]]) -> list[str]:
+    ret = [
+        f'<a href="{html.escape(url)}" target="_blank">{html.escape(name)}</a>'
+        for name, url in links[:MAX_DELETE_RUN_LINKS]
+    ]
+    if (more := len(links) - MAX_DELETE_RUN_LINKS) > 0:
+        ret.append(f"{more} more {kind}{'s' if more > 1 else ''}")
+    return ret
+
+
+def _html_list(items: list[str]) -> str:
+    return "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
 
 
 def render_run_timeline(sr: SavedRun):

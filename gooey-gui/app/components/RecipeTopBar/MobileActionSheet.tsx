@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useEffect } from "react";
 import { Link } from "@remix-run/react";
 import { withViewHash } from "../RecipeWorkspace/paneState";
@@ -17,6 +18,7 @@ export type SheetEntry = {
   viewKey?: string | null;
   submitIntent?: RecipeSubmitIntent;
   onPick?: () => void;
+  isDanger?: boolean;
   /** A group label rather than a row you can press - it names the entries under it. */
   heading?: boolean;
 };
@@ -118,7 +120,10 @@ export function MobileActionSheet({
                   ? encodeSubmitIntent(entry.submitIntent)
                   : undefined
               }
-              className="gooey-sheet-item"
+              className={clsx(
+                "gooey-sheet-item",
+                entry.isDanger && "text-danger"
+              )}
               role="menuitem"
               onClick={() => {
                 entry.onPick?.();

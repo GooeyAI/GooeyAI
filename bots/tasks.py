@@ -68,6 +68,9 @@ def msg_analysis(self, msg_id: int, anal_id: int, countdown: int | None):
     )
 
     analysis_sr = anal.get_active_saved_run()
+    if analysis_sr.is_deleted:
+        logger.warning(f"Skipping analysis {anal.id}: linked to a deleted run")
+        return
     variables = analysis_sr.state.get("variables", {})
 
     if msg.saved_run:
@@ -256,6 +259,11 @@ def exec_scheduled_runs():
         "bot_integration__workspace__created_by"
     ).exclude(last_run_at__gte=timezone.now() - timedelta(hours=23)):
         fn_sr, fn_pr = sched.get_runs()
+        if fn_sr.is_deleted:
+            logger.warning(
+                f"Skipping scheduled run {sched.id}: linked to a deleted run"
+            )
+            continue
         result, fn_sr = exec_export_fn(
             bi=sched.bot_integration, fn_sr=fn_sr, fn_pr=fn_pr
         )

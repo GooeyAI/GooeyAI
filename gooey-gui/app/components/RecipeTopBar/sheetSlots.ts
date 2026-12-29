@@ -22,6 +22,7 @@ export type SheetSlot =
   | "api"
   | "versions"
   | "duplicate"
+  | "deleteRun"
   | "delete";
 
 /** The three states the page can be in, which is what decides the menu.
@@ -31,6 +32,8 @@ export type SheetSlot =
  */
 export type SheetAudience = "savedRun" | "visitor" | "editor";
 
+// An explicit run URL can point at the published version itself. It has no parent row,
+// so all three sheets need the slot. Only the server can supply the Delete Run action.
 const SHEET_SLOTS: Record<SheetAudience, SheetSlot[]> = {
   // A saved run belongs to whoever opened it, while Deploy, Share, Versions, Delete and the
   // channels all act on the published run behind it - so they are not this menu's to offer.
@@ -45,6 +48,7 @@ const SHEET_SLOTS: Record<SheetAudience, SheetSlot[]> = {
     "save",
     "duplicate",
     "api",
+    "deleteRun",
   ],
   // Someone else's published run. What presents it, plus the two ways to leave with a copy.
   // Nothing that would change it, and no list of its saved runs - that is its workspace's
@@ -59,6 +63,7 @@ const SHEET_SLOTS: Record<SheetAudience, SheetSlot[]> = {
     "duplicate",
     "share",
     "api",
+    "deleteRun",
   ],
   // The full set. Destinations first, then what you do to the published run, then what you
   // do to the record of it - Delete last, where a mis-tap is least likely to land.
@@ -76,6 +81,7 @@ const SHEET_SLOTS: Record<SheetAudience, SheetSlot[]> = {
     "api",
     "versions",
     "duplicate",
+    "deleteRun",
     "delete",
   ],
 };

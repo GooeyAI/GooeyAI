@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 from loguru import logger
 from sentry_sdk import capture_exception
@@ -391,8 +392,10 @@ class UpdateConversationTitleLLMTool(BaseLLMTool):
                 "error": "You don't have permission to update this conversation",
             }
 
-        message_thread.title = title
-        message_thread.save(update_fields=["title"])
+        with transaction.atomic():
+            message_thread.lock_unless_deleted()
+            message_thread.title = title
+            message_thread.save(update_fields=["title"])
 
         return {"success": True}
 

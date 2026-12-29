@@ -694,7 +694,7 @@ def test_title_menu_offers_v1s_options(monkeypatch):
     monkeypatch.setattr(
         WorkflowAccessLevel, "can_user_delete_published_run", lambda **kw: True
     )
-    page.request = SimpleNamespace(user=object())
+    page.request = SimpleNamespace(user=object(), query_params={})
 
     labels = [item.label for item in page._title_menu_items()]
     assert labels == ["Versions", "Duplicate", "Delete"]
@@ -730,7 +730,7 @@ def test_duplicate_and_publish_do_not_arrive_at_one_label(monkeypatch):
         VideoBotsPageV2, "can_edit_current_pr", property(lambda self: False)
     )
     monkeypatch.setattr(VideoBotsPageV2, "_has_request_changed", lambda self: False)
-    page.request = SimpleNamespace(user=object())
+    page.request = SimpleNamespace(user=object(), query_params={})
 
     # a saved run, which is where the publish control says "Save as New"
     monkeypatch.setattr(VideoBotsPageV2, "current_sr", property(lambda self: "older"))
@@ -754,7 +754,7 @@ def test_the_root_recipes_version_history_is_an_admins_to_see(monkeypatch):
     monkeypatch.setattr(
         VideoBotsPageV2, "current_workspace", property(lambda self: None)
     )
-    page.request = SimpleNamespace(user=object())
+    page.request = SimpleNamespace(user=object(), query_params={})
 
     def _may_edit(answer: bool):
         monkeypatch.setattr(
@@ -871,7 +871,7 @@ def test_examples_route_keeps_the_tab_wherever_the_page_is_v1(monkeypatch):
 
 
 def test_the_menu_keys_python_stamps_are_the_ones_the_sheet_looks_for():
-    """These three strings are declared twice - once here, once as literals in
+    """These strings are declared twice - once here, once as literals in
     `RecipeTopBar/index.tsx` - because the mobile sheet reorders the title menu by key.
 
     The generated prop *types* are checked by CI, but nothing checks a value. Rename one in
@@ -889,6 +889,7 @@ def test_the_menu_keys_python_stamps_are_the_ones_the_sheet_looks_for():
     expected = {
         "MENU_VERSION_HISTORY": BasePageV2.MENU_VERSION_HISTORY,
         "MENU_DUPLICATE": BasePageV2.MENU_DUPLICATE,
+        "MENU_DELETE_RUN": BasePageV2.MENU_DELETE_RUN,
         "MENU_DELETE": BasePageV2.MENU_DELETE,
     }
     assert found == expected

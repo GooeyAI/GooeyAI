@@ -60,6 +60,7 @@ from daras_ai_v2.asr import (
 )
 from daras_ai_v2.bots import (
     BOT_DISABLED_ERROR,
+    BOT_UNAVAILABLE_ERROR,
     BotIntegrationLookupFailed,
     BotInterface,
     build_system_vars,
@@ -663,6 +664,8 @@ class LivekitVoice(BotInterface):
         )
         if bi.is_disabled:
             raise UserError(BOT_DISABLED_ERROR)
+        if bi.is_linked_to_deleted_run():
+            raise UserError(BOT_UNAVAILABLE_ERROR)
         if bi.twilio_fresh_conversation_per_call:
             self.convo = Conversation.objects.get_or_create(
                 bot_integration=bi,
