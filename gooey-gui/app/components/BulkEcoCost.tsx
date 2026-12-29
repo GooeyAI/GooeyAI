@@ -96,34 +96,19 @@ function NoEstimate({
     );
   }
   return (
-    <div className="gooey-bulk-eco-howto">
-      <h3 className="gooey-eco-h3">
-        {has_results
-          ? "This run’s output has no Run URL column"
-          : "See the environmental impact of your run"}
-      </h3>
-      <p>
-        Eco cost and the cost charts are worked out from the link to each run,
-        so the output needs a <strong>Run URL</strong> column.
-      </p>
-      <ol>
-        <li>
-          Close this window and scroll to <strong>Output Columns</strong>, below
-          your input spreadsheet.
-        </li>
-        <li>
-          Open the dropdown and select <strong>Run URL</strong>.
-        </li>
-        <li>
-          Press <strong>Run</strong>. When it finishes, open the run cost again.
-        </li>
-      </ol>
-      {has_results && (
-        <p className="gooey-bulk-eco-howto-note">
-          The column can’t be added to this run, and running again uses credits.
-        </p>
-      )}
-    </div>
+    <p className="small text-muted mb-0">
+      Charts and eco estimates require <strong>Run URL</strong>.
+      <HelpTip
+        label="How to include run URLs"
+        content={
+          <>
+            Select <strong>Run URL</strong> under <strong>Output Columns</strong>{" "}
+            before your next run.
+            {has_results && " Running again uses credits."}
+          </>
+        }
+      />
+    </p>
   );
 }
 
