@@ -136,8 +136,7 @@ class Artifact(models.Model):
     Something Ask Gooey makes and keeps editing, rather than a workflow's output: today a
     website, an `index.html` and the files beside it.
 
-    Its files are a folder named after its id in the workspace's Modal Volume (see
-    files/artifact_files.py), edited in place by the Bash function runs Ask Gooey writes;
+    Its files are in a Modal Volume of its own (see files/artifact_files.py), edited in place by the Bash function runs Ask Gooey writes;
     there are no versions or drafts. Sharing, as for a workflow, is its only publishing:
     what its workspace's members may do with it (`workspace_access`), and whether anyone
     with the link may view it (`public_access`).
@@ -184,14 +183,8 @@ class Artifact(models.Model):
     @property
     def sandbox_path(self) -> str:
         """Its files' folder as the Bash sandbox sees it."""
-        from files.artifact_files import VOLUME_MOUNT_PATH
-
-        return f"{VOLUME_MOUNT_PATH}/{self.artifact_id}/"
-
-    def get_app_url(self) -> str:
-        from routers.artifacts import get_artifact_url
-
-        return get_artifact_url(self)
+        # not under /workspace, which is a bucket mount
+        return f"/artifacts/{self.artifact_id}/"
 
     def can_view(self, user: AppUser | None) -> bool:
         from bots.models.workflow import WorkflowAccessLevel

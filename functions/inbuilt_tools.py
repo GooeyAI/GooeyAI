@@ -12,6 +12,8 @@ from twilio.twiml.voice_response import VoiceResponse
 from bots.models.bot_integration import validate_phonenumber
 from daras_ai_v2 import settings
 from daras_ai_v2.custom_enum import GooeyEnum
+from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.field_render import field_desc
 from functions.base_llm_tool import (
     BaseLLMTool,
     get_external_tool_slug_from_url,
@@ -27,6 +29,7 @@ from functions.workflow_tools import WorkflowLLMTool
 
 if typing.TYPE_CHECKING:
     from app_users.models import AppUser
+    from bots.models import SavedRun
 
 
 def get_inbuilt_tools(state: dict) -> typing.Iterable[BaseLLMTool]:
@@ -418,13 +421,44 @@ class BashLLMTool(WorkflowLLMTool):
             description=(
                 "Run a bash command in an isolated Linux sandbox (Debian, with curl, git and jq installed) "
                 "and return its exit code (return_value), stdout (logs) and stderr (error). "
-                "The working directory is a persistent workspace folder, files, skills written there are kept across calls. "
+                "Each call is a new sandbox. "
+                "The working directory is a persistent workspace folder, files, skills written there are kept across calls, "
+                "as are the files of artifacts. Nothing else is, like installed packages and running processes. "
                 f"To give the user the link to a file, simply redirect them to {settings.APP_BASE_URL}/account/files/<path>"
+                "\n\n"
+                "Artifacts are websites that users open and share by link. "
+                "To read or edit one, pass its ID in `artifacts`: its files are then in `/artifacts/<id>/`, "
+                "outside the working directory. "
+                "Its link opens the `index.html` there, and `<link>/<path>` opens any other file. "
+                "Files are served as they are, with no server code or build step, so write plain HTML, CSS and JS, "
+                "or build elsewhere and copy the output there. "
+                "Edits are live as soon as they're saved and there's no version history, "
+                "so read a file before changing it, and don't delete or overwrite what the user didn't ask you to. "
+                "Making a folder in `/artifacts/` doesn't make a new artifact, and its files are lost."
             ),
             properties={
                 "command": {
                     "type": "string",
                     "description": "The bash command or script to run.",
+                },
+                "artifacts": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": field_desc(FunctionsPage.RequestModel, "artifacts"),
+                },
+                "mount_files": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": field_desc(
+                        FunctionsPage.RequestModel, "mount_files"
+                    ),
+                },
+                "apt_install": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": field_desc(
+                        FunctionsPage.RequestModel, "apt_install"
+                    ),
                 },
             },
             required=["command"],
@@ -433,7 +467,33 @@ class BashLLMTool(WorkflowLLMTool):
     def get_request_body(self, kwargs: dict) -> dict:
         from recipes.Functions import CodeLanguages
 
-        return dict(language=CodeLanguages.bash.name, code=kwargs["command"])
+        artifacts = kwargs.get("artifacts") or []
+        if artifacts and is_deployed_run(self.saved_run):
+            # a deployed bot runs as whoever made it: people chatting with it mustn't get
+            # to open that person's artifacts
+            raise UserError("Artifacts can't be opened from a deployed bot.")
+        if self.saved_run.artifact:
+            artifacts = [self.saved_run.artifact.artifact_id, *artifacts]
+        return dict(
+            language=CodeLanguages.bash.name,
+            code=kwargs["command"],
+            # the model may pass null for what it leaves out
+            mount_files=kwargs.get("mount_files") is not False,
+            artifacts=list(dict.fromkeys(artifacts)) or None,
+            apt_install=kwargs.get("apt_install") or None,
+        )
+
+
+def is_deployed_run(sr: SavedRun) -> bool:
+    """Whether it comes from a deployed bot, directly or through the runs that called it."""
+    from bots.models import SavedRun
+
+    while sr:
+        if sr.surface == SavedRun.Surface.deployment:
+            return True
+        called_fn = sr.called_by_runs.select_related("saved_run").first()
+        sr = called_fn and called_fn.saved_run
+    return False
 
 
 class GooeyToolkit(GooeyEnum):

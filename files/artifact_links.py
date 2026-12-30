@@ -2,54 +2,66 @@
 Where an artifact's files are served: files/artifacts_cf, a Cloudflare Worker on its own
 domain, where each artifact is a subdomain, so any link in its pages works.
 
-- `<artifact id>.<domain>`: anyone, once it's shared with a public link
-- `<artifact id>-<user>-<day>-<signature>.<domain>`: one person's preview, which only loads
-  inside Gooey's page. The token is in the address, not a cookie, so every file the page
-  asks for carries it, and browsers' limits on cookies in frames don't matter.
+An artifact's address is `<slug>-<artifact id>.<domain>`. The slug, from its title, is only
+for show: any other, or none, works too, so renaming it breaks no links.
 
-For each file, the Worker asks Gooey (`artifact_file_route`), which checks that whoever the
-address was made for may still view the artifact, and answers with links to download the
-file from Modal's storage. The Worker sends that on, as the links alone wouldn't do for a
-page: each is for one file, so its relative links would break.
+For each file, the Worker asks Gooey (`artifact_file_route`), which checks that whoever is
+asking may still view the artifact, and answers with links to download the file from Modal's
+storage. The Worker sends that on, as the links alone wouldn't do for a page: each is for one
+file, so its relative links would break.
+
+Gooey's login cookie never reaches the artifacts' domain, whose pages run code people write.
+So a private artifact's own address opens with an access token, a cookie for that one address:
+
+1. The Worker gets a visit without an access token, and sends them to
+   `artifact_authorize_route` on Gooey.
+2. Gooey has them log in, checks that they may view it, and sends them back with an
+   authorization code.
+3. The Worker exchanges the code for an access token (`artifact_token_route`), and sets that
+   as a cookie.
+4. The Worker sends the access token along with each file it asks Gooey for. It only says who
+   it's for; whether they may view the artifact is checked every time.
+
+Steps 1 to 3 are OAuth 2.1's authorization code flow (draft-ietf-oauth-v2-1), where the Worker
+is the only client.
+
+Other artifacts count as the same site to a browser, so the Worker ignores the access token
+on requests they make.
 """
 
 from __future__ import annotations
 
 import base64
-import typing
+import hashlib
+import json
+import secrets
 
-from django.utils import timezone
-from django.utils.crypto import constant_time_compare, salted_hmac
-from django.utils.http import base36_to_int, int_to_base36, urlencode
+from django.core import signing
+from django.utils.text import slugify
 from furl import furl
 
 from app_users.models import AppUser
-from bots.models.workflow import WorkflowAccessLevel
+from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import settings
+from daras_ai_v2.redis_cache import get_redis_cache
 from files.models import Artifact
 
-# 130 bits; the whole label has to fit DNS's 63 characters
-SIGNATURE_LENGTH = 26
+AUTHORIZATION_CODE_KEY = "gooey/artifact-authorization-code/v1/{}"
+AUTHORIZATION_CODE_MAX_AGE = 60
+ACCESS_TOKEN_SALT = "files.artifact_links.access_token"
+# as long as the Worker keeps its cookie
+ACCESS_TOKEN_MAX_AGE = 12 * 60 * 60
 
 
-def get_public_url(artifact: Artifact) -> str | None:
-    """None unless anyone with the link may view it."""
-    if artifact.public_access != WorkflowAccessLevel.FIND_AND_VIEW:
-        return None
-    return get_host_url(artifact.artifact_id)
-
-
-def get_preview_url(artifact: Artifact, user: AppUser | None) -> str | None:
-    """For a page already checked with `can_view`. The same all day, so rendering the page
-    again doesn't reload the frame or lose what the artifact keeps in local storage."""
-    if artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
-        return get_public_url(artifact)
-    if not user or user.is_anonymous:
-        return None
-    payload = "-".join(
-        [artifact.artifact_id, int_to_base36(user.id), int_to_base36(get_today())]
-    )
-    return get_host_url(f"{payload}-{sign(payload)}")
+def get_direct_url(artifact: Artifact) -> str | None:
+    """Its own address, for whoever may view it."""
+    # slugify keeps underscores, which host names can't have. It comes before the cut too, as
+    # it can make a title longer, and with the id it has to fit DNS's 63 characters
+    words = slugify(artifact.title.replace("_", " ")).replace("-", " ")
+    slug = slugify(truncate_text_words(words, maxlen=40))
+    if not slug:
+        return get_host_url(artifact.artifact_id)
+    return get_host_url(f"{slug}-{artifact.artifact_id}")
 
 
 def get_host_url(label: str) -> str | None:
@@ -61,51 +73,53 @@ def get_host_url(label: str) -> str | None:
     return str(url)
 
 
-def get_file_url(host_url: str, path: str, **query: str) -> str:
-    url = furl(host_url)
-    url.path.segments = path.split("/")
-    return str(url) + "?" + urlencode(query)
+def create_authorization_code(
+    artifact: Artifact, user: AppUser, *, redirect_uri: str, code_challenge: str
+) -> str:
+    """For someone already checked with `can_open`."""
+    code = secrets.token_urlsafe(32)
+    data = dict(
+        artifact_id=artifact.artifact_id,
+        user_id=user.id,
+        redirect_uri=redirect_uri,
+        code_challenge=code_challenge,
+    )
+    get_redis_cache().set(
+        AUTHORIZATION_CODE_KEY.format(code),
+        json.dumps(data),
+        ex=AUTHORIZATION_CODE_MAX_AGE,
+    )
+    return code
 
 
-class ResolvedHost(typing.NamedTuple):
-    artifact: Artifact
-    is_preview: bool
+def exchange_authorization_code(
+    code: str, *, redirect_uri: str, code_verifier: str
+) -> str | None:
+    """An access token, or None. The code is used up either way."""
+    value = get_redis_cache().getdel(AUTHORIZATION_CODE_KEY.format(code))
+    if not value:
+        return None
+    data = json.loads(value)
+    # PKCE: only the browser that asked for the code has its verifier
+    digest = hashlib.sha256(code_verifier.encode()).digest()
+    code_challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+    if redirect_uri != data["redirect_uri"] or code_challenge != data["code_challenge"]:
+        return None
+    return signing.dumps([data["artifact_id"], data["user_id"]], salt=ACCESS_TOKEN_SALT)
 
 
-def resolve_host_label(label: str) -> ResolvedHost | None:
-    """The artifact an address is for, if whoever it was made for may still view it."""
-    match label.split("-"):
-        case [artifact_id]:
-            artifact = Artifact.objects.filter(
-                artifact_id=artifact_id,
-                public_access=WorkflowAccessLevel.FIND_AND_VIEW,
-            ).first()
-            return ResolvedHost(artifact, is_preview=False) if artifact else None
-        case [artifact_id, user_id, day, signature]:
-            payload = f"{artifact_id}-{user_id}-{day}"
-            if not constant_time_compare(signature, sign(payload)):
-                return None
-            # yesterday's too, for a page left open past midnight
-            if base36_to_int(day) not in (get_today(), get_today() - 1):
-                return None
-            artifact = Artifact.objects.filter(artifact_id=artifact_id).first()
-            user = AppUser.objects.filter(
-                id=base36_to_int(user_id), is_disabled=False
-            ).first()
-            if not (artifact and user and artifact.can_view(user)):
-                return None
-            return ResolvedHost(artifact, is_preview=True)
-        case _:
-            return None
+def is_access_token_valid(access_token: str, artifact: Artifact) -> bool:
+    """Whether it's for this artifact, and whoever it's for may still view it."""
+    try:
+        artifact_id, user_id = signing.loads(
+            access_token, salt=ACCESS_TOKEN_SALT, max_age=ACCESS_TOKEN_MAX_AGE
+        )
+    except signing.BadSignature:
+        return False
+    if artifact_id != artifact.artifact_id:
+        return False
+    return can_open(artifact, AppUser.objects.filter(id=user_id).first())
 
 
-def sign(payload: str) -> str:
-    # base32, as host names ignore case
-    digest = salted_hmac(
-        "files.artifact_links", payload, secret=settings.SECRET_KEY, algorithm="sha256"
-    ).digest()
-    return base64.b32encode(digest).decode().lower()[:SIGNATURE_LENGTH]
-
-
-def get_today() -> int:
-    return timezone.now().date().toordinal()
+def can_open(artifact: Artifact, user: AppUser | None) -> bool:
+    return bool(user and not user.is_disabled and artifact.can_view(user))

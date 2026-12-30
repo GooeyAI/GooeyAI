@@ -11,6 +11,7 @@
 //    npx wrangler secret put ARTIFACTS_WORKER_SECRET --env production
 //    npx wrangler deploy --env production
 // and run Gooey with ARTIFACTS_BASE_URL=https://gooey.art and the same secret.
+// Leave Workers Logs (`observability`) off: they'd record authorization codes, which are in an address.
 //
 {
   "name": "gooey-artifacts",

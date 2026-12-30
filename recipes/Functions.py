@@ -1,6 +1,7 @@
 import html
 import json
 import os
+import re
 import tempfile
 import typing
 from contextlib import contextmanager
@@ -23,13 +24,16 @@ from daras_ai_v2.exceptions import PaymentRequired, UserError, raise_for_status
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import PydanticEnumMixin
-from daras_ai_v2.variables_widget import variables_input
 from files.artifact_files import get_sandbox_volumes
 from functions.models import CalledFunction, FunctionScopes, VariableSchema
 from managed_secrets.models import ManagedSecret
-from managed_secrets.widgets import edit_secret_button_with_dialog
 from memory.models import MemoryEntry
-from workspaces.models import Workspace
+
+
+# ARTIFACTS_BASE_URL is unset where artifacts aren't served
+ARTIFACT_LINK_FORMAT = (settings.ARTIFACTS_BASE_URL or "https://<domain>").replace(
+    "://", "://<title>-<id>."
+)
 
 
 class ConsoleLogs(BaseModel):
@@ -107,6 +111,26 @@ class FunctionsPage(BasePage):
             title="GPU",
             description="GPU to be used for the code execution. Only available for Python and Bash.",
         )
+        # the bash tool gives these three descriptions to the model too
+        mount_files: bool = Field(
+            True,
+            title="Mount workspace files",
+            description="Mount the workspace's files in `/workspace`, the working directory. "
+            "Without them, anything written there is lost when the code ends.",
+        )
+        artifacts: list[str] | None = Field(
+            None,
+            title="Artifacts",
+            description="IDs of the workspace's artifacts to mount, each in `/artifacts/<id>/`. "
+            f"Artifact links have the format `{ARTIFACT_LINK_FORMAT}`. "
+            "They're read-only for users who can't edit them.",
+        )
+        apt_install: list[str] | None = Field(
+            None,
+            title="📦 `apt install`",
+            description="Debian packages to install in the sandbox, besides curl, git and jq. "
+            "Each run needs its own list, and starts slower the first time a list is used.",
+        )
         memory_scope: str | None = Field(None)
 
     class ResponseModel(BaseModel):
@@ -137,6 +161,12 @@ class FunctionsPage(BasePage):
         ):
             raise PaymentRequired(
                 [CodeLanguages.bash.value], workspace=self.current_workspace
+            )
+
+        artifact_volumes = {}
+        if request.artifacts and request.language != CodeLanguages.javascript:
+            artifact_volumes = get_sandbox_volumes(
+                request.artifacts, self.request.user, self.current_workspace
             )
 
         if request.secrets:
@@ -172,6 +202,8 @@ class FunctionsPage(BasePage):
                     python_requirements=request.python_requirements,
                     gpu=request.gpu,
                     gooey_memory=gooey_memory_before,
+                    mount_files=request.mount_files,
+                    artifact_volumes=artifact_volumes,
                 )
             case CodeLanguages.javascript:
                 gooey_memory_after = execute_js(
@@ -190,6 +222,9 @@ class FunctionsPage(BasePage):
                     env=env,
                     response=response,
                     gpu=request.gpu,
+                    mount_files=request.mount_files,
+                    artifact_volumes=artifact_volumes,
+                    apt_install=request.apt_install,
                 )
         self._apply_gooey_memory_updates(
             memory_entry=memory_entry,
@@ -285,62 +320,9 @@ class FunctionsPage(BasePage):
         )
 
     def render_variables(self):
-        variables_input(
-            template_keys=["code"],
-            allow_add=True,
-            description="Pass custom parameters to your function and access the parent workflow data. "
-            "Variables will be passed down as the first argument to your anonymous JS function.",
-            exclude=self.fields_to_save(),
-        )
+        from widgets.functions_form import render_variables
 
-        match gui.session_state.get("language"):
-            case CodeLanguages.python.name:
-                gui.code_editor(
-                    label="##### "
-                    + field_title(self.RequestModel, "python_requirements"),
-                    key="python_requirements",
-                    style=dict(maxHeight="50vh"),
-                    help=field_desc(self.RequestModel, "python_requirements"),
-                )
-            case CodeLanguages.javascript.name:
-                _render_package_json_editor(
-                    label="##### " + field_title(self.RequestModel, "package_json"),
-                    help=field_desc(self.RequestModel, "package_json"),
-                )
-
-        options = set(gui.session_state.get("secrets") or [])
-        with gui.div(className="d-flex align-items-center gap-3 mb-2"):
-            gui.markdown(
-                "###### "
-                + '<i class="fa-regular fa-shield-keyhole"></i> '
-                + field_title(self.RequestModel, "secrets"),
-                help=field_desc(self.RequestModel, "secrets"),
-                unsafe_allow_html=True,
-            )
-            try:
-                workspace = self.current_workspace
-            except Workspace.DoesNotExist:
-                pass
-            else:
-                edit_secret_button_with_dialog(
-                    workspace,
-                    self.request.user,
-                    trigger_label=f"{icons.add} Add",
-                    trigger_type="tertiary",
-                    trigger_className="p-1 mb-2",
-                )
-                options |= set(
-                    workspace.managed_secrets.order_by("-created_at").values_list(
-                        "name", flat=True
-                    )
-                )
-        with gui.div(className="font-monospace"):
-            gui.multiselect(
-                label="",
-                options=list(options),
-                key="secrets",
-                allow_none=True,
-            )
+        render_variables(self)
 
     def render_output(self):
         self._render_calling_run_note()
@@ -425,32 +407,6 @@ class FunctionsPage(BasePage):
         )
 
 
-def _render_package_json_editor(*, label: str, help: str) -> None:
-    package_json = gui.session_state.get("package_json")
-    if package_json:
-        try:
-            default_value = json.dumps(package_json, indent=2)
-        except TypeError:
-            default_value = str(package_json)
-    else:
-        default_value = ""
-    json_str = gui.code_editor(
-        label=label,
-        key="package_json:editor",
-        language="json",
-        value=default_value,
-        style=dict(maxHeight="50vh"),
-        help=help,
-    )
-    if not json_str.strip():
-        gui.session_state["package_json"] = None
-        return
-    try:
-        gui.session_state["package_json"] = json.loads(json_str)
-    except json.JSONDecodeError:
-        gui.error("Invalid JSON")
-
-
 def execute_python(
     *,
     workspace_id: str,
@@ -461,6 +417,8 @@ def execute_python(
     python_requirements: str | None,
     gpu: str | None,
     gooey_memory: dict[str, typing.Any] | None,
+    mount_files: bool,
+    artifact_volumes: dict,
     output_limit: int = 256_000,
 ) -> dict[str, typing.Any] | None:
     import modal
@@ -473,8 +431,12 @@ def execute_python(
         tempfile.TemporaryDirectory() as tmpdir,
         modal.Volume.ephemeral() as vol,
     ):
-        bucket_path = gcs_v2.gcs_workspace_sandbox_path(workspace_id)
-        prefix_url = os.path.join(gcs_v2.GCS_PRIVATE_BUCKET_URL, bucket_path)
+        prefix_url = None
+        if mount_files:
+            prefix_url = os.path.join(
+                gcs_v2.GCS_PRIVATE_BUCKET_URL,
+                gcs_v2.gcs_workspace_sandbox_path(workspace_id),
+            )
 
         input_json_path = os.path.join(tmpdir, "input.json")
         with open(input_json_path, "w") as f:
@@ -504,13 +466,8 @@ def execute_python(
             workdir="/workspace",
             volumes={
                 "/app": vol,
-                "/workspace": modal.CloudBucketMount(
-                    bucket_endpoint_url=gcs_v2.GCS_BASE_URL,
-                    bucket_name=gcs_v2.GCS_PRIVATE_BUCKET_NAME,
-                    key_prefix=bucket_path,
-                    secret=modal.Secret.from_name("gooey-gcs-writer"),
-                ),
-                **get_sandbox_volumes(workspace_id),
+                **(get_workspace_files_mount(workspace_id) if mount_files else {}),
+                **artifact_volumes,
             },
             gpu=gpu,
             timeout=30 * 60,  # 30 minutes
@@ -542,9 +499,10 @@ def execute_python(
             response.return_value = ret["retval"]
             gooey_memory_after = ret.get("gooey_memory")
 
-    update_gcs_content_types.delay(
-        extract_gcs_urls(response.return_value, prefix_url, {})
-    )
+    if prefix_url:
+        update_gcs_content_types.delay(
+            extract_gcs_urls(response.return_value, prefix_url, {})
+        )
     return gooey_memory_after
 
 
@@ -612,10 +570,14 @@ def execute_bash(
     variables: dict[str, typing.Any],
     env: dict[str, str] | None,
     response: "FunctionsPage.ResponseModel",
+    mount_files: bool,
+    artifact_volumes: dict,
+    apt_install: list[str] | None = None,
     gpu: str | None = None,
     output_limit: int = 256_000,
 ) -> None:
     import modal
+    from modal.exception import ImageBuildError
 
     # expose variables as environment variables, secrets take precedence
     variables_env = {}
@@ -627,28 +589,33 @@ def execute_bash(
     env = variables_env | (env or {})
 
     app = modal.App.lookup("gooey-functions", create_if_missing=True)
-    bucket_path = gcs_v2.gcs_workspace_sandbox_path(workspace_id)
     image = modal.Image.debian_slim().apt_install("curl", "git", "jq")
-    sb = modal.Sandbox.create(
-        "bash",
-        "-c",
-        code,
-        app=app,
-        image=image,
-        secrets=[modal.Secret.from_dict(env)],
-        workdir="/workspace",
-        volumes={
-            "/workspace": modal.CloudBucketMount(
-                bucket_endpoint_url=gcs_v2.GCS_BASE_URL,
-                bucket_name=gcs_v2.GCS_PRIVATE_BUCKET_NAME,
-                key_prefix=bucket_path,
-                secret=modal.Secret.from_name("gooey-gcs-writer"),
-            ),
-            **get_sandbox_volumes(workspace_id),
-        },
-        gpu=gpu,
-        timeout=30 * 60,  # 30 minutes
-    )
+    if apt_install:
+        validate_apt_packages(apt_install)
+        # a layer of its own, so the one above stays cached
+        image = image.apt_install(*apt_install)
+    try:
+        sb = modal.Sandbox.create(
+            "bash",
+            "-c",
+            code,
+            app=app,
+            image=image,
+            secrets=[modal.Secret.from_dict(env)],
+            workdir="/workspace",
+            volumes={
+                **(get_workspace_files_mount(workspace_id) if mount_files else {}),
+                **artifact_volumes,
+            },
+            gpu=gpu,
+            timeout=30 * 60,  # 30 minutes
+        )
+    except ImageBuildError as e:
+        if not apt_install:
+            raise
+        raise UserError(
+            f"Couldn't install `{' '.join(apt_install)}`. Are they the right Debian package names?"
+        ) from e
 
     with terminate_on_exit(sb):
         response.logs = []
@@ -665,6 +632,27 @@ def execute_bash(
 
         sb.wait()
         response.return_value = sb.returncode
+
+
+def get_workspace_files_mount(workspace_id: str) -> dict:
+    import modal
+
+    return {
+        "/workspace": modal.CloudBucketMount(
+            bucket_endpoint_url=gcs_v2.GCS_BASE_URL,
+            bucket_name=gcs_v2.GCS_PRIVATE_BUCKET_NAME,
+            key_prefix=gcs_v2.gcs_workspace_sandbox_path(workspace_id),
+            secret=modal.Secret.from_name("gooey-gcs-writer"),
+        )
+    }
+
+
+def validate_apt_packages(packages: list[str]) -> None:
+    """Names only, optionally with a version: anything else, like `-o ...`, is an option
+    to apt-get."""
+    for package in packages:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*(=[A-Za-z0-9.+:~-]+)?", package):
+            raise UserError(f"`{package}` isn't a Debian package name.")
 
 
 @contextmanager

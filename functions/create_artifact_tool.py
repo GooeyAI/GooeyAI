@@ -3,6 +3,7 @@ from __future__ import annotations
 from app_users.models import AppUser
 from bots.models import SavedRun
 from daras_ai.image_input import truncate_text_words
+from files.artifact_links import get_direct_url
 from files.models import Artifact
 from functions.base_llm_tool import BaseLLMTool
 
@@ -39,7 +40,7 @@ class CreateArtifactLLMTool(BaseLLMTool):
             created_by=AppUser.objects.filter(uid=self.builder_sr.uid).first(),
             title=truncate_text_words(title.strip(), maxlen=100),
         )
-        self.url = artifact.get_app_url()
+        self.url = get_direct_url(artifact)
         self.builder_sr.artifact = artifact
         self.builder_sr.save(update_fields=["artifact"])
         return dict(
@@ -48,31 +49,17 @@ class CreateArtifactLLMTool(BaseLLMTool):
 
 
 def get_description(builder_sr: SavedRun) -> str:
-    """Says where the website the person is looking at is, so that Ask Gooey edits it in
-    place, in a new chat too, instead of making another."""
+    """Says where the chat's website is, so that Ask Gooey edits it in place instead of
+    making another."""
     description = (
-        "Make a new website. Returns its folder as `artifact_files`, which doesn't "
-        "exist yet: create it with `mkdir -p` and write its index.html there with "
-        "the bash tool. Then give the person its link, `artifact_url`."
+        "Make a new website. Returns its folder as `artifact_files`, empty at first: "
+        "write its index.html there with the bash tool. Then give the person its link, `artifact_url`."
     )
     artifact = builder_sr.artifact
     if not artifact:
         return description
-    description += (
+    return description + (
         " Only when the person asks for another, separate website. The files of "
-        f"the one they are looking at are in `{artifact.sandbox_path}`: to change it or "
+        f"this chat's website are in `{artifact.sandbox_path}`: to change it or "
         "answer questions about it, don't call this; read and edit those files with the bash tool."
     )
-    original = artifact.parent
-    user = AppUser.objects.filter(uid=builder_sr.uid).first()
-    if (
-        original
-        and user
-        and original.workspace_id == artifact.workspace_id
-        and original.can_edit(user)
-    ):
-        description += (
-            f" It was copied from the website in `{original.sandbox_path}`: edit that "
-            "one only when asked to merge the changes back."
-        )
-    return description

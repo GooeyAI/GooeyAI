@@ -5,6 +5,7 @@ from bots.admin_links import (
     list_related_html_url,
     open_in_new_tab,
 )
+from files.artifact_links import get_direct_url
 from files.models import Artifact, FileMetadata, UploadedFile
 
 
@@ -77,15 +78,16 @@ class ArtifactAdmin(admin.ModelAdmin):
     )
     readonly_fields = (
         "artifact_id",
-        "app_url",
+        "url",
         "view_saved_runs",
         "created_at",
         "updated_at",
     )
 
-    @admin.display(description="Page")
-    def app_url(self, obj: Artifact):
-        return open_in_new_tab(obj.get_app_url(), label=obj.get_app_url())
+    @admin.display(description="Address")
+    def url(self, obj: Artifact):
+        url = get_direct_url(obj)
+        return url and open_in_new_tab(url, label=url)
 
     @admin.display(description="Ask Gooey runs")
     def view_saved_runs(self, obj: Artifact):

@@ -35,5 +35,3 @@ export * from "./WorkspacePaneControl";
 export * from "./RunTimeline";
 export * from "./RunDebugInfo";
 export * from "./CreditUsagePage";
-export * from "./ArtifactPage";
-export * from "./ArtifactGrid";
