@@ -1766,6 +1766,7 @@ class BasePage:
                 key="-submit-workflow",
                 type="primary",
                 className="my-0 py-2",
+                **{"data-run-shortcut": "true"},
             )
             if submitted:
                 try:

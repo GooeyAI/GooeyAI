@@ -1040,6 +1040,7 @@ export function RecipeTopBar({
                 isRunning && "gooey-topbar-run-stop"
               )}
               onClick={handleRun}
+              data-run-shortcut={isRunning ? undefined : true}
               aria-label={isRunning ? "Stop this run" : "Run"}
             >
               {isRunning ? (
