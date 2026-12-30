@@ -28,16 +28,19 @@ model_cache = modal.Volume.from_name("hf-model-cache", create_if_missing=True)
 hf_secret = modal.Secret.from_dict({"HF_TOKEN": config("HF_TOKEN", "")})
 
 image = (
-    modal.Image.debian_slim()
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install("libsndfile1")  # Required for audio processing
-    .pip_install(
-        "transformers~=5.15",
-        "huggingface_hub[hf_transfer]",
-        "torch~=2.13",
-        "soundfile~=0.12",
-        "sentencepiece~=0.2",
-        "requests~=2.31",
-        "python-decouple",
+    .uv_pip_install(
+        "transformers==5.27.1",
+        "huggingface_hub==2.8.0",
+        # The model's own code calls torch.jit.load, which torch 2.16 doesn't have
+        "torch==2.13.0",
+        "soundfile==0.14.0",
+        "sentencepiece==0.2.3",
+        "requests==2.34.2",
+        "python-decouple==3.8",
+        # Freeze indirect dependencies to the versions this was tested with
+        extra_options="--exclude-newer 2026-12-29",
     )
     .env(
         {
