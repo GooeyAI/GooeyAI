@@ -84,6 +84,11 @@
   box-shadow: 0 0 10px rgba(94, 230, 208, 0.5);
 }
 
+.ask-gooey-input-bar--dragging {
+  outline: 2px dashed #03dac5;
+  outline-offset: 2px;
+}
+
 .ask-gooey-input-bar-inner {
   position: relative;
   z-index: 1;
