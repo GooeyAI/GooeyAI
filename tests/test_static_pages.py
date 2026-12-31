@@ -6,15 +6,13 @@ from starlette.testclient import TestClient
 
 from daras_ai_v2 import settings
 from routers import static_pages
-from routers.static_pages import BASE_HREF_PLACEHOLDER, inject_dynamic_html
+from routers.static_pages import GTAG_PLACEHOLDER, inject_dynamic_html
 from server import app
 
 client = TestClient(app)
 
-BASE_HREF = "https://gooey-static-pages.pages.dev/language/kinyarwanda/"
-BASE_TAG = f'<base href="{BASE_HREF}" />'
 TITLE = "<title>Kinyarwanda</title></head>"
-PAGE = f"<head>{BASE_HREF_PLACEHOLDER}{TITLE}"
+PAGE = f"<head>{GTAG_PLACEHOLDER}{TITLE}"
 GA_TAG = "<!-- Google tag (gtag.js) -->*gtag/js?id=G-TEST*</script>"
 GTM_TAG = '<!-- Google Tag Manager -->*gtm.js?id=*"GTM-TEST"*<!-- End Google Tag Manager (noscript) -->'
 SITEMAP = b'<?xml version="1.0" encoding="UTF-8"?><urlset></urlset>'
@@ -23,10 +21,10 @@ SITEMAP = b'<?xml version="1.0" encoding="UTF-8"?><urlset></urlset>'
 @pytest.mark.parametrize(
     "ga_id, gtm_id, html, expected",
     [
-        ("G-TEST", "", PAGE, f"<head>{BASE_TAG}{GA_TAG}{TITLE}"),
-        ("", "GTM-TEST", PAGE, f"<head>{BASE_TAG}{GTM_TAG}{TITLE}"),
-        ("G-TEST", "GTM-TEST", PAGE, f"<head>{BASE_TAG}{GA_TAG}*{GTM_TAG}{TITLE}"),
-        ("", "", PAGE, f"<head>{BASE_TAG}{TITLE}"),
+        ("G-TEST", "", PAGE, f"<head>{GA_TAG}{TITLE}"),
+        ("", "GTM-TEST", PAGE, f"<head>{GTM_TAG}{TITLE}"),
+        ("G-TEST", "GTM-TEST", PAGE, f"<head>{GA_TAG}*{GTM_TAG}{TITLE}"),
+        ("", "", PAGE, f"<head>{TITLE}"),
         ("G-TEST", "GTM-TEST", f"<head>{TITLE}", f"<head>{TITLE}"),
     ],
     ids=["ga_id_set", "gtm_id_set", "both_ids_set", "no_ids", "no_placeholder"],
@@ -35,11 +33,18 @@ def test_inject_dynamic_html_gtag(monkeypatch, ga_id, gtm_id, html, expected):
     monkeypatch.setattr(settings, "GOOGLE_ANALYTICS_ID", ga_id)
     monkeypatch.setattr(settings, "GOOGLE_TAG_MANAGER_ID", gtm_id)
 
-    out = inject_dynamic_html(None, html, BASE_HREF)
+    out = inject_dynamic_html(None, html)
 
     assert fnmatchcase(out, expected)
     for loader in ("gtag/js?id=", "gtm.js?id="):
         assert out.count(loader) == expected.count(loader)
+
+
+def test_static_page_keeps_astro_urls(monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_ANALYTICS_ID", "")
+    monkeypatch.setattr(settings, "GOOGLE_TAG_MANAGER_ID", "")
+    html = f'<head><base href="/research/">{GTAG_PLACEHOLDER}</head><a href="papers/foo/">Paper</a>'
+    assert inject_dynamic_html(None, html) == html.replace(GTAG_PLACEHOLDER, "")
 
 
 def test_robots_txt(monkeypatch):
