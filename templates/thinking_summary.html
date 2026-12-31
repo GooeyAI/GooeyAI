@@ -1,41 +1,141 @@
 <style>
-.gooey-spinner {
-    scroll-margin: 20px;
-    display: inline-block;
-    border: 2px solid rgba(0, 0, 0, 0.2);
-    border-top: 2px solid #03dac5;
-    border-radius: 50%;
-    width: 14px;
-    height: 14px;
-    animation: spin 1s linear infinite;
+.gooey-thinking {
+    interpolate-size: allow-keywords;
+    margin-bottom: 12px;
+    color: #6c757d;
 }
-@keyframes spin {
-    0% {
-        transform: rotate(0deg);
-    }
-    100% {
-        transform: rotate(360deg);
-    }
+details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
+    margin-top: 0;
 }
-.tool-name {
+.gooey-thinking .gooey-thinking-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
     font-size: 14px;
+    line-height: 1.4;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.2s;
+}
+.gooey-thinking .gooey-thinking-summary:hover {
+    color: #090909;
+}
+/* an outline would be cut off by the message's edges */
+.gooey-thinking .gooey-thinking-summary:focus-visible {
+    outline: none;
+    color: #090909;
+    text-decoration: underline #090909;
+    text-underline-offset: 3px;
+}
+.gooey-thinking-summary::-webkit-details-marker {
+    display: none;
+}
+.gooey-thinking-summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    transition: transform 0.2s;
+}
+.gooey-thinking[open] > .gooey-thinking-summary::after {
+    transform: translateY(-2px) rotate(45deg);
+}
+/* the chat fades in every new element, which would blink the label */
+.gooey-thinking .gooey-thinking-summary,
+.gooey-thinking .gooey-thinking-summary > span {
+    animation: none;
+}
+.gooey-thinking .gooey-thinking-summary > .gooey-thinking-shimmer {
+    color: transparent;
+    background: linear-gradient(90deg, #6c757d 35%, #090909 50%, #6c757d 65%) 0 0 / 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: gooey-thinking-shimmer 2s linear infinite;
+}
+@keyframes gooey-thinking-shimmer {
+    from {
+        background-position: 150% 0;
+    }
+    to {
+        background-position: -50% 0;
+    }
+}
+/* column-reverse keeps the newest text in view */
+.gooey-thinking-text {
+    display: flex;
+    flex-direction: column-reverse;
+    margin-top: 8px;
+    padding-left: 12px;
+    border-left: 2px solid rgba(0, 0, 0, 0.1);
+    font-size: 13px;
+    line-height: 20px;
+}
+/* also while closed, so that it folds up from this height */
+.gooey-thinking:is(.gooey-thinking-live, :not([open])) .gooey-thinking-text {
+    max-height: 100px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    /* as tall as the limit, so that shorter thoughts don't fade */
+    -webkit-mask: linear-gradient(transparent, #000 40px) bottom / 100% 100px no-repeat;
+    mask: linear-gradient(transparent, #000 40px) bottom / 100% 100px no-repeat;
+}
+/* the chat's own markdown styles are for answers, and more specific */
+.gooey-thinking-text :is(p, ul, ol, li, h1, h2, h3, h4, h5, h6) {
+    margin: 0 0 6px !important;
+    font-size: inherit !important;
+    line-height: inherit !important;
+}
+.gooey-thinking-text > div > :last-child {
+    margin-bottom: 0 !important;
+}
+.gooey-thinking::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 0.3s ease, content-visibility 0.3s allow-discrete;
+}
+.gooey-thinking[open]::details-content {
+    block-size: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+    .gooey-thinking .gooey-thinking-summary,
+    .gooey-thinking-summary::after,
+    .gooey-thinking::details-content {
+        transition: none;
+    }
+    .gooey-thinking .gooey-thinking-summary > .gooey-thinking-shimmer {
+        color: inherit;
+        background: none;
+        animation: none;
+    }
 }
 </style>
-  
-<details>
-{% if is_thinking %}
-<summary><div class='gooey-spinner'></div>&nbsp; Thinking</summary>
-{% elif thinking_duration is none %}
-<summary>🧠 Thought</summary>
-{% elif thinking_duration < 1 %}
-<summary>🧠 Thought for less than a second</summary>
-{% else %}
-<summary>🧠 Thought for {{ thinking_duration | round | int }}s</summary>
+
+<details class="gooey-thinking{% if is_open %} gooey-thinking-live{% endif %}"{% if is_open %} open{% endif %}>
+<summary class="gooey-thinking-summary">
+{%- if is_thinking -%}
+<span class="gooey-thinking-shimmer">Thinking</span>
+{%- elif is_open -%}
+<span>Thinking</span>
+{%- elif thinking_duration is none -%}
+<span>Thought</span>
+{%- elif thinking_duration < 1 -%}
+<span>Thought for less than a second</span>
+{%- else -%}
+<span>Thought for {{ thinking_duration | round | int }}s</span>
+{%- endif -%}
+</summary>
+<div class="gooey-thinking-text"><div>
+
+{{ thinking | trim | safe }}
+{% if thinking.count("```") is odd %}
+```
 {% endif %}
 
-{{ thinking | safe }}  
-
+</div></div>
 </details>
-<div style="height: 20px;"></div>
 
 {{ text | safe }}
