@@ -1318,10 +1318,9 @@ def test_the_publish_cluster_follows_view_only(
 
 def test_about_keeps_its_own_share_when_the_bar_loses_the_cluster(monkeypatch):
     """The bar's Share goes with the publish control on a view-only page; About's does not.
-    `_about_share_value` asks only whether there is a published url to share."""
+    `_about_share_value` asks only whether the viewer can manage sharing."""
     page = object.__new__(VideoBotsPageV2)
-    pr = SimpleNamespace(headline="", workspace_id=7, is_root=lambda: False)
-    monkeypatch.setattr(VideoBotsPageV2, "current_pr", property(lambda self: pr))
+    monkeypatch.setattr(VideoBotsPageV2, "can_manage_sharing", lambda self: True)
     monkeypatch.setattr(VideoBotsPageV2, "is_logged_in", lambda self: True)
     monkeypatch.setattr(
         VideoBotsPageV2, "is_view_only", lambda self: True, raising=False
@@ -1331,19 +1330,21 @@ def test_about_keeps_its_own_share_when_the_bar_loses_the_cluster(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "logged_in,is_root,wants_dialog",
+    "logged_in,is_root,workspace_id,wants_dialog",
     [
-        # a published run, to someone who could manage its visibility
-        (True, False, True),
-        # ... and to a visitor, who could not
-        (False, False, False),
+        # a published run, to someone in its workspace, who can manage its visibility
+        (True, False, 7, True),
+        # ... to someone logged in from another workspace, who cannot
+        (True, False, 8, False),
+        # ... and to a visitor, who cannot either
+        (False, False, 7, False),
         # the recipe's own /agent/: nothing published to manage, whoever is asking
-        (True, True, False),
-        (False, True, False),
+        (True, True, 7, False),
+        (False, True, 7, False),
     ],
 )
 def test_about_offers_the_dialog_or_the_url_but_never_neither(
-    monkeypatch, logged_in, is_root, wants_dialog
+    monkeypatch, logged_in, is_root, workspace_id, wants_dialog
 ):
     """The dialog manages a published run's visibility, so it takes one and somebody to
     manage it for. Everything else gets the url for the browser's own sheet - gating that
@@ -1353,6 +1354,12 @@ def test_about_offers_the_dialog_or_the_url_but_never_neither(
     """
     page = object.__new__(VideoBotsPageV2)
     page.tab = RecipeTabs.run
+    page.request = SimpleNamespace(user=SimpleNamespace(is_admin=lambda: False))
+    monkeypatch.setattr(
+        VideoBotsPageV2,
+        "_current_workspace_or_none",
+        lambda self: SimpleNamespace(id=workspace_id),
+    )
     monkeypatch.setattr(
         VideoBotsPageV2,
         "current_pr",

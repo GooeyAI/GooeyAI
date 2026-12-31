@@ -4,6 +4,7 @@ import json
 import typing
 
 import pydantic
+from django.core.exceptions import ObjectDoesNotExist
 from fastapi.encoders import jsonable_encoder
 
 import gooey_gui as gui
@@ -12,6 +13,7 @@ from bots.models import PublishedRun, SavedRun, WorkflowAccessLevel
 from bots.models.workflow import Workflow
 from daras_ai_v2.base import BasePage, extract_model_fields
 from daras_ai_v2.crypto import get_random_doc_id
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.workflow_url_input import url_to_runs
 from functions.base_llm_tool import (
     BaseLLMTool,
@@ -94,8 +96,9 @@ class FetchWorkflowStateLLMTool(BaseLLMTool):
 
     name = "fetch_workflow_state"
 
-    def __init__(self, page_cls: typing.Type[BasePage] | None):
+    def __init__(self, page_cls: typing.Type[BasePage] | None, builder_sr: SavedRun):
         self.page_cls = page_cls
+        self.builder_sr = builder_sr
         super().__init__(
             name=self.name,
             label="Fetch Workflow State",
@@ -104,7 +107,7 @@ class FetchWorkflowStateLLMTool(BaseLLMTool):
         )
 
     def call(self, run_url: str) -> typing.Any:
-        page_cls, sr, pr = url_to_runs(run_url)
+        page_cls, sr, pr = url_to_viewable_runs(self.builder_sr, run_url)
         ret = dict(success=True, state=sr.state)
 
         # if the fethed workflow is different from the current workflow,
@@ -142,7 +145,7 @@ class GooeyBuilderLLMTool(BaseLLMTool):
         self, run_url: str | None
     ) -> tuple[typing.Type[BasePage], SavedRun, PublishedRun]:
         if run_url:
-            return url_to_runs(run_url)
+            return url_to_viewable_runs(self.builder_sr, run_url)
         if not self.sr:
             raise ValueError(NO_CURRENT_WORKFLOW_ERROR)
         return self.page_cls, self.sr, self.pr
@@ -514,6 +517,24 @@ class SaveAsNewWorkflowLLMTool(GooeyBuilderLLMTool):
         self.url = new_pr.get_app_url()
         self.handle_redirect(background)
         return dict(success=True, run_url=self.url)
+
+
+def url_to_viewable_runs(
+    builder_sr: SavedRun, url: str
+) -> tuple[typing.Type[BasePage], SavedRun, PublishedRun]:
+    """Resolve a run url, if the builder run's user may view it."""
+    # leaves out the url: run errors are rendered as raw HTML
+    error = UserError(
+        "This workflow doesn't exist, or you don't have permission to view it."
+    )
+    try:
+        page_cls, sr, pr = url_to_runs(url)
+    except (AssertionError, KeyError, ObjectDoesNotExist) as e:
+        raise error from e
+    user = AppUser.objects.filter(uid=builder_sr.uid).first()
+    if not page_cls.is_user_authorized_for_run(user, sr, pr):
+        raise error
+    return page_cls, sr, pr
 
 
 def run_url_prop(action: str, sr: SavedRun | None) -> dict:

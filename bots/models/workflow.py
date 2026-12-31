@@ -9,6 +9,7 @@ from bots.custom_fields import CustomURLField, validate_fa_icon, validate_hex_co
 from daras_ai_v2 import icons, urls
 from daras_ai_v2.fastapi_tricks import get_route_path
 from gooeysite.custom_create import get_or_create_lazy
+from payments.credits import get_active_membership
 from workspaces.models import Workspace
 
 if typing.TYPE_CHECKING:
@@ -157,13 +158,13 @@ class WorkflowAccessLevel(models.IntegerChoices):
             return False
         if user.is_admin():
             return True
+        if workspace.id != pr.workspace_id:
+            return False
+        # creators lose access when they leave the workspace
+        membership = get_active_membership(workspace, user)
         return bool(
-            user
-            and workspace.id == pr.workspace_id
-            and (
-                pr.created_by_id == user.id
-                or pr.workspace.get_admins().filter(id=user.id).exists()
-            )
+            membership
+            and (pr.created_by_id == user.id or membership.can_edit_workspace())
         )
 
     @classmethod
@@ -172,18 +173,16 @@ class WorkflowAccessLevel(models.IntegerChoices):
     ) -> bool:
         if user.is_admin():
             return True
+        if pr.is_root() or workspace.id != pr.workspace_id:
+            return False
+        membership = get_active_membership(workspace, user)
         return bool(
-            user
-            and workspace.id == pr.workspace_id
+            membership
             and (
-                (
-                    pr.workspace_access == WorkflowAccessLevel.EDIT
-                    and pr.workspace.memberships.filter(user=user).exists()
-                )
+                pr.workspace_access == WorkflowAccessLevel.EDIT
                 or pr.created_by_id == user.id
-                or pr.workspace.get_admins().filter(id=user.id).exists()
+                or membership.can_edit_workspace()
             )
-            and not pr.is_root()
         )
 
 
