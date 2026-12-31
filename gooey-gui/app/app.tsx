@@ -28,6 +28,7 @@ import "~/styles/custom.css";
 import { AppShellProvider } from "./appShellContext";
 import { GlobalContextProvider } from "./globalContext";
 import settings from "./settings";
+import { useRunShortcut } from "./useRunShortcut";
 
 export const meta: V2_MetaFunction = ({ data }) => {
   // Copies: Remix's <Meta> deletes `tagName` from a descriptor as it renders it, so handing
@@ -163,6 +164,7 @@ function App() {
   const navigation = useNavigation();
   const submit = useSubmit();
   const navigate = useNavigate();
+  useRunShortcut();
 
   useEffect(() => {
     if (!base64Body) return;
@@ -250,6 +252,10 @@ function App() {
     let formData = Object.fromEntries(new FormData(formRef.current));
     if (event) {
       event.preventDefault();
+      // this submit already carries the latest text, and a debounced one landing after it
+      // would abort it - easy to hit by typing and then pressing Cmd+Enter
+      debouncedSubmit.cancel();
+      formRef.current.removeAttribute("debounceInProgress");
       let submitter = (event.nativeEvent as SubmitEvent)
         .submitter as HTMLFormElement;
       if (submitter) {
