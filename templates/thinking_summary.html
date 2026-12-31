@@ -130,10 +130,8 @@ summary.gooey-thinking-summary::after {
 <span>Thinking</span>
 {%- elif thinking_duration is none -%}
 <span>Thought</span>
-{%- elif thinking_duration < 1 -%}
-<span>Thought for less than a second</span>
 {%- else -%}
-<span>Thought for {{ thinking_duration | round | int }}s</span>
+<span>Thought for {{ [thinking_duration | round | int, 1] | max }}s</span>
 {%- endif -%}
 {%- if thinking.strip() -%}
 </summary>
