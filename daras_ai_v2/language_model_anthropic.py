@@ -282,7 +282,8 @@ def _stream_anthropic_chat(
                     entry["chunk"] += "<think>\n\n"
                 case "content_block_stop" if event.content_block.type == "thinking":
                     entry["chunk"] += "\n\n</think>\n\n"
-                    entry["metrics"]["thinking_duration_sec"] = round(
+                    entry["metrics"].setdefault("thinking_duration_sec", 0)
+                    entry["metrics"]["thinking_duration_sec"] += (
                         time() - thinking_started_at
                     )
                 case "content_block_stop" if event.content_block.type == "text":

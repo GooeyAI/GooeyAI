@@ -1056,9 +1056,8 @@ def _stream_openai_responses(
             event.type == "response.output_item.done" and event.item.type == "reasoning"
         ):
             entry["chunk"] += "</think>\n\n"
-            entry["metrics"]["thinking_duration_sec"] = round(
-                time() - thinking_started_at
-            )
+            entry["metrics"].setdefault("thinking_duration_sec", 0)
+            entry["metrics"]["thinking_duration_sec"] += time() - thinking_started_at
 
         # Handle different event types from Responses API
         if event.type in [

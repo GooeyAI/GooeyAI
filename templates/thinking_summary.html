@@ -23,10 +23,14 @@
 </style>
   
 <details>
-{% if thinking_duration %}
-<summary>🧠 Thought for {{ thinking_duration }}s</summary>
-{% else %}
+{% if is_thinking %}
 <summary><div class='gooey-spinner'></div>&nbsp; Thinking</summary>
+{% elif thinking_duration is none %}
+<summary>🧠 Thought</summary>
+{% elif thinking_duration < 1 %}
+<summary>🧠 Thought for less than a second</summary>
+{% else %}
+<summary>🧠 Thought for {{ thinking_duration | round | int }}s</summary>
 {% endif %}
 
 {{ thinking | safe }}  
