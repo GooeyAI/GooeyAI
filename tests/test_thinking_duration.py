@@ -42,6 +42,9 @@ thinking_blocks = pytest.mark.parametrize(
         ({"thinking_duration_sec": 2.6}, "Thought for 3s"),
         ({"thinking_duration_sec": 1.0}, "Thought for 1s"),
         ({"thinking_duration_sec": 0.97}, "Thought for 1s"),
+        ({"thinking_duration_sec": 59.4}, "Thought for 59s"),
+        ({"thinking_duration_sec": 59.7}, "Thought for 1m 0s"),
+        ({"thinking_duration_sec": 418}, "Thought for 6m 58s"),
         # saved before it was unrounded
         ({"thinking_duration_sec": 0}, "Thought for 1s"),
         ({}, "Thought"),
