@@ -30,7 +30,7 @@ def create_published_run_from_example(
         saved_run=saved_run,
         title=saved_run.page_title,
         notes=saved_run.page_notes,
-        visibility=WorkflowAccessLevel.FIND_AND_VIEW,
+        visibility=WorkflowAccessLevel.VIEW,
         is_approved_example=not saved_run.hidden,
     )
     set_field_attribute(published_run, "created_at", auto_now_add=False)
@@ -48,7 +48,7 @@ def create_published_run_from_example(
         changed_by=user,
         title=saved_run.page_title,
         notes=saved_run.page_notes,
-        visibility=WorkflowAccessLevel.FIND_AND_VIEW,
+        visibility=WorkflowAccessLevel.VIEW,
     )
     set_field_attribute(published_run, "created_at", auto_now_add=False)
     version.created_at = saved_run.updated_at

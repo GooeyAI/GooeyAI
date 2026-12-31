@@ -306,7 +306,7 @@ def test_artifact_options(owner, team):
         workspace=team,
         created_by=owner,
         title="Shared",
-        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        workspace_access=WorkflowAccessLevel.VIEW,
     )
 
     def titles(user):

@@ -105,7 +105,7 @@ def render_share_modal(
                 if publish_dialog_ref.is_open:
                     return
         elif (
-            pr.public_access == WorkflowAccessLevel.FIND_AND_VIEW
+            pr.public_access == WorkflowAccessLevel.VIEW
             and not pr.workspace.is_personal
             and not pr.workspace.can_have_private_published_runs()
             and user in pr.workspace.get_admins()
@@ -165,27 +165,25 @@ def render_share_options_for_team_workspace(
         )
 
     if user.is_admin() or pr.workspace.can_have_private_published_runs():
-        is_workflow_private = (
-            updates["workspace_access"] == WorkflowAccessLevel.VIEW_ONLY
-        )
+        is_workflow_private = updates["workspace_access"] == WorkflowAccessLevel.PRIVATE
         if is_workflow_private:
             gui.session_state["workflow-is-public"] = False
         is_public = gui.checkbox(
-            label=WorkflowAccessLevel.FIND_AND_VIEW.get_public_sharing_text(pr),
+            label=WorkflowAccessLevel.VIEW.get_public_sharing_text(pr),
             key="workflow-is-public",
             value=(
                 not is_workflow_private
-                and pr.public_access == WorkflowAccessLevel.FIND_AND_VIEW.value
+                and pr.public_access == WorkflowAccessLevel.VIEW.value
             ),
             disabled=is_workflow_private or not can_user_edit,
         )
         if is_public:
-            updates["public_access"] = WorkflowAccessLevel.FIND_AND_VIEW
+            updates["public_access"] = WorkflowAccessLevel.VIEW
         else:
-            updates["public_access"] = WorkflowAccessLevel.VIEW_ONLY
-    elif pr.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
+            updates["public_access"] = WorkflowAccessLevel.PRIVATE
+    elif pr.public_access == WorkflowAccessLevel.VIEW:
         gui.write(
-            WorkflowAccessLevel.FIND_AND_VIEW.get_public_sharing_text(pr=pr),
+            WorkflowAccessLevel.VIEW.get_public_sharing_text(pr=pr),
             unsafe_allow_html=True,
         )
 

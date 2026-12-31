@@ -104,7 +104,7 @@ def test_artifact_is_created_from_the_new_page(builder, force_authentication):
         "artifact_files": artifact.volume_mount_path(),
     }
     # which only opens for whoever may view it
-    assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
+    assert artifact.public_access == WorkflowAccessLevel.PRIVATE
 
     # the person stays in the chat, where the reply has the link
     assert artifact_url in builder_sr.state["output_text"][0]

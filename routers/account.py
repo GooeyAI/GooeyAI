@@ -378,9 +378,9 @@ def all_saved_runs_tab(request: Request):
         pr_filter |= Q(created_by=request.user, workspace__isnull=True)
     else:
         pr_filter &= (
-            ~Q(workspace_access=WorkflowAccessLevel.VIEW_ONLY)
+            ~Q(workspace_access=WorkflowAccessLevel.PRIVATE)
             | Q(created_by=request.user)
-            | ~Q(public_access=WorkflowAccessLevel.VIEW_ONLY)
+            | ~Q(public_access=WorkflowAccessLevel.PRIVATE)
         )
 
     qs = (

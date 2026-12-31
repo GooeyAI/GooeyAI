@@ -516,7 +516,7 @@ def build_sort_filter(qs: QuerySet, search_filters: SearchFilters) -> QuerySet:
 def build_workflow_access_filter(qs: QuerySet, user: AppUser | None) -> QuerySet:
     # a) everyone can see published examples
     workflow_access_filter = Q(
-        public_access__gt=WorkflowAccessLevel.VIEW_ONLY, is_approved_example=True
+        public_access__gt=WorkflowAccessLevel.PRIVATE, is_approved_example=True
     )
     qs = qs.annotate(is_root_workflow=Q(published_run_id=""))
     if user and not user.is_anonymous:
@@ -539,11 +539,8 @@ def build_workflow_access_filter(qs: QuerySet, user: AppUser | None) -> QuerySet
         workflow_access_filter |= (
             #  b) creator always sees it
             Q(created_by=user)
-            #  c) any member (role not null) *and* workspace_access > VIEW_ONLY
-            | (
-                Q(is_member=True)
-                & Q(workspace_access__gt=WorkflowAccessLevel.VIEW_ONLY)
-            )
+            #  c) any member (role not null) *and* workspace_access > PRIVATE
+            | (Q(is_member=True) & Q(workspace_access__gt=WorkflowAccessLevel.PRIVATE))
             #  d) admin/owner always sees it
             | Q(is_admin=True)
         )

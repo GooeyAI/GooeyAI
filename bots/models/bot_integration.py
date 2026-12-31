@@ -454,7 +454,7 @@ class BotIntegration(models.Model):
 
     public_visibility = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
-        default=WorkflowAccessLevel.VIEW_ONLY,
+        default=WorkflowAccessLevel.PRIVATE,
         help_text="Controls whether this bot integration is listed on gooey.ai/chat & whether the demo button is shown",
     )
 

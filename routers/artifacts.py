@@ -56,7 +56,7 @@ def artifact_file_route(
         )
     except Artifact.DoesNotExist:
         raise fastapi.HTTPException(status_code=404)
-    is_public = artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW
+    is_public = artifact.public_access == WorkflowAccessLevel.VIEW
     if not (
         is_public
         or (access_token and is_access_token_valid(access_token.credentials, artifact))

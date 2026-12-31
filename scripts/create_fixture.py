@@ -64,7 +64,7 @@ def get_objects(*args):
     bots_qs = BotIntegration.objects.filter(
         published_run__is_approved_example=True,
     ).exclude(
-        published_run__public_access=WorkflowAccessLevel.VIEW_ONLY,
+        published_run__public_access=WorkflowAccessLevel.PRIVATE,
     )
     for bi in bots_qs:
         if bi.workspace_id:

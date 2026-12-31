@@ -34,16 +34,16 @@ class Artifact(models.Model):
     )
     title = models.TextField(default="", blank=True)
     description = models.TextField(default="", blank=True)
-    # Private (VIEW_ONLY): its creator and the workspace's admins; View Only
-    # (FIND_AND_VIEW): members find and view it; Editable (EDIT): members find and edit it
+    # PRIVATE: its creator and the workspace's admins; VIEW: members find and view it;
+    # EDIT: members find and edit it
     workspace_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
-        default=WorkflowAccessLevel.VIEW_ONLY,
+        default=WorkflowAccessLevel.PRIVATE,
     )
-    # FIND_AND_VIEW: anyone with the link can view it (it's listed nowhere)
+    # VIEW: anyone with the link can view it (it's listed nowhere)
     public_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
-        default=WorkflowAccessLevel.VIEW_ONLY,
+        default=WorkflowAccessLevel.PRIVATE,
     )
     parent = models.ForeignKey(
         "self",
