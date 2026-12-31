@@ -14,7 +14,28 @@ export async function fetchServerAPI<T = unknown>(
   });
   if (!response.ok) {
     let text = await response.text();
-    throw new Error(`fetchServerApi ${path} failed: ${response.status} ${text}`);
+    throw new ServerAPIError(path, response.status, text);
   }
   return response.json() as Promise<T>;
+}
+
+/** Keeps the old message; `detail` is the server's own reason, when it gave one. */
+export class ServerAPIError extends Error {
+  readonly status: number;
+  readonly detail: string | null;
+
+  constructor(path: string, status: number, text: string) {
+    super(`fetchServerApi ${path} failed: ${status} ${text}`);
+    this.status = status;
+    this.detail = parseDetail(text);
+  }
+}
+
+function parseDetail(text: string): string | null {
+  try {
+    const { detail } = JSON.parse(text);
+    return typeof detail === "string" ? detail : null;
+  } catch {
+    return null;
+  }
 }

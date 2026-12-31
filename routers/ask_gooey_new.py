@@ -12,11 +12,14 @@ from daras_ai_v2.fastapi_tricks import get_route_path
 from daras_ai_v2.gooey_builder import (
     GooeyBuilderSendMessage,
     can_launch_gooey_builder,
+    get_ai_model_options,
+    get_gooey_builder_integration,
     gooey_builder_send_message,
     render_standalone_gooey_builder,
 )
 from daras_ai_v2.meta_content import raw_build_meta_tags
 from functions.gooey_builder_workflow_tools import WORKFLOW_URL_KEY
+from gooey_gui.types.ask_gooey_new_props import AskGooeyNewProps
 from routers.base_auth import get_login_url
 from routers.custom_api_router import CustomAPIRouter
 from routers.root import get_og_url_path, sidebar_page_wrapper
@@ -135,10 +138,23 @@ def render_ask_gooey_new(
     """
     if not can_launch_gooey_builder(request, workspace):
         return
-    gui.component(
-        "AskGooeyNew",
-        title=title,
-        highlight=highlight,
-        placeholder=placeholder,
-        initialText=initial_text,
+    bi = get_gooey_builder_integration()
+    ai_models = get_ai_model_options(bi)
+    model_ids = [option.id for option in ai_models]
+    selected_model = None
+    if model_ids:
+        # the agent's own model leads, if it's on offer
+        pr = bi.published_run
+        selected_model = pr and pr.saved_run.state.get("selected_model")
+        if selected_model not in model_ids:
+            selected_model = model_ids[0]
+    gui.model_component(
+        AskGooeyNewProps(
+            title=title,
+            highlight=highlight,
+            placeholder=placeholder,
+            initialText=initial_text,
+            ai_models=ai_models,
+            selected_model=selected_model,
+        )
     )

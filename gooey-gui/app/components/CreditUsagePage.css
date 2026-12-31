@@ -1,7 +1,7 @@
 .credit-usage {
   --usage-surface: var(--gooey-bg-page, #fffefd);
-  --usage-grid: var(--gooey-line-soft, #e6e6e6);
-  --usage-muted: var(--gooey-ink-muted, #4b587a);
+  --usage-grid: var(--gooey-line-soft, #e0e1e5);
+  --usage-muted: var(--gooey-ink-muted, #565a66);
 }
 
 .credit-usage-filter {

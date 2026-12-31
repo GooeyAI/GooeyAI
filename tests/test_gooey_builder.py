@@ -5,6 +5,7 @@ import pytest
 from furl import furl
 from starlette.testclient import TestClient
 
+from ai_models.models import AIModelSpec, ModelProvider
 from app_users.models import AppUser
 from bots.models import (
     BotIntegration,
@@ -20,7 +21,7 @@ from bots.models import (
 from bots.models.message_thread import MessageThread
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.bots import parse_bot_html
-from daras_ai_v2.gooey_builder import save_gooey_builder_msgs
+from daras_ai_v2.gooey_builder import get_ai_model_options, save_gooey_builder_msgs
 from files.models import FileMetadata
 from functions.inbuilt_tools import get_inbuilt_tools
 from recipes.VideoBots import VideoBotsPage
@@ -60,6 +61,32 @@ def non_admin():
 @pytest.fixture
 def owner(transactional_db):
     return AppUser.objects.create(uid="owner-uid", is_anonymous=False, balance=1000)
+
+
+@pytest.fixture
+def listed_models(builder):
+    """Ask Gooey offers opus (its default) and llama; gpt exists but isn't offered."""
+    for name in ["opus", "llama", "old", "gpt"]:
+        AIModelSpec.objects.create(
+            category=AIModelSpec.Categories.llm,
+            name=name,
+            label=name,
+            model_id=name,
+            provider=ModelProvider.openai,
+            is_deprecated=name == "old",
+        )
+    bi = BotIntegration.objects.get(published_run=builder)
+    bi.web_config_extras["ai_models"] = [
+        {"id": "opus", "description": "Smartest"},
+        {"id": "old"},
+        {"id": "missing"},
+        {"id": "llama"},
+        {"id": "opus"},  # listed twice by mistake
+    ]
+    bi.save(update_fields=["web_config_extras"])
+    builder.saved_run.state["selected_model"] = "opus"
+    builder.saved_run.save(update_fields=["state"])
+    return bi
 
 
 def test_owner_continues_the_same_thread(builder, force_authentication, non_admin):
@@ -330,6 +357,58 @@ def test_no_feedback_tool_for_non_owners_edits_or_unsaved_turns(
     for r in replies:
         assert r.status_code == 200, r.text
         assert list(get_inbuilt_tools(_sr_from_url(r.json()).state)) == []
+
+
+def test_deprecated_or_unlisted_model_is_rejected(builder, listed_models):
+    assert [o.id for o in get_ai_model_options(listed_models)] == ["opus", "llama"]
+    runs = SavedRun.objects.count()
+
+    for model in ["old", "missing", "gpt", ["opus"]]:
+        # with a workflow attached, so a late check would leave its clone behind
+        r = _send(
+            workflow_url=builder.get_app_url(),
+            input_data={"input_prompt": "hi", "selected_model": model},
+        )
+        assert r.status_code == 400, r.text
+
+    assert SavedRun.objects.count() == runs
+
+
+def test_malformed_config_hides_the_picker_instead_of_breaking_sends(listed_models):
+    listed_models.web_config_extras["ai_models"] = [{"description": "no id"}]
+    listed_models.save(update_fields=["web_config_extras"])
+
+    assert get_ai_model_options(listed_models) == []
+    assert _send(input_data={"input_prompt": "hi"}).status_code == 200
+
+
+FOLLOW_UP = {"input_prompt": "follow up"}
+
+
+@pytest.mark.parametrize(
+    "conversation_model, input_data, expected",
+    [
+        ("llama", FOLLOW_UP, "llama"),  # kept while listed
+        ("gpt", FOLLOW_UP, "opus"),  # delisted: back to the agent's default
+        ("gpt", None, "opus"),  # a rerun resends the old state, which isn't a pick
+    ],
+)
+def test_follow_up_without_a_pick_stays_on_the_conversation_model(
+    builder,
+    listed_models,
+    force_authentication,
+    conversation_model,
+    input_data,
+    expected,
+):
+    source = _make_conversation(builder, user=force_authentication)
+    source.state["selected_model"] = conversation_model
+    source.save(update_fields=["state"])
+
+    r = _send(builder_run_url=source.get_app_url(), input_data=input_data)
+
+    assert r.status_code == 200, r.text
+    assert _sr_from_url(r.json()).state["selected_model"] == expected
 
 
 def test_anonymous_prompt_is_saved_and_runs_after_login(builder, force_authentication):
