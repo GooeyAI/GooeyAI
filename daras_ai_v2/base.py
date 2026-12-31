@@ -941,7 +941,7 @@ class BasePage:
                 workspace=selected_workspace,
                 title=published_run_title.strip(),
                 notes=published_run_description.strip(),
-                public_access=WorkflowAccessLevel.VIEW_ONLY,
+                public_access=WorkflowAccessLevel.PRIVATE,
                 photo_url=photo_url,
                 tags=tags,
             )
@@ -1125,7 +1125,7 @@ class BasePage:
                 tags=list(self.current_pr.tags.all()),
                 title=title,
                 notes=notes,
-                public_access=WorkflowAccessLevel.VIEW_ONLY,
+                public_access=WorkflowAccessLevel.PRIVATE,
             )
             raise gui.RedirectException(
                 self.app_url(example_id=new_pr.published_run_id)
@@ -1222,7 +1222,7 @@ class BasePage:
                         title=published_run.title,
                         notes=published_run.notes,
                         saved_run=published_run.saved_run,
-                        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+                        public_access=WorkflowAccessLevel.VIEW,
                         change_notes=change_notes,
                         photo_url=published_run.photo_url,
                         tags=list(published_run.tags.all()),
@@ -1635,7 +1635,7 @@ class BasePage:
                 user=None,
                 workspace=None,
                 title=cls.title,
-                public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+                public_access=WorkflowAccessLevel.VIEW,
             ),
         )[0]
 
@@ -2166,7 +2166,7 @@ class BasePage:
             title=self._get_default_pr_title(),
             notes=self.current_pr.notes,
             tags=list(self.current_pr.tags.all()),
-            public_access=WorkflowAccessLevel.VIEW_ONLY,
+            public_access=WorkflowAccessLevel.PRIVATE,
         )
         raise gui.RedirectException(pr.get_app_url())
 
@@ -2418,9 +2418,9 @@ class BasePage:
             pr_filter |= Q(created_by=self.request.user, workspace__isnull=True)
         else:
             pr_filter &= (
-                ~Q(workspace_access=WorkflowAccessLevel.VIEW_ONLY)
+                ~Q(workspace_access=WorkflowAccessLevel.PRIVATE)
                 | Q(created_by=self.request.user)
-                | ~Q(public_access=WorkflowAccessLevel.VIEW_ONLY)
+                | ~Q(public_access=WorkflowAccessLevel.PRIVATE)
             )
 
         qs = (
@@ -2763,7 +2763,7 @@ class BasePage:
             if pr.is_approved_example:
                 return True
             # saved workflow explicitly set to public access
-            if pr.public_access >= WorkflowAccessLevel.FIND_AND_VIEW:
+            if pr.public_access >= WorkflowAccessLevel.VIEW:
                 return True
         # workflow run pages
         else:

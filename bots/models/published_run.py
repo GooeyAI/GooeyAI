@@ -70,9 +70,9 @@ class PublishedRunQuerySet(models.QuerySet):
                 and workspace.can_have_private_published_runs()
                 and not workspace.should_default_runs_be_public()
             ):
-                public_access = WorkflowAccessLevel.VIEW_ONLY
+                public_access = WorkflowAccessLevel.PRIVATE
             else:
-                public_access = WorkflowAccessLevel.FIND_AND_VIEW
+                public_access = WorkflowAccessLevel.VIEW
 
         with transaction.atomic():
             pr = self.create(
@@ -145,7 +145,7 @@ class PublishedRun(models.Model):
     notes = models.TextField(blank=True, default="")
     public_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
-        default=WorkflowAccessLevel.FIND_AND_VIEW,
+        default=WorkflowAccessLevel.VIEW,
     )
     workspace_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
@@ -286,7 +286,7 @@ class PublishedRun(models.Model):
         workspace: "Workspace",
         title: str,
         notes: str,
-        public_access: WorkflowAccessLevel | None = WorkflowAccessLevel.VIEW_ONLY,
+        public_access: WorkflowAccessLevel | None = WorkflowAccessLevel.PRIVATE,
     ) -> "PublishedRun":
         return PublishedRun.objects.create_with_version(
             workflow=Workflow(self.workflow),
@@ -373,7 +373,7 @@ class PublishedRun(models.Model):
         Shown internally to workspace members. For example: share button on workflow page.
         """
         if self.workspace.is_personal or (
-            WorkflowAccessLevel(self.public_access) == WorkflowAccessLevel.FIND_AND_VIEW
+            WorkflowAccessLevel(self.public_access) == WorkflowAccessLevel.VIEW
         ):
             return WorkflowAccessLevel(self.public_access).get_public_sharing_icon()
         else:
@@ -388,7 +388,7 @@ class PublishedRun(models.Model):
 
     def get_access_badge_data(self) -> AccessBadgeData:
         if self.workspace.is_personal or (
-            self.public_access == WorkflowAccessLevel.FIND_AND_VIEW
+            self.public_access == WorkflowAccessLevel.VIEW
         ):
             perm = WorkflowAccessLevel(self.public_access)
             return AccessBadgeData(
@@ -397,7 +397,7 @@ class PublishedRun(models.Model):
             )
 
         team_perm = WorkflowAccessLevel(self.workspace_access)
-        if self.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
+        if self.workspace_access == WorkflowAccessLevel.PRIVATE:
             return AccessBadgeData(
                 icon_html=team_perm.get_team_sharing_icon(),
                 label=team_perm.get_team_sharing_label(),
@@ -434,7 +434,7 @@ class PublishedRun(models.Model):
     def approved_example_q(cls):
         return (
             Q(is_approved_example=True)
-            & ~Q(public_access=WorkflowAccessLevel.VIEW_ONLY.value)
+            & ~Q(public_access=WorkflowAccessLevel.PRIVATE.value)
             & ~Q(published_run_id="")
         )
 
@@ -463,7 +463,7 @@ class PublishedRunVersion(models.Model):
     change_notes = models.TextField(blank=True, default="")
     public_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,
-        default=WorkflowAccessLevel.VIEW_ONLY,
+        default=WorkflowAccessLevel.PRIVATE,
     )
     workspace_access = models.IntegerField(
         choices=WorkflowAccessLevel.choices,

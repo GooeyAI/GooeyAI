@@ -42,7 +42,7 @@ def test_repeated_delete_on_run_url_keeps_root(root, force_authentication):
         workspace=workspace,
         title="My workflow",
         notes="",
-        public_access=WorkflowAccessLevel.VIEW_ONLY,
+        public_access=WorkflowAccessLevel.PRIVATE,
     )
     run = SavedRun.objects.create(
         workflow=VideoBotsPageV2.workflow,

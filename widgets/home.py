@@ -178,7 +178,7 @@ def _load_industry_tiles() -> list[IndustryTileData]:
             workflow_count=Count(
                 "published_runs",
                 filter=Q(
-                    published_runs__public_access__gt=WorkflowAccessLevel.VIEW_ONLY,
+                    published_runs__public_access__gt=WorkflowAccessLevel.PRIVATE,
                     published_runs__is_approved_example=True,
                 ),
                 distinct=True,

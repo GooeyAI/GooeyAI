@@ -209,7 +209,7 @@ def public_workflow_count(workspace: Workspace) -> int:
     """
     return (
         PublishedRun.objects.filter(workspace=workspace)
-        .exclude(public_access=WorkflowAccessLevel.VIEW_ONLY)
+        .exclude(public_access=WorkflowAccessLevel.PRIVATE)
         .count()
     )
 
@@ -263,7 +263,7 @@ def render_public_runs_list(request: Request, workspace: Workspace):
         PublishedRun.objects.select_related("workspace", "saved_run", "last_edited_by")
         .prefetch_related("tags")
         .filter(workspace=workspace)
-        .exclude(public_access=WorkflowAccessLevel.VIEW_ONLY)
+        .exclude(public_access=WorkflowAccessLevel.PRIVATE)
     )
 
     prs, cursor = paginate_queryset(
@@ -305,7 +305,7 @@ def get_contributions_summary(user: AppUser, *, top_n: int = 3) -> Contributions
 
 def get_public_runs_summary(user: AppUser, *, top_n: int = 3) -> PublicRunsSummary:
     count_by_workflow = (
-        user.published_runs.exclude(public_access=WorkflowAccessLevel.VIEW_ONLY)
+        user.published_runs.exclude(public_access=WorkflowAccessLevel.PRIVATE)
         .values("workflow")
         .annotate(count=Count("id"))
         .order_by("-count")

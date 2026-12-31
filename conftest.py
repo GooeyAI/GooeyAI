@@ -58,7 +58,7 @@ def make_example(force_authentication):
             user=force_authentication,
             workspace=workspace,
             title="Test example",
-            public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+            public_access=WorkflowAccessLevel.VIEW,
         )
 
     return make

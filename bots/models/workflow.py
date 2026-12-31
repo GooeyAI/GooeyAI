@@ -18,11 +18,11 @@ if typing.TYPE_CHECKING:
 
 
 class WorkflowAccessLevel(models.IntegerChoices):
-    VIEW_ONLY = 1, "Private"
-    FIND_AND_VIEW = 2, "View Only"
+    PRIVATE = 1, "Private"
+    VIEW = 2, "View Only"
     EDIT = 4, "Editable"
 
-    # migration: set pr.public_access=VIEW_ONLY, pr.workspace_access=EDIT
+    # migration: set pr.public_access=PRIVATE, pr.workspace_access=EDIT
     INTERNAL = 3, "Internal (Deprecated)"
 
     @classmethod
@@ -36,9 +36,9 @@ class WorkflowAccessLevel(models.IntegerChoices):
         ):
             options = [WorkflowAccessLevel(pr.workspace_access)]
         elif pr.workspace.can_have_private_published_runs():
-            options = [cls.VIEW_ONLY, cls.FIND_AND_VIEW, cls.EDIT]
+            options = [cls.PRIVATE, cls.VIEW, cls.EDIT]
         else:
-            options = [cls.FIND_AND_VIEW, cls.EDIT]
+            options = [cls.VIEW, cls.EDIT]
 
         if (perm := WorkflowAccessLevel(pr.workspace_access)) not in options:
             options.append(perm)
@@ -49,9 +49,9 @@ class WorkflowAccessLevel(models.IntegerChoices):
         cls, pr: PublishedRun
     ) -> typing.List[WorkflowAccessLevel]:
         if pr.workspace.can_have_private_published_runs():
-            options = [cls.VIEW_ONLY, cls.FIND_AND_VIEW]
+            options = [cls.PRIVATE, cls.VIEW]
         else:
-            options = [cls.FIND_AND_VIEW]
+            options = [cls.VIEW]
 
         if (perm := WorkflowAccessLevel(pr.public_access)) not in options:
             options.append(perm)
@@ -59,9 +59,9 @@ class WorkflowAccessLevel(models.IntegerChoices):
 
     def get_team_sharing_icon(self) -> str:
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY:
+            case WorkflowAccessLevel.PRIVATE:
                 return icons.eye_slash
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 return icons.eye
             case WorkflowAccessLevel.EDIT:
                 return icons.company_solid
@@ -70,18 +70,18 @@ class WorkflowAccessLevel(models.IntegerChoices):
 
     def get_public_sharing_icon(self):
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY | WorkflowAccessLevel.INTERNAL:
+            case WorkflowAccessLevel.PRIVATE | WorkflowAccessLevel.INTERNAL:
                 return icons.eye_slash
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 return icons.globe
             case _:
                 raise ValueError("Invalid permission for public sharing")
 
     def get_team_sharing_label(self):
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY:
+            case WorkflowAccessLevel.PRIVATE:
                 return "Private"
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 return "View Only"
             case WorkflowAccessLevel.EDIT:
                 return "Editable"
@@ -90,9 +90,9 @@ class WorkflowAccessLevel(models.IntegerChoices):
 
     def get_public_sharing_label(self):
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY | WorkflowAccessLevel.INTERNAL:
+            case WorkflowAccessLevel.PRIVATE | WorkflowAccessLevel.INTERNAL:
                 return "Unlisted"
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 return "Public"
             case _:
                 raise ValueError("Invalid permission for public sharing")
@@ -101,13 +101,13 @@ class WorkflowAccessLevel(models.IntegerChoices):
         from routers.account import saved_route
 
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY:
+            case WorkflowAccessLevel.PRIVATE:
                 if pr.created_by_id == current_user.id:
                     members_text = "you and members"
                 else:
                     members_text = "members"
                 text = f": Only {members_text} with a link can view."
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 if self.can_user_delete_published_run(
                     workspace=pr.workspace, user=current_user, pr=pr
                 ):
@@ -132,9 +132,9 @@ class WorkflowAccessLevel(models.IntegerChoices):
         from routers.account import profile_route
 
         match self:
-            case WorkflowAccessLevel.VIEW_ONLY | WorkflowAccessLevel.INTERNAL:
+            case WorkflowAccessLevel.PRIVATE | WorkflowAccessLevel.INTERNAL:
                 text = ": Only people with a link can view"
-            case WorkflowAccessLevel.FIND_AND_VIEW:
+            case WorkflowAccessLevel.VIEW:
                 profile_url = (
                     pr.workspace.handle_id and pr.workspace.handle.get_app_url()
                 )

@@ -89,8 +89,8 @@ def test_access(owner, team):
     artifact = Artifact.objects.create(workspace=team, created_by=creator)
 
     private, view_only, editable = (
-        WorkflowAccessLevel.VIEW_ONLY,
-        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.PRIVATE,
+        WorkflowAccessLevel.VIEW,
         WorkflowAccessLevel.EDIT,
     )
     #      (creator, admin, member, outsider, logged out)
@@ -112,9 +112,7 @@ def test_access(owner, team):
     for (workspace_access, public), rights in expected.items():
         artifact.workspace_access = workspace_access
         artifact.public_access = (
-            WorkflowAccessLevel.FIND_AND_VIEW
-            if public
-            else WorkflowAccessLevel.VIEW_ONLY
+            WorkflowAccessLevel.VIEW if public else WorkflowAccessLevel.PRIVATE
         )
         actual = dict(
             view=tuple(int(can_view_artifact(artifact, user)) for user in users),
@@ -147,7 +145,7 @@ def test_removed_member_loses_access(owner, team):
         assert not can_view_artifact(artifact, member)
         assert not can_edit_artifact(artifact, member)
         # nor when the creator's own access is all that's left
-        artifact.workspace_access = WorkflowAccessLevel.VIEW_ONLY
+        artifact.workspace_access = WorkflowAccessLevel.PRIVATE
         assert not can_view_artifact(artifact, member)
         assert not can_edit_artifact(artifact, member)
 
@@ -166,14 +164,14 @@ def test_disabled_user_only_views_public_artifacts(owner, team):
         user.is_disabled = True
 
     for workspace_access in (
-        WorkflowAccessLevel.VIEW_ONLY,
-        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.PRIVATE,
+        WorkflowAccessLevel.VIEW,
         WorkflowAccessLevel.EDIT,
     ):
         artifact.workspace_access = workspace_access
         for public_access, may_view in (
-            (WorkflowAccessLevel.VIEW_ONLY, False),
-            (WorkflowAccessLevel.FIND_AND_VIEW, True),
+            (WorkflowAccessLevel.PRIVATE, False),
+            (WorkflowAccessLevel.VIEW, True),
         ):
             artifact.public_access = public_access
             for user in users:
@@ -195,8 +193,8 @@ def test_create_artifact(artifacts_domain, owner, team):
     )
     assert artifact.description == ""
     # private: its link only opens for whoever may view it
-    assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
-    assert artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY
+    assert artifact.public_access == WorkflowAccessLevel.PRIVATE
+    assert artifact.workspace_access == WorkflowAccessLevel.PRIVATE
 
     result = tool.call(title="Menu", description=" What we serve. ")
     artifact = Artifact.objects.get(artifact_id=result["artifact_id"])
@@ -223,15 +221,15 @@ def test_list_artifacts_finds_what_its_user_may_find(artifacts_domain, owner, te
         )
 
     private = make(
-        "Private Plans", WorkflowAccessLevel.VIEW_ONLY, description="For the Bakery"
+        "Private Plans", WorkflowAccessLevel.PRIVATE, description="For the Bakery"
     )
-    viewable = make("Public Plans", WorkflowAccessLevel.FIND_AND_VIEW)
+    viewable = make("Public Plans", WorkflowAccessLevel.VIEW)
     editable = make("Menu", WorkflowAccessLevel.EDIT)
     elsewhere = make(
         "Other Plans",
         WorkflowAccessLevel.EDIT,
         workspace=other_team,
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
 
     def find(user, **kwargs) -> dict[str, bool]:
@@ -265,7 +263,7 @@ def test_list_artifacts_finds_what_its_user_may_find(artifacts_domain, owner, te
                 artifact_id=viewable.artifact_id,
                 title="Public Plans",
                 description="",
-                workspace_access="view",
+                workspace_access="VIEW",
                 public_access=False,
                 artifact_url=viewable.get_app_url(),
                 can_edit=False,
@@ -279,12 +277,12 @@ def test_list_artifacts_finds_what_its_user_may_find(artifacts_domain, owner, te
 def test_list_artifacts_says_how_each_is_shared(artifacts_domain, owner, team):
     member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
     WorkspaceMembership.objects.create(workspace=team, user=member)
-    private, public = WorkflowAccessLevel.VIEW_ONLY, WorkflowAccessLevel.FIND_AND_VIEW
+    private, public = WorkflowAccessLevel.PRIVATE, WorkflowAccessLevel.VIEW
     for title, created_by, workspace_access, public_access in (
-        ("a", owner, WorkflowAccessLevel.VIEW_ONLY, public),
-        ("b", owner, WorkflowAccessLevel.FIND_AND_VIEW, private),
+        ("a", owner, WorkflowAccessLevel.PRIVATE, public),
+        ("b", owner, WorkflowAccessLevel.VIEW, private),
         ("c", owner, WorkflowAccessLevel.EDIT, public),
-        ("d", member, WorkflowAccessLevel.VIEW_ONLY, private),
+        ("d", member, WorkflowAccessLevel.PRIVATE, private),
         # deprecated: members view it
         ("e", owner, WorkflowAccessLevel.INTERNAL, private),
     ):
@@ -309,17 +307,17 @@ def test_list_artifacts_says_how_each_is_shared(artifacts_domain, owner, team):
         }
 
     assert find(owner) == {
-        "a": ("private", True, True, True),
-        "b": ("view", False, True, True),
-        "c": ("edit", True, True, True),
-        "d": ("private", False, True, True),
-        "e": ("view", False, True, True),
+        "a": ("PRIVATE", True, True, True),
+        "b": ("VIEW", False, True, True),
+        "c": ("EDIT", True, True, True),
+        "d": ("PRIVATE", False, True, True),
+        "e": ("INTERNAL", False, True, True),
     }
     assert find(member) == {
-        "b": ("view", False, False, False),
-        "c": ("edit", True, True, False),
-        "d": ("private", False, True, True),
-        "e": ("view", False, False, False),
+        "b": ("VIEW", False, False, False),
+        "c": ("EDIT", True, True, False),
+        "d": ("PRIVATE", False, True, True),
+        "e": ("INTERNAL", False, False, False),
     }
 
 
@@ -329,16 +327,16 @@ def test_list_artifacts_says_how_each_is_shared(artifacts_domain, owner, team):
         (dict(title=" Bakery "), dict(title="Bakery")),
         (dict(description=" Our bread. "), dict(description="Our bread.")),
         (dict(description=""), dict(description="")),
-        (dict(workspace_access="private"), dict(workspace_access=1)),
-        (dict(workspace_access="view"), dict(workspace_access=2)),
-        (dict(workspace_access="edit"), dict(workspace_access=4)),
+        (dict(workspace_access="PRIVATE"), dict(workspace_access=1)),
+        (dict(workspace_access="VIEW"), dict(workspace_access=2)),
+        (dict(workspace_access="EDIT"), dict(workspace_access=4)),
         (dict(public_access=True), dict(public_access=2)),
         (dict(public_access=False), dict(public_access=1)),
         (
             dict(
                 title="Bakery",
                 description="Our bread.",
-                workspace_access="edit",
+                workspace_access="EDIT",
                 public_access=True,
             ),
             dict(
@@ -368,8 +366,8 @@ def test_update_artifact_changes_only_what_it_is_given(
         created_by=owner,
         title="Menu",
         description="What we serve.",
-        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        workspace_access=WorkflowAccessLevel.VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     before = _get_fields(artifact)
     # changed elsewhere in the meantime: only its own fields are saved
@@ -393,7 +391,7 @@ def test_update_artifact_changes_only_what_it_is_given(
         artifact_id=artifact.artifact_id,
         title=artifact.title,
         description=artifact.description,
-        workspace_access={1: "private", 2: "view", 4: "edit"}[
+        workspace_access={1: "PRIVATE", 2: "VIEW", 4: "EDIT"}[
             artifact.workspace_access
         ],
         public_access=artifact.public_access == 2,
@@ -409,7 +407,7 @@ def test_failed_update_changes_nothing(artifacts_domain, owner, team):
         workspace=team,
         created_by=owner,
         title="Menu",
-        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        workspace_access=WorkflowAccessLevel.VIEW,
     )
     before = _get_fields(artifact)
     for user, wrong, error in (
@@ -417,7 +415,7 @@ def test_failed_update_changes_nothing(artifacts_domain, owner, team):
         (owner, dict(title=5), ""),
         (owner, dict(description=["a"]), ""),
         (owner, dict(workspace_access="public"), ""),
-        (owner, dict(workspace_access=["view"]), ""),
+        (owner, dict(workspace_access=["VIEW"]), ""),
     ):
         tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=user)
         arguments = dict(artifact_id=artifact.artifact_id, title="Bakery") | wrong
@@ -453,7 +451,7 @@ def test_update_artifact_is_public_only_if_it_says_true(artifacts_domain, owner,
             "public_access"
         ]
         artifact.refresh_from_db()
-        assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
+        assert artifact.public_access == WorkflowAccessLevel.PRIVATE
 
 
 def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
@@ -474,8 +472,8 @@ def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
     not_editor = "not edit it"
     not_sharer = "Only its creator and the workspace's admins"
     private, view, edit = (
-        WorkflowAccessLevel.VIEW_ONLY,
-        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.PRIVATE,
+        WorkflowAccessLevel.VIEW,
         WorkflowAccessLevel.EDIT,
     )
     #   (user, workspace_access, public_access, error for the text, for the permissions)
@@ -498,7 +496,7 @@ def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
             ({}, text_error),
             (title, text_error),
             (dict(description="Our bread."), text_error),
-            (dict(workspace_access="edit"), access_error),
+            (dict(workspace_access="EDIT"), access_error),
             (dict(public_access=True), access_error),
             # one part that isn't allowed, and none of it is done
             (title | dict(public_access=True), access_error),
@@ -583,7 +581,7 @@ def test_voice_deployment_uses_its_own_workspace(
         user=owner,
         workspace=team,
         title="Copilot",
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     deployer = AppUser.objects.create(uid="deployer_uid", is_anonymous=False)
     deployment_team, other_team = [
@@ -639,7 +637,7 @@ def test_update_artifact_only_in_its_workspace(artifacts_domain, owner, team):
     artifact = Artifact.objects.create(
         workspace=other_team,
         created_by=owner,
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
     errors = set()
@@ -665,7 +663,7 @@ def test_update_artifact_link_and_access_follow(artifacts_domain, owner, team):
     for each in (label, old_label):
         assert _get_file(each).status_code == 200
 
-    _update(owner, artifact, workspace_access="view", public_access=False)
+    _update(owner, artifact, workspace_access="VIEW", public_access=False)
     assert _get_file(label).status_code == 404
     # logging in from the old link goes back to it
     response = _get_as(member, _authorize_path(old_label))
@@ -679,7 +677,7 @@ def test_update_artifact_link_and_access_follow(artifacts_domain, owner, team):
 
     # private again: what's been given out opens nothing, but for whoever still may
     owner_access_token = _get_access_token(artifact, owner)
-    _update(owner, artifact, workspace_access="private")
+    _update(owner, artifact, workspace_access="PRIVATE")
     for each in (label, old_label):
         assert _get_file(each, access_token).status_code == 404
         assert _get_file(each, owner_access_token).status_code == 200
@@ -754,10 +752,10 @@ def test_sandbox_mounts_only_what_its_user_may_open(volumes, owner, team):
             public_access=public_access,
         ).artifact_id
         for workspace_access, public_access in (
-            (WorkflowAccessLevel.VIEW_ONLY, WorkflowAccessLevel.VIEW_ONLY),
-            (WorkflowAccessLevel.FIND_AND_VIEW, WorkflowAccessLevel.VIEW_ONLY),
-            (WorkflowAccessLevel.EDIT, WorkflowAccessLevel.VIEW_ONLY),
-            (WorkflowAccessLevel.VIEW_ONLY, WorkflowAccessLevel.FIND_AND_VIEW),
+            (WorkflowAccessLevel.PRIVATE, WorkflowAccessLevel.PRIVATE),
+            (WorkflowAccessLevel.VIEW, WorkflowAccessLevel.PRIVATE),
+            (WorkflowAccessLevel.EDIT, WorkflowAccessLevel.PRIVATE),
+            (WorkflowAccessLevel.PRIVATE, WorkflowAccessLevel.VIEW),
         )
     ]
 
@@ -828,7 +826,7 @@ def test_public_link(artifacts_domain, owner, team):
         workspace=team,
         created_by=owner,
         title="New Year Countdown",
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     artifact_id = artifact.artifact_id
     label = _label(artifact.get_app_url())
@@ -840,7 +838,7 @@ def test_public_link(artifacts_domain, owner, team):
     for label in ("-", "new-year-countdown", f"{label}-", f"{artifact_id}-x"):
         assert _get_file(label).status_code == 404
 
-    artifact.public_access = WorkflowAccessLevel.VIEW_ONLY
+    artifact.public_access = WorkflowAccessLevel.PRIVATE
     artifact.save()
     for label in labels:
         assert _get_file(label).status_code == 404
@@ -874,7 +872,7 @@ def test_artifact_file_route(artifacts_domain, owner, team):
     artifact = Artifact.objects.create(
         workspace=team,
         created_by=owner,
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     path = f"/__/artifacts/{artifact.artifact_id}/css/a.css"
     headers = {"x-artifacts-worker-secret": "s3cret"}
@@ -900,7 +898,7 @@ def test_artifact_file_route(artifacts_domain, owner, team):
     with patch("routers.artifacts.get_download_urls", return_value=None):
         assert client.get(path, headers=headers).status_code == 404
 
-    artifact.public_access = WorkflowAccessLevel.VIEW_ONLY
+    artifact.public_access = WorkflowAccessLevel.PRIVATE
     artifact.save()
     with patch("routers.artifacts.get_download_urls") as get_download_urls:
         assert client.get(path, headers=headers).status_code == 404
@@ -923,7 +921,7 @@ def private_artifact(artifacts_domain, owner, team) -> Artifact:
         workspace=team,
         created_by=owner,
         title="Secret Plans",
-        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        workspace_access=WorkflowAccessLevel.VIEW,
     )
 
 
@@ -973,7 +971,7 @@ def test_login_to_a_private_artifact(private_artifact, owner):
     assert "authorize_url" not in response.json()
 
     # public, it needs no access token, and is served as to anyone
-    private_artifact.public_access = WorkflowAccessLevel.FIND_AND_VIEW
+    private_artifact.public_access = WorkflowAccessLevel.VIEW
     private_artifact.save()
     assert not _get_file(label, access_token).json()["is_private"]
 
@@ -1084,10 +1082,10 @@ def test_access_token_follows_its_users_access(private_artifact, owner, team):
         assert response.status_code == 404
         assert "authorize_url" in response.json()
 
-    private_artifact.workspace_access = WorkflowAccessLevel.VIEW_ONLY
+    private_artifact.workspace_access = WorkflowAccessLevel.PRIVATE
     private_artifact.save()
     assert_refused(access_token)
-    private_artifact.workspace_access = WorkflowAccessLevel.FIND_AND_VIEW
+    private_artifact.workspace_access = WorkflowAccessLevel.VIEW
     private_artifact.save()
     assert _get_file(label, access_token).status_code == 200
 
@@ -1129,7 +1127,7 @@ def test_deleted_workspace_serves_nothing_until_restored(private_artifact, owner
     public = Artifact.objects.create(
         workspace=team,
         created_by=owner,
-        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.VIEW,
     )
     token = _get_access_token(private_artifact, owner)
     unused_code = _get_code(private_artifact, owner)
@@ -1172,8 +1170,8 @@ def test_deleted_workspace_serves_nothing_until_restored(private_artifact, owner
 def test_deleted_workspace_gives_no_access(volumes, owner, team):
     """Not even to its owner, who made them."""
     for public_access in (
-        WorkflowAccessLevel.VIEW_ONLY,
-        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.PRIVATE,
+        WorkflowAccessLevel.VIEW,
     ):
         Artifact.objects.create(
             workspace=team,
@@ -1207,8 +1205,8 @@ def test_old_preview_addresses_open_nothing(private_artifact, owner):
     label = f"{private_artifact.artifact_id}-1-kf12-abcdefghijklmnopqrstuvwxyz"
     access_token = _get_access_token(private_artifact, owner)
     for public_access in (
-        WorkflowAccessLevel.VIEW_ONLY,
-        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.PRIVATE,
+        WorkflowAccessLevel.VIEW,
     ):
         private_artifact.public_access = public_access
         private_artifact.save()

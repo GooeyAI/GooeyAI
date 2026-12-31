@@ -30,9 +30,9 @@ def can_view_artifact(artifact: Artifact, user: AppUser | None) -> bool:
     # deleting a workspace keeps its artifacts, in case it's restored
     if artifact.workspace.deleted:
         return False
-    if artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
+    if artifact.public_access == WorkflowAccessLevel.VIEW:
         return True
-    if artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
+    if artifact.workspace_access == WorkflowAccessLevel.PRIVATE:
         return _is_creator_or_admin(artifact, user)
     return _is_member(artifact, user)
 
@@ -57,7 +57,7 @@ def get_findable_artifacts(user: AppUser, workspace: Workspace) -> QuerySet[Arti
     if membership.can_edit_workspace():
         return qs
     return qs.filter(
-        Q(created_by=user) | Q(workspace_access__gt=WorkflowAccessLevel.VIEW_ONLY)
+        Q(created_by=user) | Q(workspace_access__gt=WorkflowAccessLevel.PRIVATE)
     )
 
 

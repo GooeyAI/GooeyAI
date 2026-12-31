@@ -23,7 +23,7 @@ def render():
         published_run__in=PublishedRun.objects.filter(
             PublishedRun.approved_example_q()
         ),
-        public_visibility__gt=WorkflowAccessLevel.VIEW_ONLY,
+        public_visibility__gt=WorkflowAccessLevel.PRIVATE,
     )
     grid_layout(3, integrations, _render_bi)
 

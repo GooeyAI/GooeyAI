@@ -42,7 +42,7 @@ def get_demo_bots(pr: PublishedRun):
     return list(
         BotIntegration.objects.filter(
             published_run=pr,
-            public_visibility__gt=WorkflowAccessLevel.VIEW_ONLY,
+            public_visibility__gt=WorkflowAccessLevel.PRIVATE,
         )
         .order_by("platform")
         .distinct("platform")
@@ -146,7 +146,7 @@ def render_demo_button_settings(
         ),
         gui.div(),
     ):
-        enabled = bi.public_visibility > WorkflowAccessLevel.VIEW_ONLY
+        enabled = bi.public_visibility > WorkflowAccessLevel.PRIVATE
         new_value = gui.switch(
             f"###### Show {Platform(bi.platform).get_title()} Button",
             value=enabled,
@@ -162,9 +162,9 @@ def render_demo_button_settings(
         if new_value != enabled:
             enabled = new_value
             if enabled:
-                bi.public_visibility = WorkflowAccessLevel.FIND_AND_VIEW
+                bi.public_visibility = WorkflowAccessLevel.VIEW
             else:
-                bi.public_visibility = WorkflowAccessLevel.VIEW_ONLY
+                bi.public_visibility = WorkflowAccessLevel.PRIVATE
 
         if not enabled:
             return
