@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent } from "react";
 import { useNavigate } from "@remix-run/react";
 import { fetchServerAPI } from "~/fetchServerAPI";
 import { useLiveTranscription } from "~/useLiveTranscription";
@@ -42,6 +42,7 @@ export function AskGooeyNew({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(initialText);
   const [isFocused, setIsFocused] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -85,6 +86,35 @@ export function AskGooeyNew({
       }
     }
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(e.dataTransfer)) return;
+    // without this the browser navigates away to the dropped file
+    e.preventDefault();
+    e.dataTransfer.dropEffect = isSubmitting ? "none" : "copy";
+    setIsDragging(!isSubmitting);
+  };
+
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    // also fires when moving between children, which is not a real exit
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragging(false);
+  };
+
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    setIsDragging(false);
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    if (isSubmitting) return;
+    onFilesSelected(e.dataTransfer.files);
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const { files } = e.clipboardData;
+    if (!files.length || isRichTextPaste(e.clipboardData)) return;
+    e.preventDefault();
+    onFilesSelected(files);
   };
 
   const removeAttachment = (id: string) => {
@@ -162,9 +192,10 @@ export function AskGooeyNew({
 
   const canSubmit = value.trim().length > 0 && !isSubmitting && !isUploading;
   const titleParts = renderTitleWithHighlight(title, highlight);
-  const inputBarClass = isFocused
-    ? "ask-gooey-input-bar ask-gooey-input-bar--focused gooey-orbit-border gooey-orbit-border--strong"
-    : "ask-gooey-input-bar gooey-orbit-border gooey-orbit-border--strong";
+  let inputBarClass =
+    "ask-gooey-input-bar gooey-orbit-border gooey-orbit-border--strong";
+  if (isFocused) inputBarClass += " ask-gooey-input-bar--focused";
+  if (isDragging) inputBarClass += " ask-gooey-input-bar--dragging";
   const sendBtnClass = canSubmit
     ? "ask-gooey-send-btn ask-gooey-send-btn--active"
     : "ask-gooey-send-btn";
@@ -241,7 +272,13 @@ export function AskGooeyNew({
               </div>
             )}
           </div>
-          <div className={inputBarClass}>
+          <div
+            className={inputBarClass}
+            onDragEnter={onDragOver}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+          >
             <div className="ask-gooey-input-bar-inner">
               {attachments.length > 0 && (
                 <div className="ask-gooey-attachments">
@@ -279,6 +316,7 @@ export function AskGooeyNew({
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 onKeyDown={onKeyDown}
+                onPaste={onPaste}
                 onFocus={() => setIsFocused(true)}
                 onBlur={() => setIsFocused(false)}
                 placeholder={placeholder}
@@ -355,6 +393,18 @@ export function AskGooeyNew({
 function truncateSuggestion(prompt: string) {
   if (prompt.length <= SUGGESTION_CHARACTER_LIMIT) return prompt;
   return `${prompt.slice(0, SUGGESTION_CHARACTER_LIMIT).trimEnd()}...`;
+}
+
+// dragged text and links also raise drag events; those keep their native behaviour
+function hasFiles(data: DataTransfer) {
+  return Array.from(data.types).includes("Files");
+}
+
+// Word, Excel and similar put a picture of the copied text next to the text itself,
+// and the text is what the user means to paste. Copied images have no plain text, and
+// copied files have no HTML, so neither is caught by this.
+function isRichTextPaste(data: DataTransfer) {
+  return !!data.getData("text/plain").trim() && !!data.getData("text/html");
 }
 
 async function uploadFile(file: File): Promise<string> {
