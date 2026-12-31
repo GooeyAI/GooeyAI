@@ -2,9 +2,10 @@ import pytest
 
 import gooey_gui as gui
 from app_users.models import AppUser
-from bots.models import PublishedRun, SavedRun, WorkflowAccessLevel
+from bots.models import BotIntegration, PublishedRun, SavedRun, WorkflowAccessLevel
 from daras_ai_v2.crypto import get_random_doc_id
 from daras_ai_v2.exceptions import UserError
+from functions.gooey_builder_deploy_tool import DeployWorkflowLLMTool
 from functions.gooey_builder_tools import get_current_builder_tools
 from functions.gooey_builder_workflow_tools import (
     WORKFLOW_URL_KEY,
@@ -112,6 +113,43 @@ def test_builder_tools_give_the_same_error_for_a_missing_workflow(creator, stran
             _fetch_state(builder_sr, url)
         errors.add(str(exc.value))
     assert len(errors) == 1
+
+
+def test_builder_deploys_as_its_own_user(creator, stranger):
+    workspace = _personal_workspace(creator)
+    pr = _make_pr(creator, workspace, public_access=WorkflowAccessLevel.FIND_AND_VIEW)
+
+    # the owner's bot goes on the original
+    assert _deploy(creator, pr)["success"]
+    owners_bot = BotIntegration.objects.get()
+    assert (owners_bot.created_by, owners_bot.workspace) == (creator, workspace)
+    assert owners_bot.published_run == pr
+
+    # a stranger's goes on their own copy, in their own workspace
+    assert _deploy(stranger, pr)["success"]
+    bot = BotIntegration.objects.exclude(id=owners_bot.id).get()
+    assert (bot.created_by, bot.workspace) == (stranger, _personal_workspace(stranger))
+    copy = bot.published_run
+    assert copy != pr
+    assert (copy.created_by, copy.workspace) == (stranger, bot.workspace)
+    assert PublishedRun.objects.filter(workspace=workspace).get() == pr
+
+
+def test_builder_lists_only_its_own_workspace_deployments(creator, stranger):
+    workspace = _personal_workspace(creator)
+    pr = _make_pr(creator, workspace, public_access=WorkflowAccessLevel.FIND_AND_VIEW)
+    url = _deploy(creator, pr)["deployment_url"]
+
+    assert url in _deploy_tool(creator, pr).description
+    assert url not in _deploy_tool(stranger, pr).description
+
+
+def _deploy(user: AppUser, pr: PublishedRun) -> dict:
+    return _deploy_tool(user, pr).call(platform="WEB")
+
+
+def _deploy_tool(user: AppUser, pr: PublishedRun) -> DeployWorkflowLLMTool:
+    return _bind(_make_builder_sr(user), pr.get_app_url())["deploy_workflow"]
 
 
 def _permissions(user: AppUser, pr: PublishedRun) -> tuple[bool, bool]:

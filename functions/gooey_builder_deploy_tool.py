@@ -6,7 +6,6 @@ from daras_ai_v2.bot_integration_connect import create_deployment
 from bots.models import Platform
 import typing
 
-from app_users.models import AppUser
 from daras_ai_v2.exceptions import UserError
 
 from bots.models import SavedRun
@@ -44,7 +43,7 @@ class DeployWorkflowLLMTool(GooeyBuilderLLMTool):
         else:
             qs = BotIntegration.objects.filter(
                 published_run=self.pr,
-                workspace=self.sr.workspace,
+                workspace=builder_sr.workspace,
             ).order_by("platform", "-created_at")
             existing = [bi_info_result_for_llm(bi) for bi in qs]
 
@@ -149,8 +148,8 @@ class DeployWorkflowLLMTool(GooeyBuilderLLMTool):
         try:
             bi, redirect_url = create_deployment(
                 platform=platform_enum,
-                workspace=self.sr.workspace,
-                user=AppUser.objects.get(uid=self.sr.uid),
+                workspace=self.get_current_workspace(),
+                user=self.get_current_user(),
                 published_run=self.pr,
                 country_code=twilio_country_code or whatsapp_country_code,
                 telegram_bot_token=telegram_bot_token,

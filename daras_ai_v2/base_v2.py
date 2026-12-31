@@ -1038,11 +1038,9 @@ class BasePage(BasePageV1):
         """The encoded `ShareIntent`, or None with no dialog to open.
 
         The same intent the bar's button posts, so `_handle_top_bar_actions` opens the one
-        share dialog either way. That dialog manages a published run's visibility, so it
-        takes one to manage and somebody to manage it for.
+        share dialog either way, and only for someone who can manage sharing.
         """
-        pr = self.current_pr
-        if not self.is_logged_in() or not pr.workspace_id or pr.is_root():
+        if not self.is_logged_in() or not self.can_manage_sharing():
             return None
         return ShareIntent().model_dump_json()
 
