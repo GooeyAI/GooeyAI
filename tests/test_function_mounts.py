@@ -5,7 +5,6 @@ import uuid
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import gooey_gui as gui
-import livekit_agent
 import pytest
 from modal.exception import ImageBuildError
 from starlette.testclient import TestClient
@@ -156,6 +155,11 @@ def test_calling_a_tool_it_does_not_have_is_not_the_end():
 
 def test_voice_agent_has_no_sandbox_tools(owner, team):
     """Its tools go by the call's run: the published workflow's isn't a deployment's."""
+    livekit_agent = pytest.importorskip(
+        "livekit_agent",
+        exc_type=ImportError,
+        reason="LiveKit doesn't import with CI's older protobuf",
+    )
     functions = [
         {"trigger": "prompt", "url": _tool_url(name)}
         for name in [*SANDBOX_TOOLS, OTHER_TOOL]
