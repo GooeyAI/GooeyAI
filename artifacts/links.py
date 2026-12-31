@@ -1,5 +1,5 @@
 """
-Where an artifact's files are served: files/artifacts_cf, a Cloudflare Worker on its own
+Where an artifact's files are served: artifacts/cloudflare_worker, a Cloudflare Worker on its own
 domain, where each artifact is a subdomain, so any link in its pages works.
 
 An artifact's address is `<slug>-<artifact id>.<domain>`. The slug, from its title, is only
@@ -37,38 +37,29 @@ import json
 import secrets
 
 from django.core import signing
-from django.utils.text import slugify
 from furl import furl
 
 from app_users.models import AppUser
-from daras_ai.image_input import truncate_text_words
 from daras_ai_v2 import settings
 from daras_ai_v2.redis_cache import get_redis_cache
-from files.models import Artifact
+from artifacts.permissions import can_view_artifact
+from artifacts.models import Artifact
 
 AUTHORIZATION_CODE_KEY = "gooey/artifact-authorization-code/v1/{}"
 AUTHORIZATION_CODE_MAX_AGE = 60
-ACCESS_TOKEN_SALT = "files.artifact_links.access_token"
+ACCESS_TOKEN_SALT = "artifacts.links.access_token"
 # as long as the Worker keeps its cookie
 ACCESS_TOKEN_MAX_AGE = 12 * 60 * 60
 
 
-def get_direct_url(artifact: Artifact) -> str | None:
-    """Its own address, for whoever may view it."""
-    # slugify keeps underscores, which host names can't have. It comes before the cut too, as
-    # it can make a title longer, and with the id it has to fit DNS's 63 characters
-    words = slugify(artifact.title.replace("_", " ")).replace("-", " ")
-    slug = slugify(truncate_text_words(words, maxlen=40))
-    if not slug:
-        return get_host_url(artifact.artifact_id)
-    return get_host_url(f"{slug}-{artifact.artifact_id}")
-
-
-def get_host_url(label: str) -> str | None:
-    if not settings.ARTIFACTS_BASE_URL:
-        return None
+def build_artifact_url(artifact_id: str, slug: str = "") -> str:
+    """Its subdomain is `<slug>-<artifact id>`, or only the id. The slug is as it's given:
+    logging in goes back to the address someone opened, which may have an old title's."""
+    subdomain = artifact_id
+    if slug:
+        subdomain = f"{slug}-{artifact_id}"
     url = furl(settings.ARTIFACTS_BASE_URL)
-    url.host = f"{label}.{url.host}"
+    url.host = f"{subdomain}.{url.host}"
     url.path = "/"
     return str(url)
 
@@ -76,7 +67,7 @@ def get_host_url(label: str) -> str | None:
 def create_authorization_code(
     artifact: Artifact, user: AppUser, *, redirect_uri: str, code_challenge: str
 ) -> str:
-    """For someone already checked with `can_open`."""
+    """For someone already checked with `can_view_artifact`."""
     code = secrets.token_urlsafe(32)
     data = dict(
         artifact_id=artifact.artifact_id,
@@ -118,8 +109,4 @@ def is_access_token_valid(access_token: str, artifact: Artifact) -> bool:
         return False
     if artifact_id != artifact.artifact_id:
         return False
-    return can_open(artifact, AppUser.objects.filter(id=user_id).first())
-
-
-def can_open(artifact: Artifact, user: AppUser | None) -> bool:
-    return bool(user and not user.is_disabled and artifact.can_view(user))
+    return can_view_artifact(artifact, AppUser.objects.filter(id=user_id).first())

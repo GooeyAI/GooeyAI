@@ -1,7 +1,6 @@
 import typing
 
 import fastapi
-from django.db.models import Q, QuerySet
 from django.utils.crypto import constant_time_compare
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from furl import furl
@@ -9,25 +8,21 @@ from pydantic import BaseModel, StringConstraints
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 
-from app_users.models import AppUser
-from bots.models import SavedRun
 from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2 import settings
 from daras_ai_v2.fastapi_tricks import get_route_path
-from files.artifact_files import get_download_urls
-from files.artifact_links import (
+from artifacts.volumes import get_download_urls
+from artifacts.links import (
     ACCESS_TOKEN_MAX_AGE,
-    can_open,
     create_authorization_code,
     exchange_authorization_code,
-    get_host_url,
+    build_artifact_url,
     is_access_token_valid,
 )
-from files.models import Artifact
-from payments.credits import get_active_membership
+from artifacts.permissions import can_view_artifact, get_findable_artifacts
+from artifacts.models import Artifact
 from routers.base_auth import get_login_url
 from routers.custom_api_router import CustomAPIRouter
-from workspaces.models import Workspace
 from workspaces.widgets import get_current_workspace
 
 app = CustomAPIRouter()
@@ -50,7 +45,7 @@ def artifact_file_route(
         access_token_header
     ),
 ):
-    """For files/artifacts_cf: where to download a file of the artifact an address is for.
+    """For artifacts/cloudflare_worker: where to download a file of the artifact an address is for.
     404 when there's no such file, or whoever is asking may not view it (any more). For a
     private artifact without a valid access token, the 404 says where to log in for one."""
     if not is_worker_secret(worker_secret):
@@ -85,19 +80,14 @@ def artifact_authorize_route(
     slug: typing.Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]*$")] = "",
 ):
     """Sends someone who may view a private artifact back to its address with a code for a
-    access token; see files/artifact_links.py."""
+    access token; see artifacts/links.py."""
     if not request.user or request.user.is_anonymous:
         return RedirectResponse(get_login_url(request), status_code=302)
     artifact = Artifact.objects.filter(artifact_id=artifact_id).first()
-    if not (
-        settings.ARTIFACTS_BASE_URL and artifact and can_open(artifact, request.user)
-    ):
+    if not (artifact and can_view_artifact(artifact, request.user)):
         raise fastapi.HTTPException(status_code=404)
     # the address they came from, where the Worker's cookie is
-    label = artifact_id
-    if slug:
-        label = f"{slug}-{artifact_id}"
-    callback_url = furl(get_host_url(label)) / "__gooey/callback"
+    callback_url = furl(build_artifact_url(artifact_id, slug)) / "__gooey/callback"
     if redirect_uri != str(callback_url):
         raise fastapi.HTTPException(status_code=404)
     code = create_authorization_code(
@@ -119,7 +109,7 @@ def artifact_token_route(
     redirect_uri: str = fastapi.Form(""),
     code_verifier: str = fastapi.Form(""),
 ):
-    """For files/artifacts_cf: exchanges the code from `artifact_authorize_route` for an
+    """For artifacts/cloudflare_worker: exchanges the code from `artifact_authorize_route` for an
     access token."""
     if not is_worker_secret(client_secret):
         return JSONResponse(dict(error="invalid_client"), status_code=401)
@@ -156,18 +146,6 @@ def artifact_options_route(request: Request) -> list[ArtifactOption]:
     ]
 
 
-def get_findable_artifacts(user: AppUser, workspace: Workspace) -> QuerySet[Artifact]:
-    membership = get_active_membership(workspace, user)
-    if not membership:
-        return Artifact.objects.none()
-    qs = workspace.artifacts.order_by("-updated_at")
-    if membership.can_edit_workspace():
-        return qs
-    return qs.filter(
-        Q(created_by=user) | Q(workspace_access__gt=WorkflowAccessLevel.VIEW_ONLY)
-    )
-
-
 def is_worker_secret(secret: str | None) -> bool:
     expected = settings.ARTIFACTS_WORKER_SECRET
     return bool(expected and secret and constant_time_compare(secret, expected))
@@ -180,19 +158,3 @@ def get_authorize_url(slug: str, artifact_id: str) -> str:
         path_params["slug"] = slug
     path = get_route_path(artifact_authorize_route, path_params)
     return str(furl(settings.APP_BASE_URL) / path)
-
-
-def get_chat_artifact(builder_sr: SavedRun) -> Artifact | None:
-    """The artifact an Ask Gooey chat edits, found from any turn of it: also the ones
-    before the turn that made it, through their thread."""
-    if builder_sr.artifact:
-        return builder_sr.artifact
-    if not builder_sr.message_thread_id:
-        return None
-    return (
-        Artifact.objects.filter(
-            saved_runs__message_thread_id=builder_sr.message_thread_id
-        )
-        .order_by("-saved_runs__created_at")
-        .first()
-    )

@@ -212,11 +212,11 @@ def render_tool_search_dialog(function_urls: set[str]) -> None:
                 search_terms="gooey.ai gooeyai storage data user consent location remember conversation session",
             ),
             dict(
-                name="Bash",
+                name="Bash & Artifacts",
                 slug=GooeyToolkit.inbuilt.name,
                 logo="https://gooey.ai/favicon.ico",
-                description="Run bash commands in an isolated Linux sandbox.",
-                search_terms="gooey.ai gooeyai bash shell terminal command linux sandbox code",
+                description="Run bash commands in an isolated Linux sandbox, and make websites to share by link.",
+                search_terms="gooey.ai gooeyai bash shell terminal command linux sandbox code artifacts websites html pages",
             ),
         ]
         if settings.COMPOSIO_API_KEY:
@@ -278,6 +278,21 @@ def render_toolkit_tools(toolkit: dict[str, str], function_urls: set[str]) -> No
                     name="Run Bash Command",
                     slug="bash",
                     description="Run a bash command in an isolated Linux sandbox.",
+                ),
+                "create_artifact": dict(
+                    name="Create Artifact",
+                    slug="create_artifact",
+                    description="Make a website that people open and share by link. Its files are written with the Bash tool, so turn that on too.",
+                ),
+                "list_artifacts": dict(
+                    name="List Artifacts",
+                    slug="list_artifacts",
+                    description="Find websites in the workspace by their title or description.",
+                ),
+                "update_artifact": dict(
+                    name="Update Artifact",
+                    slug="update_artifact",
+                    description="Change a website's title, description, and who can view and edit it.",
                 ),
             }
         else:

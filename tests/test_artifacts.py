@@ -3,30 +3,43 @@ import hashlib
 import re
 import time
 from collections import defaultdict
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import quote, urlencode
-from unittest.mock import MagicMock, patch
 
-import gooey_gui as gui
 import pytest
 import yarl
-from modal.exception import ConflictError, NotFoundError, ServiceError
+from modal.exception import (
+    ConflictError,
+    InvalidError,
+    NotFoundError,
+    ServiceError,
+)
 from starlette.testclient import TestClient
 
+import gooey_gui as gui
 from app_users.models import AppUser
 from auth import auth_backend
-from bots.models import MessageThread, SavedRun, Workflow
+from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError
-from files import artifact_files, artifact_links
-from files.artifact_links import get_direct_url
-from bots.models.workflow import WorkflowAccessLevel
-from files.models import Artifact
-from functions.create_artifact_tool import CreateArtifactLLMTool
-from functions.gooey_builder_tools import (
-    get_current_builder_tools,
-    insert_gooey_builder_variables,
+from artifacts import links as artifact_links
+from artifacts import volumes as artifact_volumes
+from artifacts.permissions import (
+    can_edit_artifact,
+    can_share_artifact,
+    can_view_artifact,
 )
-from routers.artifacts import get_chat_artifact
+from artifacts.models import Artifact
+from functions import sandbox_tools
+from functions.composio_tools import render_tool_search_dialog
+from functions.inbuilt_tools import get_inbuilt_tools
+from functions.sandbox_tools import (
+    CreateArtifactLLMTool,
+    ListArtifactsLLMTool,
+    UpdateArtifactLLMTool,
+)
+from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
+from gooey_gui.core.state import threadlocal
 from server import app
 from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole
 
@@ -37,7 +50,7 @@ client = TestClient(app)
 def volumes():
     """Each artifact's volume, by artifact id."""
     volumes = defaultdict(MagicMock)
-    with patch.object(artifact_files, "get_volume", side_effect=volumes.__getitem__):
+    with patch.object(artifact_volumes, "get_volume", side_effect=volumes.__getitem__):
         yield volumes
 
 
@@ -56,7 +69,7 @@ def team(owner) -> Workspace:
 
 
 def test_access(owner, team):
-    """Who can view, edit and manage (share, delete) it at each sharing level."""
+    """Who can view and edit it at each sharing level; its creator and admins always can."""
     creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
     member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
     for user in (creator, member):
@@ -74,17 +87,17 @@ def test_access(owner, team):
     #      (creator, admin, member, outsider, logged out)
     expected = {
         (private, False): dict(
-            view=(1, 1, 0, 0, 0), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+            view=(1, 1, 0, 0, 0), edit=(1, 1, 0, 0, 0), share=(1, 1, 0, 0, 0)
         ),
         (view_only, False): dict(
-            view=(1, 1, 1, 0, 0), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+            view=(1, 1, 1, 0, 0), edit=(1, 1, 0, 0, 0), share=(1, 1, 0, 0, 0)
         ),
         (editable, False): dict(
-            view=(1, 1, 1, 0, 0), edit=(1, 1, 1, 0, 0), manage=(1, 1, 0, 0, 0)
+            view=(1, 1, 1, 0, 0), edit=(1, 1, 1, 0, 0), share=(1, 1, 0, 0, 0)
         ),
         # anyone with the link views it; editing still follows the workspace's level
         (private, True): dict(
-            view=(1, 1, 1, 1, 1), edit=(1, 1, 0, 0, 0), manage=(1, 1, 0, 0, 0)
+            view=(1, 1, 1, 1, 1), edit=(1, 1, 0, 0, 0), share=(1, 1, 0, 0, 0)
         ),
     }
     for (workspace_access, public), rights in expected.items():
@@ -95,75 +108,479 @@ def test_access(owner, team):
             else WorkflowAccessLevel.VIEW_ONLY
         )
         actual = dict(
-            view=tuple(int(artifact.can_view(user)) for user in users),
-            edit=tuple(int(artifact.can_edit(user)) for user in users),
-            manage=tuple(int(artifact.can_manage(user)) for user in users),
+            view=tuple(int(can_view_artifact(artifact, user)) for user in users),
+            edit=tuple(int(can_edit_artifact(artifact, user)) for user in users),
+            share=tuple(int(can_share_artifact(artifact, user)) for user in users),
         )
         assert actual == rights, (workspace_access, public)
 
 
-def test_get_chat_artifact(owner, team):
-    """Every turn of a chat finds its artifact, and the artifact finds its latest turn."""
-    artifact = Artifact.objects.create(workspace=team, created_by=owner)
-    thread = MessageThread.objects.create()
-    before = _builder_run("before", thread)
-    made_it = _builder_run("made-it", thread, artifact)
-    # forked into a thread of its own
-    forked = _builder_run("forked", MessageThread.objects.create(), artifact)
-    for sr in (before, made_it, forked):
-        assert get_chat_artifact(sr) == artifact
-    assert artifact.saved_runs.order_by("-created_at").first() == forked
+def test_removed_member_loses_access(owner, team):
+    """Even to what they created, at the level that lets every member edit it."""
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    membership = WorkspaceMembership.objects.create(workspace=team, user=member)
+    artifacts = [
+        Artifact.objects.create(
+            workspace=team,
+            created_by=creator,
+            workspace_access=WorkflowAccessLevel.EDIT,
+        )
+        for creator in (owner, member)
+    ]
+    for artifact in artifacts:
+        assert can_view_artifact(artifact, member)
+        assert can_edit_artifact(artifact, member)
 
-    # the same chat then makes another: its earlier turns keep the first
-    second = Artifact.objects.create(workspace=team, created_by=owner)
-    assert get_chat_artifact(_builder_run("second", thread, second)) == second
-    assert get_chat_artifact(made_it) == artifact
+    membership.delete()
+    # soft-deleted: the row is still there
+    assert WorkspaceMembership.all_objects.get(id=membership.id).deleted
+    for artifact in artifacts:
+        assert not can_view_artifact(artifact, member)
+        assert not can_edit_artifact(artifact, member)
+        # nor when the creator's own access is all that's left
+        artifact.workspace_access = WorkflowAccessLevel.VIEW_ONLY
+        assert not can_view_artifact(artifact, member)
+        assert not can_edit_artifact(artifact, member)
 
-    other = _builder_run("other", MessageThread.objects.create())
-    assert get_chat_artifact(other) is None
-    # deleting an artifact keeps its chat
-    artifact.delete()
-    forked.refresh_from_db()
-    assert get_chat_artifact(forked) is None
 
-
-def test_create_artifact_links_its_run(artifacts_domain, owner, team):
-    sr = _builder_run("create", MessageThread.objects.create())
-    sr.uid, sr.workspace = owner.uid, team
-    sr.save()
-    result = CreateArtifactLLMTool(sr).call(title="New Year")
-    sr.refresh_from_db()
-    assert sr.artifact.title == "New Year"
-    assert sr.artifact.sandbox_path == result["artifact_files"]
-    artifact_id = sr.artifact.artifact_id
-    assert (
-        result["artifact_url"] == f"https://new-year-{artifact_id}.artifacts.example/"
+def test_disabled_user_only_views_public_artifacts(owner, team):
+    creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    for user in (creator, member):
+        WorkspaceMembership.objects.create(workspace=team, user=user)
+    artifact = Artifact.objects.create(
+        workspace=team, created_by=creator, workspace_access=WorkflowAccessLevel.EDIT
     )
+    users = (creator, owner, member)
+    for user in users:
+        assert can_edit_artifact(artifact, user)
+        user.is_disabled = True
+
+    for workspace_access in (
+        WorkflowAccessLevel.VIEW_ONLY,
+        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.EDIT,
+    ):
+        artifact.workspace_access = workspace_access
+        for public_access, may_view in (
+            (WorkflowAccessLevel.VIEW_ONLY, False),
+            (WorkflowAccessLevel.FIND_AND_VIEW, True),
+        ):
+            artifact.public_access = public_access
+            for user in users:
+                assert can_view_artifact(artifact, user) == may_view
+                assert not can_edit_artifact(artifact, user)
+
+
+def test_create_artifact(artifacts_domain, owner, team):
+    tool = CreateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
+    result = tool.call(title="New Year")
+    artifact = Artifact.objects.get()
+    assert (artifact.title, artifact.workspace) == ("New Year", team)
+    assert artifact.created_by == owner
+    assert result == dict(
+        success=True,
+        artifact_id=artifact.artifact_id,
+        artifact_url=f"https://new-year-{artifact.artifact_id}.artifacts.example/",
+        artifact_files=artifact.volume_mount_path(),
+    )
+    assert artifact.description == ""
     # private: its link only opens for whoever may view it
-    assert sr.artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
-    assert sr.artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY
-    # the person stays in the chat
-    assert not sr.redirect_url
+    assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
+    assert artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY
+
+    result = tool.call(title="Menu", description=" What we serve. ")
+    artifact = Artifact.objects.get(artifact_id=result["artifact_id"])
+    assert artifact.description == "What we serve."
 
 
-def test_create_artifact_needs_a_domain(artifacts_domain, owner, team):
-    sr = _builder_run("no-domain", MessageThread.objects.create())
-    state = {}
-    insert_gooey_builder_variables(state, workflow_url="")
-    gui.set_session_state(state)
-    assert "create_artifact" in get_current_builder_tools(sr)
-    with patch.object(settings, "ARTIFACTS_BASE_URL", ""):
-        assert "create_artifact" not in get_current_builder_tools(sr)
+def test_list_artifacts_finds_what_its_user_may_find(artifacts_domain, owner, team):
+    creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    outsider = AppUser.objects.create(uid="outsider_uid", is_anonymous=False)
+    # even with a membership, as in a workspace of their own
+    anonymous = AppUser.objects.create(uid="anonymous_uid", is_anonymous=True)
+    for user in (creator, member, anonymous):
+        WorkspaceMembership.objects.create(workspace=team, user=user)
+    other_team = Workspace.objects.create(created_by=owner, name="other")
+
+    def make(title, workspace_access, workspace=team, **kwargs):
+        return Artifact.objects.create(
+            workspace=workspace,
+            created_by=creator,
+            title=title,
+            workspace_access=workspace_access,
+            **kwargs,
+        )
+
+    private = make(
+        "Private Plans", WorkflowAccessLevel.VIEW_ONLY, description="For the Bakery"
+    )
+    viewable = make("Public Plans", WorkflowAccessLevel.FIND_AND_VIEW)
+    editable = make("Menu", WorkflowAccessLevel.EDIT)
+    elsewhere = make(
+        "Other Plans",
+        WorkflowAccessLevel.EDIT,
+        workspace=other_team,
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
+
+    def find(user, **kwargs) -> dict[str, bool]:
+        """Whether they may edit each one, by title."""
+        tool = ListArtifactsLLMTool(None, {}).bind(workspace=team, current_user=user)
+        return {a["title"]: a["can_edit"] for a in tool.call(**kwargs)["artifacts"]}
+
+    # the latest first
+    assert list(find(owner)) == ["Menu", "Public Plans", "Private Plans"]
+    assert find(owner) == find(creator)
+    assert set(find(owner).values()) == {True}
+    assert find(member) == {"Menu": True, "Public Plans": False}
+    for user in (outsider, anonymous, None):
+        assert find(user) == {}
+
+    assert list(find(owner, query=" plans ")) == ["Public Plans", "Private Plans"]
+    assert list(find(member, query="plans")) == ["Public Plans"]
+    assert list(find(owner, query="bakery")) == ["Private Plans"]
+    assert find(member, query="bakery") == {}
+    assert list(find(owner, query=private.artifact_id)) == ["Private Plans"]
+    assert find(member, query=private.artifact_id) == {}
+    assert find(owner, query=elsewhere.artifact_id) == {}
+    # an id only as a whole
+    assert find(owner, query=editable.artifact_id[:-1]) == {}
+    assert len(find(owner, query=None)) == len(find(owner, query="")) == 3
+
+    tool = ListArtifactsLLMTool(None, {}).bind(workspace=team, current_user=member)
+    assert tool.call(query="public") == dict(
+        artifacts=[
+            dict(
+                artifact_id=viewable.artifact_id,
+                title="Public Plans",
+                description="",
+                workspace_access="view",
+                public_access=False,
+                artifact_url=viewable.get_app_url(),
+                can_edit=False,
+                can_share=False,
+                updated_at=viewable.updated_at.isoformat(),
+            )
+        ]
+    )
 
 
-def test_ask_gooey_is_told_which_artifact_it_edits(owner, team):
-    sr = _builder_run("no-artifact", MessageThread.objects.create())
-    assert "/artifacts/" not in CreateArtifactLLMTool(sr).spec_function["description"]
+def test_list_artifacts_says_how_each_is_shared(artifacts_domain, owner, team):
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    WorkspaceMembership.objects.create(workspace=team, user=member)
+    private, public = WorkflowAccessLevel.VIEW_ONLY, WorkflowAccessLevel.FIND_AND_VIEW
+    for title, created_by, workspace_access, public_access in (
+        ("a", owner, WorkflowAccessLevel.VIEW_ONLY, public),
+        ("b", owner, WorkflowAccessLevel.FIND_AND_VIEW, private),
+        ("c", owner, WorkflowAccessLevel.EDIT, public),
+        ("d", member, WorkflowAccessLevel.VIEW_ONLY, private),
+        # deprecated: members view it
+        ("e", owner, WorkflowAccessLevel.INTERNAL, private),
+    ):
+        Artifact.objects.create(
+            workspace=team,
+            created_by=created_by,
+            title=title,
+            workspace_access=workspace_access,
+            public_access=public_access,
+        )
 
-    artifact = Artifact.objects.create(workspace=team, created_by=owner)
-    sr = _builder_run("has-artifact", MessageThread.objects.create(), artifact)
-    description = CreateArtifactLLMTool(sr).spec_function["description"]
-    assert artifact.sandbox_path in description
+    def find(user) -> dict[str, tuple]:
+        tool = ListArtifactsLLMTool(None, {}).bind(workspace=team, current_user=user)
+        return {
+            a["title"]: (
+                a["workspace_access"],
+                a["public_access"],
+                a["can_edit"],
+                a["can_share"],
+            )
+            for a in tool.call()["artifacts"]
+        }
+
+    assert find(owner) == {
+        "a": ("private", True, True, True),
+        "b": ("view", False, True, True),
+        "c": ("edit", True, True, True),
+        "d": ("private", False, True, True),
+        "e": ("view", False, True, True),
+    }
+    assert find(member) == {
+        "b": ("view", False, False, False),
+        "c": ("edit", True, True, False),
+        "d": ("private", False, True, True),
+        "e": ("view", False, False, False),
+    }
+
+
+@pytest.mark.parametrize(
+    "arguments, changed",
+    [
+        (dict(title=" Bakery "), dict(title="Bakery")),
+        (dict(description=" Our bread. "), dict(description="Our bread.")),
+        (dict(description=""), dict(description="")),
+        (dict(workspace_access="private"), dict(workspace_access=1)),
+        (dict(workspace_access="view"), dict(workspace_access=2)),
+        (dict(workspace_access="edit"), dict(workspace_access=4)),
+        (dict(public_access=True), dict(public_access=2)),
+        (dict(public_access=False), dict(public_access=1)),
+        (
+            dict(
+                title="Bakery",
+                description="Our bread.",
+                workspace_access="edit",
+                public_access=True,
+            ),
+            dict(
+                title="Bakery",
+                description="Our bread.",
+                workspace_access=4,
+                public_access=2,
+            ),
+        ),
+        # null leaves it alone
+        (
+            dict(
+                title="Bakery",
+                description=None,
+                workspace_access=None,
+                public_access=None,
+            ),
+            dict(title="Bakery"),
+        ),
+    ],
+)
+def test_update_artifact_changes_only_what_it_is_given(
+    artifacts_domain, owner, team, arguments, changed
+):
+    artifact = Artifact.objects.create(
+        workspace=team,
+        created_by=owner,
+        title="Menu",
+        description="What we serve.",
+        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
+    before = _get_fields(artifact)
+    # changed elsewhere in the meantime: only its own fields are saved
+    parent = Artifact.objects.create(workspace=team, created_by=owner)
+    get_viewable_artifact = sandbox_tools.get_viewable_artifact
+
+    def get_then_change(*args):
+        found = get_viewable_artifact(*args)
+        Artifact.objects.filter(id=artifact.id).update(parent=parent)
+        return found
+
+    with patch.object(sandbox_tools, "get_viewable_artifact", get_then_change):
+        result = _update(owner, artifact, **arguments)
+
+    updated_at = artifact.updated_at
+    artifact.refresh_from_db()
+    assert _get_fields(artifact) == before | changed
+    assert artifact.parent == parent
+    assert artifact.updated_at > updated_at
+    assert result == dict(
+        artifact_id=artifact.artifact_id,
+        title=artifact.title,
+        description=artifact.description,
+        workspace_access={1: "private", 2: "view", 4: "edit"}[
+            artifact.workspace_access
+        ],
+        public_access=artifact.public_access == 2,
+        artifact_url=artifact.get_app_url(),
+    )
+
+
+def test_update_artifact_checks_its_arguments(artifacts_domain, owner, team):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner, title="Menu")
+    before = _get_fields(artifact)
+    for arguments, error in (
+        ({}, "Nothing to change"),
+        (dict(title=None, public_access=None), "Nothing to change"),
+        (dict(title=" "), "`title`"),
+        (dict(title=5), "`title`"),
+        (dict(description=["a"]), "`description`"),
+        (dict(workspace_access="public"), "`private`, `view`, `edit`"),
+        (dict(workspace_access=4), "`private`, `view`, `edit`"),
+        (dict(workspace_access=""), "`private`, `view`, `edit`"),
+        # each of these would count as true
+        (dict(public_access="false"), "`public_access`"),
+        (dict(public_access=1), "`public_access`"),
+        # nor is the valid part done
+        (dict(title="Bakery", workspace_access="public"), "`private`, `view`, `edit`"),
+    ):
+        assert error in _update(owner, artifact, **arguments)["error"], arguments
+        artifact.refresh_from_db()
+        assert _get_fields(artifact) == before, arguments
+
+
+def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
+    creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    outsider = AppUser.objects.create(uid="outsider_uid", is_anonymous=False)
+    disabled = AppUser.objects.create(
+        uid="disabled_uid", is_anonymous=False, is_disabled=True
+    )
+    for user in (creator, member, disabled):
+        WorkspaceMembership.objects.create(workspace=team, user=user)
+    text = dict(title="Bakery", description="Our bread.")
+    not_found = "not found in this workspace, or you don't have access"
+    not_editor = "not edit it"
+    not_sharer = "Only its creator and the workspace's admins"
+    private, view, edit = (
+        WorkflowAccessLevel.VIEW_ONLY,
+        WorkflowAccessLevel.FIND_AND_VIEW,
+        WorkflowAccessLevel.EDIT,
+    )
+    #   (user, workspace_access, public_access, error for the text, for the permissions)
+    for user, workspace_access, public_access, text_error, access_error in (
+        (creator, private, private, None, None),
+        (owner, private, private, None, None),
+        (member, private, private, not_found, not_found),
+        (member, view, private, not_editor, not_sharer),
+        (member, edit, private, None, not_sharer),
+        (outsider, edit, private, not_found, not_found),
+        (outsider, edit, view, not_editor, not_sharer),
+        (disabled, edit, private, not_found, not_found),
+        (disabled, edit, view, not_editor, not_sharer),
+        (None, edit, private, not_found, not_found),
+        (None, edit, view, not_editor, not_sharer),
+    ):
+        case = (user and user.uid, workspace_access, public_access)
+        for arguments, error in (
+            (text, text_error),
+            (dict(workspace_access="edit"), access_error),
+            (dict(public_access=True), access_error),
+            # one part that isn't allowed, and none of it is done
+            (text | dict(public_access=True), text_error or access_error),
+        ):
+            artifact = Artifact.objects.create(
+                workspace=team,
+                created_by=creator,
+                workspace_access=workspace_access,
+                public_access=public_access,
+            )
+            before = _get_fields(artifact)
+            result = _update(user, artifact, **arguments)
+            artifact.refresh_from_db()
+            if error:
+                assert error in result["error"], case
+                assert _get_fields(artifact) == before, case
+            else:
+                assert "error" not in result, case
+                assert _get_fields(artifact) != before, case
+
+
+def test_update_artifact_only_in_its_workspace(artifacts_domain, owner, team):
+    """Not even one of their own, or a public one; with the error for one that isn't there."""
+    other_team = Workspace.objects.create(created_by=owner, name="other")
+    WorkspaceMembership.objects.update_or_create(
+        workspace=other_team, user=owner, defaults=dict(role=WorkspaceRole.OWNER)
+    )
+    artifact = Artifact.objects.create(
+        workspace=other_team,
+        created_by=owner,
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
+    tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
+    errors = {
+        tool.call(artifact_id=id, title="Bakery")["error"].replace(id, "")
+        for id in (artifact.artifact_id, "nope")
+    }
+    assert len(errors) == 1
+    artifact.refresh_from_db()
+    assert artifact.title == ""
+
+
+def test_update_artifact_link_and_access_follow(artifacts_domain, owner, team):
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    WorkspaceMembership.objects.create(workspace=team, user=member)
+    artifact = Artifact.objects.create(workspace=team, created_by=owner, title="Menu")
+    old_label = _label(artifact.get_app_url())
+
+    result = _update(owner, artifact, title="Bakery", public_access=True)
+    label = _label(result["artifact_url"])
+    assert label == f"bakery-{artifact.artifact_id}"
+    # the old link keeps working
+    for each in (label, old_label):
+        assert _get_file(each).status_code == 200
+
+    _update(owner, artifact, workspace_access="view", public_access=False)
+    assert _get_file(label).status_code == 404
+    # logging in from the old link goes back to it
+    response = _get_as(member, _authorize_path(old_label))
+    assert response.status_code == 302
+    callback_url = yarl.URL(response.headers["location"])
+    assert str(callback_url.with_query(None)) == _callback_url(old_label)
+    response = _exchange(callback_url.query["code"], old_label)
+    access_token = response.json()["access_token"]
+    for each in (label, old_label):
+        assert _get_file(each, access_token).status_code == 200
+
+    # private again: what's been given out opens nothing, but for whoever still may
+    owner_access_token = _get_access_token(artifact, owner)
+    _update(owner, artifact, workspace_access="private")
+    for each in (label, old_label):
+        assert _get_file(each, access_token).status_code == 404
+        assert _get_file(each, owner_access_token).status_code == 200
+
+
+def _update(user: AppUser | None, artifact: Artifact, **arguments) -> dict:
+    tool = UpdateArtifactLLMTool(None, {}).bind(
+        workspace=artifact.workspace, current_user=user
+    )
+    return tool.call(artifact_id=artifact.artifact_id, **arguments)
+
+
+def _get_fields(artifact: Artifact) -> dict:
+    fields = ("title", "description", "workspace_access", "public_access")
+    return {field: getattr(artifact, field) for field in fields}
+
+
+def test_list_artifacts_says_when_there_are_more(artifacts_domain, owner, team):
+    tool = ListArtifactsLLMTool(None, {}).bind(workspace=team, current_user=owner)
+    for i in range(20):
+        Artifact.objects.create(workspace=team, created_by=owner, title=f"Site {i}")
+    result = tool.call()
+    assert len(result["artifacts"]) == 20
+    assert "note" not in result
+
+    Artifact.objects.create(workspace=team, created_by=owner, title="Newest")
+    result = tool.call()
+    assert len(result["artifacts"]) == 20
+    assert result["artifacts"][0]["title"] == "Newest"
+    assert "query" in result["note"]
+    assert "note" not in tool.call(query="newest")
+
+
+@pytest.mark.parametrize(
+    "name", ["create_artifact", "list_artifacts", "update_artifact"]
+)
+def test_artifact_tools_are_picked_as_bash_is(transactional_db, name):
+    path = f"/tools/inbuilt/{name}"
+    state = dict(functions=[dict(url=settings.APP_BASE_URL + path, trigger="prompt")])
+    with patch.object(settings, "COMPOSIO_API_KEY", ""):
+        assert [tool.name for tool in get_inbuilt_tools(state)] == [name]
+        for query in ("", "bash", "website", "artifact"):
+            picker = _render_tool_picker(query)
+            for tool_name in ("bash", name):
+                assert f"inbuilt_tool:inbuilt/{tool_name}" in picker, query
+        assert "inbuilt_tool:inbuilt" not in _render_tool_picker("consent")
+    assert client.get(path).status_code == 200
+
+
+def _render_tool_picker(query: str) -> str:
+    """What searching for a tool to add to an agent shows, with the toolkit open."""
+    gui.set_session_state({"inbuilt_toolkit:inbuilt": True})
+    root = RenderTreeNode("root")
+    with (
+        patch.object(threadlocal, "styles", {}, create=True),
+        patch.object(gui, "text_input", return_value=query),
+        NestingCtx(root),
+    ):
+        render_tool_search_dialog(set())
+    return str(root.to_dict())
 
 
 def test_sandbox_mounts_only_what_its_user_may_open(volumes, owner, team):
@@ -186,12 +603,14 @@ def test_sandbox_mounts_only_what_its_user_may_open(volumes, owner, team):
     ]
 
     def mounts(user, *ids, workspace=team):
-        return artifact_files.get_sandbox_volumes(list(ids), user, workspace)
+        return artifact_volumes.get_sandbox_volumes(list(ids), user, workspace)
 
     def read_only(artifact_id):
         return volumes[artifact_id].with_mount_options(read_only=True)
 
     assert mounts(owner) == {}
+    # the model may repeat one
+    assert mounts(owner, private, private) == mounts(owner, private)
     # only the ones asked for, together in one sandbox
     assert mounts(owner, private, viewable) == {
         f"/artifacts/{private}/": volumes[private],
@@ -227,9 +646,13 @@ def test_sandbox_mounts_only_what_its_user_may_open(volumes, owner, team):
         with pytest.raises(UserError, match="not found in this workspace"):
             mounts(owner, artifact_id, workspace=other)
 
+    # without a user, or with a disabled one, only public ones, as for anyone
     owner.is_disabled = True
-    with pytest.raises(UserError):
-        mounts(owner, private)
+    for user in (None, owner):
+        assert mounts(user, public) == {f"/artifacts/{public}/": read_only(public)}
+        for artifact_id in (private, viewable, editable):
+            with pytest.raises(UserError, match="not found in this workspace"):
+                mounts(user, artifact_id)
 
 
 @pytest.fixture
@@ -249,7 +672,7 @@ def test_public_link(artifacts_domain, owner, team):
         public_access=WorkflowAccessLevel.FIND_AND_VIEW,
     )
     artifact_id = artifact.artifact_id
-    label = _label(get_direct_url(artifact))
+    label = _label(artifact.get_app_url())
     assert label == f"new-year-countdown-{artifact_id}"
     # its slug is only for show
     labels = (label, artifact_id, f"old-{artifact_id}", f"a-b-c-d-e-{artifact_id}")
@@ -282,7 +705,7 @@ def test_public_link(artifacts_domain, owner, team):
     ],
 )
 def test_direct_url_is_a_valid_host_name(artifacts_domain, title, slug):
-    label = _label(get_direct_url(Artifact(title=title, artifact_id="nbmn586cdj49")))
+    label = _label(Artifact(title=title, artifact_id="nbmn586cdj49").get_app_url())
     assert label == f"{slug}nbmn586cdj49"
     assert len(label) <= 63
     assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", label)
@@ -487,8 +910,6 @@ def test_authorize_is_refused(private_artifact, owner, team):
     owner.is_disabled = True
     assert _get_as(owner, path).status_code == 404
     owner.is_disabled = False
-    with patch.object(settings, "ARTIFACTS_BASE_URL", ""):
-        assert _get_as(owner, path).status_code == 404
     assert _get_as(owner, path).status_code == 302
 
 
@@ -563,37 +984,30 @@ def test_old_preview_addresses_open_nothing(private_artifact, owner):
 
 def test_download_urls(owner, team):
     artifact = Artifact.objects.create(workspace=team, created_by=owner)
-    get_urls = MagicMock(return_value=["https://m/1"])
+    # Modal's API, so that this goes through its event loop as the real request does
+    get_file = AsyncMock(return_value=MagicMock(get_urls=["https://m/1"]))
+    modal_client = MagicMock()
+    modal_client.stub.VolumeGetFile2 = get_file
     with (
-        patch.object(artifact_files, "get_volume_id", return_value="vo-1"),
-        patch.object(artifact_files, "get_volume_file_urls", return_value=get_urls),
+        patch.object(artifact_volumes, "get_volume_id", return_value="vo-1"),
+        patch("modal.client._Client.from_env", AsyncMock(return_value=modal_client)),
     ):
-        assert artifact_files.get_download_urls(artifact, "a/b.js") == ["https://m/1"]
-        get_urls.assert_called_once_with("vo-1", "a/b.js")
+        assert artifact_volumes.get_download_urls(artifact, "a/b.js") == ["https://m/1"]
+        (request,) = get_file.await_args.args
+        assert (request.volume_id, request.path) == ("vo-1", "a/b.js")
         for path in (".git/HEAD", "a/.git/config", "a/../.git/HEAD"):
-            assert artifact_files.get_download_urls(artifact, path) is None
-        get_urls.assert_called_once()
+            assert artifact_volumes.get_download_urls(artifact, path) is None
+        get_file.assert_awaited_once()
 
-        get_urls.side_effect = NotFoundError("no such file")
-        assert artifact_files.get_download_urls(artifact, "nope.js") is None
+        get_file.side_effect = NotFoundError("no such file")
+        assert artifact_volumes.get_download_urls(artifact, "nope.js") is None
         # a folder, then a failure that isn't about the file
-        get_urls.side_effect = ConflictError("is a folder")
-        assert artifact_files.get_download_urls(artifact, "a") is None
-        get_urls.side_effect = ServiceError("unavailable")
+        for error in (InvalidError("is a folder"), ConflictError("is a folder")):
+            get_file.side_effect = error
+            assert artifact_volumes.get_download_urls(artifact, "a") is None
+        get_file.side_effect = ServiceError("unavailable")
         with pytest.raises(ServiceError):
-            artifact_files.get_download_urls(artifact, "a")
-
-
-def _builder_run(
-    run_id: str, thread: MessageThread, artifact: Artifact | None = None
-) -> SavedRun:
-    return SavedRun.objects.create(
-        workflow=Workflow.VIDEO_BOTS,
-        run_id=run_id,
-        surface=SavedRun.Surface.builder_prompt,
-        message_thread=thread,
-        artifact=artifact,
-    )
+            artifact_volumes.get_download_urls(artifact, "a")
 
 
 def _get_access_token(artifact: Artifact, user: AppUser) -> str:

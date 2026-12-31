@@ -24,16 +24,13 @@ from daras_ai_v2.exceptions import PaymentRequired, UserError, raise_for_status
 from daras_ai_v2.field_render import field_desc, field_title
 from daras_ai_v2.functional import map_parallel
 from daras_ai_v2.pydantic_validation import PydanticEnumMixin
-from files.artifact_files import get_sandbox_volumes
+from artifacts.volumes import get_sandbox_volumes
 from functions.models import CalledFunction, FunctionScopes, VariableSchema
 from managed_secrets.models import ManagedSecret
 from memory.models import MemoryEntry
 
 
-# ARTIFACTS_BASE_URL is unset where artifacts aren't served
-ARTIFACT_LINK_FORMAT = (settings.ARTIFACTS_BASE_URL or "https://<domain>").replace(
-    "://", "://<title>-<id>."
-)
+ARTIFACT_LINK_FORMAT = settings.ARTIFACTS_BASE_URL.replace("://", "://<title>-<id>.")
 
 
 class ConsoleLogs(BaseModel):
@@ -111,13 +108,13 @@ class FunctionsPage(BasePage):
             title="GPU",
             description="GPU to be used for the code execution. Only available for Python and Bash.",
         )
-        # the bash tool gives these three descriptions to the model too
         mount_files: bool = Field(
             True,
             title="Mount workspace files",
             description="Mount the workspace's files in `/workspace`, the working directory. "
             "Without them, anything written there is lost when the code ends.",
         )
+        # the bash tool gives these two descriptions to the model too
         artifacts: list[str] | None = Field(
             None,
             title="Artifacts",
@@ -163,11 +160,14 @@ class FunctionsPage(BasePage):
                 [CodeLanguages.bash.value], workspace=self.current_workspace
             )
 
-        artifact_volumes = {}
-        if request.artifacts and request.language != CodeLanguages.javascript:
-            artifact_volumes = get_sandbox_volumes(
-                request.artifacts, self.request.user, self.current_workspace
-            )
+        volumes = {}
+        if request.language != CodeLanguages.javascript:
+            if request.mount_files:
+                volumes |= get_workspace_files_mount(self.current_workspace.id)
+            if request.artifacts:
+                volumes |= get_sandbox_volumes(
+                    request.artifacts, self.request.user, self.current_workspace
+                )
 
         if request.secrets:
             yield "Decrypting secrets..."
@@ -203,7 +203,7 @@ class FunctionsPage(BasePage):
                     gpu=request.gpu,
                     gooey_memory=gooey_memory_before,
                     mount_files=request.mount_files,
-                    artifact_volumes=artifact_volumes,
+                    volumes=volumes,
                 )
             case CodeLanguages.javascript:
                 gooey_memory_after = execute_js(
@@ -216,14 +216,12 @@ class FunctionsPage(BasePage):
                 )
             case CodeLanguages.bash:
                 execute_bash(
-                    workspace_id=self.current_workspace.id,
                     code=request.code,
                     variables=variables,
                     env=env,
                     response=response,
                     gpu=request.gpu,
-                    mount_files=request.mount_files,
-                    artifact_volumes=artifact_volumes,
+                    volumes=volumes,
                     apt_install=request.apt_install,
                 )
         self._apply_gooey_memory_updates(
@@ -418,7 +416,7 @@ def execute_python(
     gpu: str | None,
     gooey_memory: dict[str, typing.Any] | None,
     mount_files: bool,
-    artifact_volumes: dict,
+    volumes: dict,
     output_limit: int = 256_000,
 ) -> dict[str, typing.Any] | None:
     import modal
@@ -464,11 +462,7 @@ def execute_python(
             image=image,
             secrets=[modal.Secret.from_dict(env or {})],
             workdir="/workspace",
-            volumes={
-                "/app": vol,
-                **(get_workspace_files_mount(workspace_id) if mount_files else {}),
-                **artifact_volumes,
-            },
+            volumes={"/app": vol, **volumes},
             gpu=gpu,
             timeout=30 * 60,  # 30 minutes
         )
@@ -565,13 +559,11 @@ def execute_js(
 
 def execute_bash(
     *,
-    workspace_id: str,
     code: str,
     variables: dict[str, typing.Any],
     env: dict[str, str] | None,
     response: "FunctionsPage.ResponseModel",
-    mount_files: bool,
-    artifact_volumes: dict,
+    volumes: dict,
     apt_install: list[str] | None = None,
     gpu: str | None = None,
     output_limit: int = 256_000,
@@ -603,10 +595,7 @@ def execute_bash(
             image=image,
             secrets=[modal.Secret.from_dict(env)],
             workdir="/workspace",
-            volumes={
-                **(get_workspace_files_mount(workspace_id) if mount_files else {}),
-                **artifact_volumes,
-            },
+            volumes=volumes,
             gpu=gpu,
             timeout=30 * 60,  # 30 minutes
         )

@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from furl import furl
@@ -19,8 +19,14 @@ from bots.models import (
 )
 from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2 import harness
-from files.models import Artifact
+from daras_ai_v2.fastapi_tricks import get_app_route_url
+from artifacts import volumes as artifact_volumes
+from artifacts.models import Artifact
+from functions.sandbox_tools import BashLLMTool
+from recipes.Functions import FunctionsPage
+from routers.root import tool_page
 from server import app
+from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole
 
 client = TestClient(app)
 
@@ -31,7 +37,10 @@ def builder(transactional_db, force_authentication):
     bi = BotIntegration.objects.create(
         platform=Platform.WEB,
         name="builder",
-        published_run=_make_builder_pr(force_authentication),
+        published_run=_make_agent(
+            force_authentication,
+            functions=[_tool_function("create_artifact", "Create Artifact")],
+        ),
     )
     with (
         patch("daras_ai_v2.settings.GOOEY_BUILDER_INTEGRATION_ID", bi.id),
@@ -83,7 +92,6 @@ def test_artifact_is_created_from_the_new_page(builder, force_authentication):
     artifact = Artifact.objects.get()
     assert artifact.title == "New Year"
     assert (artifact.workspace, artifact.created_by) == (workspace, user)
-    assert builder_sr.artifact == artifact
 
     # the tool gave Ask Gooey the link, and the folder to write index.html in
     artifact_url = f"https://new-year-{artifact.artifact_id}.artifacts.example/"
@@ -91,8 +99,9 @@ def test_artifact_is_created_from_the_new_page(builder, force_authentication):
     assert tool_msg["run_url"] == artifact_url
     assert json.loads(tool_msg["content"]) == {
         "success": True,
+        "artifact_id": artifact.artifact_id,
         "artifact_url": artifact_url,
-        "artifact_files": artifact.sandbox_path,
+        "artifact_files": artifact.volume_mount_path(),
     }
     # which only opens for whoever may view it
     assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
@@ -103,6 +112,100 @@ def test_artifact_is_created_from_the_new_page(builder, force_authentication):
     r = client.post(str(chat_path), json={}, follow_redirects=False)
     assert r.status_code == 200, r.text
     assert artifact_url in r.text
+
+
+def test_follow_up_opens_the_artifact_by_its_id(builder, force_authentication):
+    user = force_authentication
+    workspace = user.get_or_create_personal_workspace()[0]
+    made_it = _send_message(FakeModel(), "make a new year countdown website")
+    artifact = Artifact.objects.get()
+
+    follow_up = _send_message(
+        _just_reply, "make it blue", builder_run_url=made_it.get_app_url()
+    )
+    assert follow_up != made_it
+    assert follow_up.message_thread == made_it.message_thread
+    assert follow_up.workspace == workspace
+    # Ask Gooey finds the id in the link, in the chat's text
+    assert artifact.artifact_id in json.dumps(follow_up.state["messages"])
+
+    with patch.object(FunctionsPage, "get_root_pr"):
+        bash = BashLLMTool(None, {})
+    assert bash.get_request_body({"command": "ls"})["artifacts"] is None
+    body = bash.get_request_body({"command": "ls", "artifacts": [artifact.artifact_id]})
+    with patch.object(artifact_volumes, "get_volume", return_value="vol"):
+        assert artifact_volumes.get_sandbox_volumes(
+            body["artifacts"], user, follow_up.workspace
+        ) == {artifact.volume_mount_path(): "vol"}
+
+    # after switching workspaces, the chat goes on in the one they're in
+    team = Workspace.objects.create(created_by=user, name="team")
+    WorkspaceMembership.objects.update_or_create(
+        workspace=team, user=user, defaults=dict(role=WorkspaceRole.OWNER)
+    )
+    # each request would load the user anew
+    del user.cached_workspaces
+    with patch("daras_ai_v2.gooey_builder.get_current_workspace", return_value=team):
+        switched = _send_message(
+            _just_reply, "and bigger", builder_run_url=follow_up.get_app_url()
+        )
+    assert switched.workspace == team
+
+
+def test_any_agent_makes_artifacts_when_turned_on(
+    transactional_db, force_authentication
+):
+    user = force_authentication
+    team = Workspace.objects.create(created_by=user, name="team", balance=1000)
+    WorkspaceMembership.objects.update_or_create(
+        workspace=team, user=user, defaults=dict(role=WorkspaceRole.OWNER)
+    )
+    user.__dict__.pop("cached_workspaces", None)
+    create = _tool_function("create_artifact", "Create Artifact")
+    find = _tool_function("list_artifacts", "List Artifacts")
+    agent = _make_agent(user, functions=[])
+
+    def run(model, functions: list[dict]):
+        """The tools the model was offered."""
+        model = MagicMock(side_effect=model)
+        with (
+            patch.object(harness, "run_language_model", model),
+            patch("daras_ai_v2.settings.COMPOSIO_API_KEY", ""),
+        ):
+            result, sr = agent.submit_api_call(
+                current_user=user,
+                workspace=team,
+                request_body=dict(input_prompt="make a website", functions=functions),
+            )
+            sr.wait_for_celery_result(result)
+        assert not sr.error_msg, sr.error_msg
+        assert sr.workspace == team
+        return {tool.name for tool in model.call_args.kwargs["tools"]}
+
+    artifact_tools = {"create_artifact", "list_artifacts"}
+    assert not run(_just_reply, []) & artifact_tools
+    assert run(_just_reply, [find]) & artifact_tools == {"list_artifacts"}
+    assert not Artifact.objects.exists()
+
+    assert run(FakeModel(), [create, find]) >= artifact_tools
+    artifact = Artifact.objects.get()
+    assert (artifact.workspace, artifact.created_by) == (team, user)
+
+
+def _send_message(model, prompt: str, **body) -> SavedRun:
+    """The run that a message from the prompt box makes."""
+    input_data = dict(input_prompt=prompt, input_images=[], input_documents=[])
+    with patch.object(harness, "run_language_model", model):
+        r = client.post(
+            "/__/gooey-builder/send-message", json=dict(input_data=input_data, **body)
+        )
+    assert r.status_code == 200, r.text
+    run_id = furl(r.json()).path.segments[1].rsplit("-", 1)[-1]
+    return SavedRun.objects.get(run_id=run_id)
+
+
+def _just_reply(**kwargs):
+    return iter([[{"role": "assistant", "content": "Done", "finish_reason": "stop"}]])
 
 
 class FakeModel:
@@ -132,7 +235,15 @@ class FakeModel:
         return iter([[reply]])
 
 
-def _make_builder_pr(user: AppUser) -> PublishedRun:
+def _tool_function(name: str, label: str) -> dict:
+    """What picking an inbuilt tool adds to an agent's `functions`."""
+    url = get_app_route_url(
+        tool_page, path_params=dict(toolkit_slug="inbuilt", tool_slug=name)
+    )
+    return dict(trigger="prompt", url=url, label=label)
+
+
+def _make_agent(user: AppUser, functions: list[dict]) -> PublishedRun:
     model = AIModelSpec.objects.create(
         name="fake_builder_model",
         label="Fake Builder Model",
@@ -146,7 +257,7 @@ def _make_builder_pr(user: AppUser) -> PublishedRun:
         run_id=uuid.uuid4().hex,
         uid=user.uid,
         workspace=workspace,
-        state={"selected_model": model.name},
+        state={"selected_model": model.name, "functions": functions},
     )
     return PublishedRun.objects.create_with_version(
         workflow=Workflow.VIDEO_BOTS,

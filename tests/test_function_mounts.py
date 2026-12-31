@@ -12,10 +12,9 @@ from app_users.models import AppUser
 from bots.models import SavedRun, Workflow
 from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2.exceptions import UserError
-from files import artifact_files
-from files.models import Artifact
-from functions.inbuilt_tools import BashLLMTool
-from functions.models import CalledFunction, FunctionTrigger
+from artifacts import volumes as artifact_volumes
+from artifacts.models import Artifact
+from functions.sandbox_tools import BashLLMTool, CreateArtifactLLMTool
 from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
 from recipes.Functions import (
     FunctionsPage,
@@ -50,7 +49,9 @@ def sandbox():
         patch("modal.App.lookup"),
         patch("modal.Volume.ephemeral") as ephemeral,
         patch("modal.Sandbox.create", return_value=sb) as create,
-        patch.object(artifact_files, "get_volume", side_effect=lambda id: f"vol-{id}"),
+        patch.object(
+            artifact_volumes, "get_volume", side_effect=lambda id: f"vol-{id}"
+        ),
         patch("recipes.Functions.update_gcs_content_types") as update_content_types,
     ):
         vol = ephemeral.return_value.__enter__.return_value
@@ -110,42 +111,41 @@ def test_apt_install_that_fails_says_so(sandbox, owner, team):
 def test_bash_tool_passes_on_its_options(owner, team):
     tool = _bash_tool(_make_run(owner, team))
     assert tool.get_request_body({"command": "ls"}) == dict(
-        language="bash", code="ls", mount_files=True, artifacts=None, apt_install=None
+        language="bash", code="ls", mount_files=False, artifacts=None, apt_install=None
     )
-    options = dict(mount_files=False, artifacts=["a", "b"], apt_install=["ffmpeg"])
+    options = dict(mount_files=True, artifacts=["a", "b"], apt_install=["ffmpeg"])
     assert tool.get_request_body({"command": "ls"} | options) == (
         dict(language="bash", code="ls") | options
     )
     nulls = dict(mount_files=None, artifacts=None, apt_install=None)
-    assert tool.get_request_body({"command": "ls"} | nulls)["mount_files"] is True
+    assert tool.get_request_body({"command": "ls"} | nulls) == (
+        tool.get_request_body({"command": "ls"})
+    )
 
 
-def test_bash_tool_always_has_the_chats_artifact(owner, team):
-    sr = _make_run(owner, team, surface=SavedRun.Surface.builder_prompt)
-    tool = _bash_tool(sr)
-    # made during this same turn, by create_artifact
-    artifact = Artifact.objects.create(workspace=team, created_by=owner)
-    sr.artifact = artifact
-    id = artifact.artifact_id
-    for given, mounted in ((None, [id]), (["b"], [id, "b"]), ([id, "b"], [id, "b"])):
+def test_bash_tool_mounts_files_only_when_asked_to(owner, team):
+    tool = _bash_tool(_make_run(owner, team))
+    params = tool.spec_parameters
+    assert params["required"] == ["command"]
+    assert params["properties"]["mount_files"]["default"] is False
+    for given, mounted in (
+        ({}, False),
+        ({"mount_files": None}, False),
+        ({"mount_files": False}, False),
+        ({"mount_files": True}, True),
+    ):
+        body = tool.get_request_body({"command": "ls"} | given)
+        assert body["mount_files"] is mounted
+
+
+def test_bash_tool_mounts_only_the_artifacts_it_is_given(owner, team):
+    # also in the run that made one
+    create = CreateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
+    id = create.call(title="New Year")["artifact_id"]
+    tool = _bash_tool(_make_run(owner, team))
+    for given, mounted in ((None, None), ([], None), (["b"], ["b"]), ([id], [id])):
         body = tool.get_request_body({"command": "ls", "artifacts": given})
         assert body["artifacts"] == mounted
-
-
-def test_deployed_bots_cant_open_artifacts(owner, team):
-    bot_sr = _make_run(owner, team, surface=SavedRun.Surface.deployment)
-    # an agent the bot calls as a tool
-    agent_sr = _make_run(owner, team, surface=SavedRun.Surface.tool_call)
-    CalledFunction.objects.create(
-        saved_run=bot_sr,
-        function_run=agent_sr,
-        trigger=FunctionTrigger.prompt.db_value,
-    )
-    for sr in (bot_sr, agent_sr):
-        tool = _bash_tool(sr)
-        with pytest.raises(UserError, match="deployed bot"):
-            tool.get_request_body({"command": "ls", "artifacts": ["a"]})
-        assert tool.get_request_body({"command": "ls"})["artifacts"] is None
 
 
 def test_artifact_options(owner, team):

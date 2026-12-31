@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import gooey_gui as gui
 from bots.models import SavedRun
-from daras_ai_v2 import settings
 from daras_ai_v2.workflow_url_input import url_to_runs
 from functions.base_llm_tool import (
     BaseLLMTool,
 )
-from functions.create_artifact_tool import CreateArtifactLLMTool
 from functions.gooey_builder_deploy_tool import DeployWorkflowLLMTool
 from functions.gooey_builder_workflow_tools import (
     WORKFLOW_URL_KEY,
@@ -46,9 +44,6 @@ def get_current_builder_tools(builder_sr: SavedRun) -> dict[str, BaseLLMTool]:
         SaveWorkflowLLMTool(page_cls, sr, pr, builder_sr),
         SaveAsNewWorkflowLLMTool(page_cls, sr, pr, builder_sr),
     ]
-    # without it, there'd be no link to give
-    if settings.ARTIFACTS_BASE_URL:
-        tools.append(CreateArtifactLLMTool(builder_sr))
     if workflow_url:
         tools += [
             DeployWorkflowLLMTool(page_cls, sr, pr, builder_sr),

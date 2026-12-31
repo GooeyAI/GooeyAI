@@ -561,7 +561,6 @@ class SavedRunAdmin(GooeyModelAdmin):
         "workspace",
         "parent_builder_saved_run",
         "message_thread",
-        "artifact",
     ]
 
     readonly_fields = [

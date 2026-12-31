@@ -76,6 +76,7 @@ from functions.models import (
     RecipeFunction,
     VariableSchema,
 )
+from functions.sandbox_tools import ArtifactLLMTool
 from functions.workflow_tools import WorkflowLLMTool
 from gooey_gui.types.eco_label_props import RunBillingProps
 from gooey_gui.types.run_timeline_props import RunTimelineProps
@@ -1523,6 +1524,10 @@ class BasePage:
                 return tool.bind(memory_entry)
             case UpdateConversationTitleLLMTool():
                 return tool.bind(current_user=self.request.user)
+            case ArtifactLLMTool():
+                return tool.bind(
+                    workspace=self.current_sr.workspace, current_user=self.request.user
+                )
             case _:
                 return tool
 

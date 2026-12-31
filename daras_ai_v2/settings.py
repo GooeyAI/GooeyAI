@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "number_cycling",
     "memory",
     "cms",
+    "artifacts",
 ]
 if DEBUG:
     INSTALLED_APPS.append("silk")
@@ -572,9 +573,9 @@ MODAL_ARTIFACTS_VOLUME_PREFIX = config(
     "MODAL_ARTIFACTS_VOLUME_PREFIX",
     "gooey-artifacts-dev" if DEBUG else "gooey-artifacts",
 )
-# where files/artifacts_cf serves artifacts, each on a subdomain of this. Never a gooey.ai
-# address: they run code people write. Unset, Ask Gooey isn't offered create_artifact
-ARTIFACTS_BASE_URL = config("ARTIFACTS_BASE_URL", "")
+# where artifacts/cloudflare_worker serves artifacts, each on a subdomain of this. Never a gooey.ai
+# address: they run code people write
+ARTIFACTS_BASE_URL = config("ARTIFACTS_BASE_URL", "http://localhost:8787")
 ARTIFACTS_WORKER_SECRET = config("ARTIFACTS_WORKER_SECRET", "")
 
 HF_TOKEN = config("HF_TOKEN", "")

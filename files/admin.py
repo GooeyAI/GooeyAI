@@ -1,12 +1,7 @@
 from django.contrib import admin
 
-from bots.admin_links import (
-    change_obj_url,
-    list_related_html_url,
-    open_in_new_tab,
-)
-from files.artifact_links import get_direct_url
-from files.models import Artifact, FileMetadata, UploadedFile
+from bots.admin_links import change_obj_url, open_in_new_tab
+from files.models import FileMetadata, UploadedFile
 
 
 @admin.register(FileMetadata)
@@ -57,38 +52,3 @@ class UploadedFileAdmin(admin.ModelAdmin):
     @admin.display(description="File URL")
     def f_url_link(self, obj: UploadedFile):
         return open_in_new_tab(obj.f_url, label=obj.f_url)
-
-
-@admin.register(Artifact)
-class ArtifactAdmin(admin.ModelAdmin):
-    list_display = (
-        "__str__",
-        "workspace",
-        "created_by",
-        "workspace_access",
-        "public_access",
-        "updated_at",
-    )
-    list_filter = ("workspace_access", "public_access")
-    search_fields = ("title", "artifact_id")
-    autocomplete_fields = (
-        "workspace",
-        "created_by",
-        "parent",
-    )
-    readonly_fields = (
-        "artifact_id",
-        "url",
-        "view_saved_runs",
-        "created_at",
-        "updated_at",
-    )
-
-    @admin.display(description="Address")
-    def url(self, obj: Artifact):
-        url = get_direct_url(obj)
-        return url and open_in_new_tab(url, label=url)
-
-    @admin.display(description="Ask Gooey runs")
-    def view_saved_runs(self, obj: Artifact):
-        return list_related_html_url(obj.saved_runs, show_add=False)

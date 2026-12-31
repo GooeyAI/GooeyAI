@@ -7,12 +7,9 @@ from django.template.defaultfilters import filesizeformat
 from loguru import logger
 
 from bots.custom_fields import CustomURLField
-from daras_ai_v2.crypto import get_random_doc_id
 
 if typing.TYPE_CHECKING:
     from django.db.models import QuerySet
-
-    from app_users.models import AppUser
     from google.cloud.storage import Blob
 
 
@@ -121,101 +118,3 @@ class UploadedFile(models.Model):
                 name="uploadedfile_bucket_object_unique",
             ),
         ]
-
-
-# above Artifact, whose fields call it as their class body runs
-def get_access_level_choices():
-    # imported here: bots.models imports app_users.models, which imports this module
-    from bots.models.workflow import WorkflowAccessLevel
-
-    return WorkflowAccessLevel.choices
-
-
-class Artifact(models.Model):
-    """
-    Something Ask Gooey makes and keeps editing, rather than a workflow's output: today a
-    website, an `index.html` and the files beside it.
-
-    Its files are in a Modal Volume of its own (see files/artifact_files.py), edited in place by the Bash function runs Ask Gooey writes;
-    there are no versions or drafts. Sharing, as for a workflow, is its only publishing:
-    what its workspace's members may do with it (`workspace_access`), and whether anyone
-    with the link may view it (`public_access`).
-    """
-
-    artifact_id = models.CharField(
-        max_length=32, unique=True, default=get_random_doc_id
-    )
-    workspace = models.ForeignKey(
-        "workspaces.Workspace", on_delete=models.CASCADE, related_name="artifacts"
-    )
-    created_by = models.ForeignKey(
-        "app_users.AppUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="artifacts",
-    )
-    title = models.TextField(default="", blank=True)
-    # Private (VIEW_ONLY): its creator and the workspace's admins; View Only
-    # (FIND_AND_VIEW): members find and view it; Editable (EDIT): members find and edit it
-    workspace_access = models.IntegerField(
-        choices=get_access_level_choices,
-        default=1,  # VIEW_ONLY
-    )
-    # FIND_AND_VIEW: anyone with the link can view it (it's listed nowhere)
-    public_access = models.IntegerField(
-        choices=get_access_level_choices,
-        default=1,  # VIEW_ONLY
-    )
-    parent = models.ForeignKey(
-        "self",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="children",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    def __str__(self):
-        return self.title or self.artifact_id
-
-    @property
-    def sandbox_path(self) -> str:
-        """Its files' folder as the Bash sandbox sees it."""
-        # not under /workspace, which is a bucket mount
-        return f"/artifacts/{self.artifact_id}/"
-
-    def can_view(self, user: AppUser | None) -> bool:
-        from bots.models.workflow import WorkflowAccessLevel
-
-        if self.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
-            return True
-        if self.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
-            return self.can_manage(user)
-        return self.is_member(user)
-
-    def can_edit(self, user: AppUser | None) -> bool:
-        """Anyone else who can view it duplicates it to edit their copy."""
-        from bots.models.workflow import WorkflowAccessLevel
-
-        if self.workspace_access == WorkflowAccessLevel.EDIT:
-            return self.is_member(user)
-        return self.can_manage(user)
-
-    def can_manage(self, user: AppUser | None) -> bool:
-        """Share and delete it: its creator and the workspace's admins, as for a workflow."""
-        if not self.is_member(user):
-            return False
-        return (
-            user.id == self.created_by_id
-            or self.workspace.get_admins().filter(id=user.id).exists()
-        )
-
-    def is_member(self, user: AppUser | None) -> bool:
-        if not user or user.is_anonymous:
-            return False
-        return self.workspace.memberships.filter(user=user).exists()
-
-    class Meta:
-        indexes = [models.Index(fields=["workspace", "-updated_at"])]

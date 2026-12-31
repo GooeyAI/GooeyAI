@@ -2,12 +2,12 @@
 An artifact's files.
 
 Each artifact has a Modal Volume of its own. A Bash or Python run mounts only the ones it
-asks for, each at its `Artifact.sandbox_path`, and only if they're in
+asks for, each at its `Artifact.volume_mount_path()`, and only if they're in
 the run's workspace and the person running it may view them. Not one volume with a folder
 per artifact: Modal doesn't mount a volume twice in a sandbox, even different `sub_path`s of
 it, so a run couldn't have two of them without having them all.
 
-Links to download them come from Modal's API, without a sandbox. files/artifact_links.py is
+Links to download them come from Modal's API, without a sandbox. artifacts/links.py is
 how browsers load them.
 """
 
@@ -16,14 +16,14 @@ from __future__ import annotations
 import typing
 from functools import lru_cache
 
+from artifacts.permissions import can_edit_artifact, get_viewable_artifact
 from daras_ai_v2 import settings
-from daras_ai_v2.exceptions import UserError
 
 if typing.TYPE_CHECKING:
     import modal
 
     from app_users.models import AppUser
-    from files.models import Artifact
+    from artifacts.models import Artifact
     from workspaces.models import Workspace
 
 
@@ -35,21 +35,13 @@ def get_sandbox_volumes(
     the ones they may only view. Fails if there's any they may not, or from elsewhere: the
     run, with what it prints, is the workspace's to see.
     """
-    from files.artifact_links import can_open
-
     volumes = {}
     for artifact_id in artifact_ids:
-        artifact = workspace.artifacts.filter(artifact_id=artifact_id).first()
-        if not (artifact and can_open(artifact, user)):
-            # the same error either way, so as not to tell which ids exist
-            raise UserError(
-                f"Artifact `{artifact_id}` not found in this workspace, "
-                "or you don't have access to it."
-            )
+        artifact = get_viewable_artifact(artifact_id, user, workspace)
         volume = get_volume(artifact_id)
-        if not artifact.can_edit(user):
+        if not can_edit_artifact(artifact, user):
             volume = volume.with_mount_options(read_only=True)
-        volumes[artifact.sandbox_path] = volume
+        volumes[artifact.volume_mount_path()] = volume
     return volumes
 
 
@@ -58,35 +50,32 @@ def get_download_urls(artifact: Artifact, path: str) -> list[str] | None:
     Short-lived links to download the file straight from Modal's storage, one per 8 MiB of
     it, in order; none for an empty file. None when there's no such file.
     """
+    from modal._utils.async_utils import synchronizer
     from modal.exception import InvalidError, NotFoundError
 
     # `..` can't climb out: the volume only has this artifact's files
     if ".git" in path.split("/"):
         return None
     try:
-        return get_volume_file_urls()(get_volume_id(artifact.artifact_id), path)
+        volume_id = get_volume_id(artifact.artifact_id)
+        return synchronizer.create_blocking(get_volume_file_urls)(volume_id, path)
     except (NotFoundError, InvalidError):
         # InvalidError: it's a folder
         return None
 
 
-@lru_cache(maxsize=1)
-def get_volume_file_urls() -> typing.Callable[[str, str], list[str]]:
+async def get_volume_file_urls(volume_id: str, path: str) -> list[str]:
     """Modal's SDK only gives a file's contents, not the links it downloads them from, so
     this makes the same request it does. It isn't a documented API: check it still works
     when upgrading modal."""
-    from modal._utils.async_utils import synchronizer
     from modal.client import _Client
     from modal_proto import api_pb2
 
-    async def volume_file_urls(volume_id: str, path: str) -> list[str]:
-        client = await _Client.from_env()
-        response = await client.stub.VolumeGetFile2(
-            api_pb2.VolumeGetFile2Request(volume_id=volume_id, path=path)
-        )
-        return list(response.get_urls)
-
-    return synchronizer.create_blocking(volume_file_urls)
+    client = await _Client.from_env()
+    response = await client.stub.VolumeGetFile2(
+        api_pb2.VolumeGetFile2Request(volume_id=volume_id, path=path)
+    )
+    return list(response.get_urls)
 
 
 @lru_cache(maxsize=1024)

@@ -1,5 +1,5 @@
 /// Serves artifacts' files, each artifact on its own subdomain; see wrangler.jsonc.
-/// files/artifact_links.py explains the addresses, and how someone logs in to a private one.
+/// artifacts/links.py explains the addresses, and how someone logs in to a private one.
 
 import { parseCookie, stringifySetCookie, type SetCookie } from "cookie";
 import * as oauth from "oauth4webapi";
@@ -35,7 +35,7 @@ const LOGIN_FAILED_PATH = "__gooey/login-failed";
 // browsers only take a `__Host-` cookie from the host it's for, so other artifacts can't set it
 const ACCESS_TOKEN_COOKIE = "__Host-gooey-access-token";
 const ACCESS_TOKEN_MAX_AGE = 12 * 60 * 60;
-// Gooey logs people in, with OAuth: see files/artifact_links.py
+// Gooey logs people in, with OAuth: see artifacts/links.py
 const OAUTH_CLIENT: oauth.Client = {client_id: "gooey-artifacts"};
 // one per login, named after its `state`, so that two tabs can log in at once
 const LOGIN_COOKIE = "__Host-gooey-login-";

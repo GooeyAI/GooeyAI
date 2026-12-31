@@ -1,10 +1,10 @@
 //
 // Serves artifacts' files from their Modal Volumes, each on its own subdomain.
-// See files/artifact_links.py for the addresses.
+// See artifacts/links.py for the addresses.
 //
 // Locally, `<label>.localhost` resolves by itself. Put ARTIFACTS_WORKER_SECRET in .dev.vars, then:
-//    cd files/artifacts_cf && npm install && npx wrangler dev --port 8787
-// and run Gooey with ARTIFACTS_BASE_URL=http://localhost:8787 and the same secret.
+//    cd artifacts/cloudflare_worker && npm install && npx wrangler dev --port 8787
+// and run Gooey with the same secret. ARTIFACTS_BASE_URL is this address by default.
 //
 // Production is *.gooey.art: not a Gooey domain, as artifacts run code people write. gooey.art
 // itself only redirects to Gooey. Both need a proxied DNS record (AAAA 100::). To deploy:
