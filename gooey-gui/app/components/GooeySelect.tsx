@@ -1,13 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   CSSObjectWithLabel,
+  MenuProps,
   MultiValueGenericProps,
   OptionProps,
-  SingleValueProps,
   PlaceholderProps,
-  MenuProps,
+  SingleValueProps,
 } from "react-select";
 import Select, { components } from "react-select";
+import { fetchServerAPI } from "~/fetchServerAPI";
 import { InputLabel } from "~/gooeyInput";
 import { useJsonFormInput } from "~/jsonFormInput";
 import { ClientOnlySuspense } from "~/lazyImports";
@@ -22,8 +23,25 @@ export default function GooeySelect({
   onChange: () => void;
   state: Record<string, any>;
 }) {
-  let { defaultValue, name, label, styles, help, tooltipPlacement, ...args } =
-    props;
+  let {
+    defaultValue,
+    name,
+    label,
+    styles,
+    help,
+    tooltipPlacement,
+    options_url,
+    ...args
+  } = props;
+  const lazy = useLazyOptions(options_url, args.options);
+  if (lazy.options) {
+    // the page only has the selected ones, some of which may not be in the fetched list
+    const fetched = new Set(lazy.options.map((opt) => opt.value));
+    args.options = [
+      ...lazy.options,
+      ...args.options.filter((opt: any) => !fetched.has(opt.value)),
+    ];
+  }
   let [JsonFormInput, value, setValue] = useJsonFormInput({
     defaultValue,
     name,
@@ -48,7 +66,7 @@ export default function GooeySelect({
   );
   // if selectedValue is not in options, then set it to the first option
   useEffect(() => {
-    if (!selectValue.length && !args.allow_none) {
+    if (!selectValue.length && !args.allow_none && args.options.length) {
       setValue(args.isMulti ? [args.options[0].value] : args.options[0].value);
     }
   }, [args.isMulti, args.options, selectValue, setValue]);
@@ -146,11 +164,50 @@ export default function GooeySelect({
             }}
             placeholder={selectValue[0]?.label}
             {...args}
+            {...lazy.selectProps}
           />
         )}
       </ClientOnlySuspense>
     </div>
   );
+}
+
+type SelectOption = { value: string; label: string };
+
+/** Options fetched from `url` whenever the menu opens, instead of being in the page. If the
+ *  page has `selected` ones, also once it loads, for their labels. */
+function useLazyOptions(
+  url: string | null | undefined,
+  selected: SelectOption[]
+) {
+  const [options, setOptions] = useState<SelectOption[] | null>(null);
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
+
+  const load = async () => {
+    if (!url) return;
+    setStatus("loading");
+    try {
+      setOptions(await fetchServerAPI<SelectOption[]>(url));
+      setStatus("idle");
+    } catch (err) {
+      console.error(err);
+      setStatus("failed");
+    }
+  };
+  useEffect(() => {
+    if (selected.length) load();
+  }, [url]);
+
+  if (!url) return { options: null, selectProps: {} };
+  return {
+    options,
+    selectProps: {
+      onMenuOpen: load,
+      isLoading: status === "loading",
+      noOptionsMessage: () =>
+        status === "failed" ? "Couldn't load options" : "No options",
+    },
+  };
 }
 
 /* A stable hook on the menu. react-select's own class is an emotion hash (`css-xxxx-menu`),

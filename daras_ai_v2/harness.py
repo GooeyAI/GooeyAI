@@ -21,7 +21,7 @@ from daras_ai_v2.search_ref import (
     apply_response_formattings_suffix,
     parse_refs,
 )
-from functions.base_llm_tool import BaseLLMTool, get_tool_from_call
+from functions.base_llm_tool import BaseLLMTool, parse_tool_call
 from functions.workflow_tools import DynamicLLMToolLoader
 
 if typing.TYPE_CHECKING:
@@ -111,7 +111,7 @@ def llm_loop(
         tool_calls = choices[0].get("tool_calls")
         if tool_calls:
             for call in tool_calls:
-                tool = tools_by_name[call["function"]["name"]]
+                tool = parse_tool_call(call["function"], tools_by_name)[0]
                 call["label"] = tool.label
                 call["icon"] = tool.get_icon()
             response.final_prompt[-1]["tool_calls"] = tool_calls
@@ -165,7 +165,7 @@ def llm_loop(
     if not tool_calls:
         return
     for call in tool_calls:
-        tool, arguments = get_tool_from_call(call["function"], tools_by_name)
+        tool, arguments = parse_tool_call(call["function"], tools_by_name)
         if not arguments:
             continue
         yield f"🛠 {tool.label}..."

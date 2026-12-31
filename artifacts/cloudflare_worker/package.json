@@ -1,0 +1,19 @@
+{
+  "name": "gooey-artifacts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260701.0",
+    "typescript": "^6.0.3",
+    "wrangler": "latest"
+  },
+  "dependencies": {
+    "cookie": "^2.0.2",
+    "mime": "^4.1.2",
+    "oauth4webapi": "^3.8.9"
+  }
+}

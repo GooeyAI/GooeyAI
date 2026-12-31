@@ -4,7 +4,6 @@ import json
 import typing
 
 import gooey_gui as gui
-
 from app_users.models import AppUser
 from daras_ai_v2 import icons
 from daras_ai_v2.enum_selector_widget import enum_selector
@@ -32,6 +31,8 @@ class BaseLLMTool:
     icon: str = ""
     url: str = ""
     disable_dynamic_loader: bool = False
+    # deployments run as whoever made them, for anyone who chats with them
+    enabled_for_deployments: bool = True
 
     def __init__(
         self,
@@ -65,7 +66,8 @@ class BaseLLMTool:
     # https://platform.openai.com/docs/guides/tools?api-mode=responses&tool-type=function-calling
     @property
     def spec_openai_responses(self) -> dict:
-        return {"type": "function"} | self.spec_function
+        # strict by default, which makes the model fill in every optional field
+        return {"type": "function", "strict": False} | self.spec_function
 
     # https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use
     @property
@@ -97,6 +99,8 @@ class BaseLLMTool:
         return params
 
     def call_json(self, arguments: str) -> str:
+        # clear the last call's link, so it isn't saved with this one if it fails
+        self.url = ""
         try:
             kwargs = json.loads(arguments)
             ret = self.call(**kwargs)
@@ -117,13 +121,25 @@ class BaseLLMTool:
         return self.url
 
 
-def get_tool_from_call(
+def parse_tool_call(
     function_call: dict, tools_by_name: dict[str, "BaseLLMTool"]
 ) -> tuple[BaseLLMTool, str]:
     name = function_call["name"]
     arguments = function_call["arguments"]
-    tool = tools_by_name[name]
+    tool = tools_by_name.get(name)
+    if not tool:
+        tool = MissingLLMTool(name)
     return tool, arguments
+
+
+class MissingLLMTool(BaseLLMTool):
+    """Stands in for a tool the run doesn't have, to tell the model so."""
+
+    def __init__(self, name: str):
+        super().__init__(name=name, label=name, description="", properties={})
+
+    def call(self, **kwargs) -> dict:
+        return {"error": f"There's no `{self.name}` tool."}
 
 
 def call_recipe_functions(

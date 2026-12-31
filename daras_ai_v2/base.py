@@ -76,6 +76,7 @@ from functions.models import (
     RecipeFunction,
     VariableSchema,
 )
+from functions.sandbox_tools import ArtifactLLMTool
 from functions.workflow_tools import WorkflowLLMTool
 from gooey_gui.types.eco_label_props import RunBillingProps
 from gooey_gui.types.run_timeline_props import RunTimelineProps
@@ -1474,15 +1475,13 @@ class BasePage:
         gui.session_state["is_flagged"] = is_flagged
 
     def get_current_llm_tools(self) -> dict[str, BaseLLMTool]:
-        return {
-            tool.name: self.bind_tool(tool)
-            for tool in itertools.chain(
-                get_workflow_tools_from_state(
-                    gui.session_state, FunctionTrigger.prompt
-                ),
-                get_inbuilt_tools(gui.session_state),
-            )
-        }
+        tools = itertools.chain(
+            get_workflow_tools_from_state(gui.session_state, FunctionTrigger.prompt),
+            get_inbuilt_tools(gui.session_state),
+        )
+        if self.current_sr.surface == SavedRun.Surface.deployment:
+            tools = [tool for tool in tools if tool.enabled_for_deployments]
+        return {tool.name: self.bind_tool(tool) for tool in tools}
 
     def bind_tool(self, tool: BaseLLMTool) -> BaseLLMTool:
         match tool:
@@ -1523,6 +1522,10 @@ class BasePage:
                 return tool.bind(memory_entry)
             case UpdateConversationTitleLLMTool():
                 return tool.bind(current_user=self.request.user)
+            case ArtifactLLMTool():
+                return tool.bind(
+                    workspace=self.current_workspace, current_user=self.request.user
+                )
             case _:
                 return tool
 

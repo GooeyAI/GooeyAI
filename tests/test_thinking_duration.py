@@ -130,7 +130,7 @@ def test_thinking_time_adds_up_over_a_run():
         ]
         with (
             patch("daras_ai_v2.harness.run_language_model", side_effect=streams),
-            patch("daras_ai_v2.harness.get_tool_from_call", return_value=(tool, "{}")),
+            patch("daras_ai_v2.harness.parse_tool_call", return_value=(tool, "{}")),
         ):
             for _ in llm_loop(
                 request=VideoBotsPage.RequestModel(num_outputs=1),

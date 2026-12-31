@@ -634,6 +634,22 @@ CASES = [
         dict(return_value=None, error="ZeroDivisionError: division by zero"),
     ),
     WorkflowCase(
+        FunctionsPage,
+        "bash",
+        dict(
+            code="cp -v /artifacts/abc123/index.html .",
+            language="bash",
+            mount_files=False,
+            artifacts=["abc123"],
+            apt_install=["ffmpeg"],
+        ),
+        dict(
+            return_value=1,
+            error="cp: cannot create regular file",
+            logs=[{"level": "log", "message": "Copying the page"}],
+        ),
+    ),
+    WorkflowCase(
         VideoGenPage,
         "with-audio",
         dict(

@@ -23,6 +23,9 @@ def json_encoder(obj):
     elif isinstance(obj, io.TextIOBase):
         obj = obj.read().encode()
 
+    if isinstance(obj, (bytes, Path)) and not prefix_url:
+        raise ValueError("Turn on `mount_files` to return files.")
+
     if isinstance(obj, bytes):
         path = Path(f"/workspace/unnamed/{uuid.uuid4()}.bin")
         path.parent.mkdir(parents=True, exist_ok=True)

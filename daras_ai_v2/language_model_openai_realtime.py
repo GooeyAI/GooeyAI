@@ -11,9 +11,10 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection
 
 from ai_models.models import AIModelSpec
-from functions.base_llm_tool import BaseLLMTool, get_tool_from_call
+from functions.base_llm_tool import BaseLLMTool, parse_tool_call
 from functions.inbuilt_tools import CallTransferLLMTool
-from .language_model_openai_ws_tools import send_json, recv_json
+
+from .language_model_openai_ws_tools import recv_json, send_json
 
 # Disable websocket logging
 logging.getLogger("websockets").setLevel(logging.WARNING)
@@ -183,7 +184,7 @@ class RealtimeSession:
             )
         )
 
-        tool, arguments = get_tool_from_call(function_call, self.tools_by_name)
+        tool, arguments = parse_tool_call(function_call, self.tools_by_name)
         thread = threading.Thread(
             target=self.call_tool, args=(call_id, tool, arguments)
         )

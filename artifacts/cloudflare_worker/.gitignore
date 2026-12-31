@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+# the root .gitignore ignores *.json
+!package.json
+!package-lock.json
+!tsconfig.json

@@ -33,6 +33,7 @@ from memory import routers as memory_routers
 from routers import (
     account,
     api,
+    artifacts,
     ask_gooey_new,
     base_auth,
     bots_api,
@@ -88,6 +89,7 @@ for router in api_routers:
 
 app_routers = [
     account.app,
+    artifacts.app,
     ask_gooey_new.app,
     memory_routers.app,
     facebook_api.app,

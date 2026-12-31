@@ -118,16 +118,18 @@ div.code-toolbar {
   user-select: none;
 }
 
-.gui-input-checkbox label:has(h3, h5),
-.gui-input-radio label:has(h3, h5) {
+.gui-input-checkbox label:has(h3, h5, h6),
+.gui-input-radio label:has(h3, h5, h6) {
   display: inline-flex;
   align-items: center;
 }
 
 .gui-input-checkbox label h3,
 .gui-input-checkbox label h5,
+.gui-input-checkbox label h6,
 .gui-input-radio label h3,
-.gui-input-radio label h5 {
+.gui-input-radio label h5,
+.gui-input-radio label h6 {
   margin: 0;
 }
 

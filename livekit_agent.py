@@ -614,6 +614,9 @@ def create_run(bot: LivekitVoice):
     sr.transaction, sr.price = page.deduct_credits(sr.state)
     sr.save(update_fields=["transaction", "price"])
 
+    # for the tools: it's still the published workflow's run, which the price above is from
+    page.current_sr = sr
+
     request = VideoBotsPage.RequestModel.model_validate(sr.state)
 
     agent = Agent(

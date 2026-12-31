@@ -470,8 +470,12 @@ def multiselect(
     allow_none: bool = False,
     *,
     disabled: bool = False,
+    options_url: str | None = None,
 ) -> list[T]:
-    if not options:
+    """With `options_url`, `options` only has to have what's selected: the rest are fetched
+    from there, as a list of {value, label}, whenever the dropdown opens. If something is
+    selected, they're also fetched once the page loads, for its label."""
+    if not options and not options_url:
         return []
     options = list(options)
     if not key:
@@ -480,7 +484,7 @@ def multiselect(
     if not isinstance(value, list):
         value = [value]
     value = [o for o in value if o in options]
-    if not allow_none and not value:
+    if not allow_none and not value and options:
         value = [options[0]]
     core.session_state[key] = value
     core.RenderTreeNode(
@@ -494,6 +498,7 @@ def multiselect(
             isMulti=True,
             defaultValue=value,
             allow_none=allow_none,
+            options_url=options_url,
             options=[
                 {"value": option, "label": str(format_func(option))}
                 for option in options
