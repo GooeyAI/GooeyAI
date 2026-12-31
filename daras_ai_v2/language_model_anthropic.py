@@ -272,7 +272,7 @@ def _stream_anthropic_chat(
     )
     ret = [entry]
     chunk_size = start_chunk_size
-    thinking_started_at = time()
+    thinking_started_at = None
 
     with message_stream as s:
         for event in s:
@@ -282,10 +282,12 @@ def _stream_anthropic_chat(
                     entry["chunk"] += "<think>\n\n"
                 case "content_block_stop" if event.content_block.type == "thinking":
                     entry["chunk"] += "\n\n</think>\n\n"
-                    entry["metrics"].setdefault("thinking_duration_sec", 0)
-                    entry["metrics"]["thinking_duration_sec"] += (
-                        time() - thinking_started_at
-                    )
+                    if thinking_started_at is not None:
+                        entry["metrics"].setdefault("thinking_duration_sec", 0)
+                        entry["metrics"]["thinking_duration_sec"] += (
+                            time() - thinking_started_at
+                        )
+                        thinking_started_at = None
                 case "content_block_stop" if event.content_block.type == "text":
                     # text block has ended, stream the chunk immediately
                     entry["content"] += entry["chunk"]

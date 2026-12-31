@@ -1041,7 +1041,7 @@ def _stream_openai_responses(
     entry: ConversationEntry = dict(role="assistant", content="", chunk="", metrics={})
     ret = [entry]
     chunk_size = start_chunk_size
-    thinking_started_at = time()
+    thinking_started_at = None
 
     for event in r:
         if (
@@ -1056,8 +1056,12 @@ def _stream_openai_responses(
             event.type == "response.output_item.done" and event.item.type == "reasoning"
         ):
             entry["chunk"] += "</think>\n\n"
-            entry["metrics"].setdefault("thinking_duration_sec", 0)
-            entry["metrics"]["thinking_duration_sec"] += time() - thinking_started_at
+            if thinking_started_at is not None:
+                entry["metrics"].setdefault("thinking_duration_sec", 0)
+                entry["metrics"]["thinking_duration_sec"] += (
+                    time() - thinking_started_at
+                )
+                thinking_started_at = None
 
         # Handle different event types from Responses API
         if event.type in [

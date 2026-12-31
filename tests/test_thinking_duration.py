@@ -19,6 +19,18 @@ CLOSED = "<think>\n\nhmm\n\n</think>\n\nIt's 42."
 OPEN = "<think>\n\nhmm"
 CHUNK_SIZES = dict(start_chunk_size=1, stop_chunk_size=1, step_chunk_size=0)
 
+# when each thought starts and ends, and how long that adds up to
+thinking_blocks = pytest.mark.parametrize(
+    "blocks, times, duration",
+    [
+        (["start", "end", "start", "end"], [10, 10.4, 20, 20.3], 0.7),
+        # an end without a start isn't timed
+        (["end"], [], None),
+        (["end", "start", "end"], [10, 10.4], 0.4),
+        (["start", "end", "end"], [10, 10.4], 0.4),
+    ],
+)
+
 
 @pytest.mark.parametrize(
     "metrics, label",
@@ -116,28 +128,30 @@ def test_thinking_time_adds_up_over_a_run():
     assert run()[0] == metrics
 
 
-def test_openai_adds_up_its_reasoning_blocks():
-    def item(type: str, item_type: str):
-        return SimpleNamespace(type=type, item=SimpleNamespace(type=item_type))
-
-    added, done = "response.output_item.added", "response.output_item.done"
-    events = [item(added, "reasoning"), item(done, "reasoning")] * 2
-    with patch("daras_ai_v2.language_model.time", side_effect=[0, 10, 10.4, 20, 20.3]):
+@thinking_blocks
+def test_openai_adds_up_its_reasoning_blocks(blocks, times, duration):
+    types = {"start": "response.output_item.added", "end": "response.output_item.done"}
+    events = [
+        SimpleNamespace(type=types[block], item=SimpleNamespace(type="reasoning"))
+        for block in blocks
+    ]
+    with patch("daras_ai_v2.language_model.time", side_effect=times):
         *_, (entry,) = _stream_openai_responses(iter(events), "m", [], **CHUNK_SIZES)
-    assert entry["metrics"] == {"thinking_duration_sec": pytest.approx(0.7)}
+    _assert_thinking(entry, blocks, duration)
 
 
-def test_anthropic_adds_up_its_thinking_blocks():
-    def block(type: str):
-        return SimpleNamespace(
-            type=type, content_block=SimpleNamespace(type="thinking")
+@thinking_blocks
+def test_anthropic_adds_up_its_thinking_blocks(blocks, times, duration):
+    types = {"start": "content_block_start", "end": "content_block_stop"}
+    events = [
+        SimpleNamespace(
+            type=types[block], content_block=SimpleNamespace(type="thinking")
         )
-
+        for block in blocks
+    ]
     stream = MagicMock()
     stream.__enter__.return_value = stream
-    stream.__iter__.return_value = iter(
-        [block("content_block_start"), block("content_block_stop")] * 2
-    )
+    stream.__iter__.return_value = iter(events)
     stream.get_final_message.return_value = Message(
         id="1",
         type="message",
@@ -149,13 +163,22 @@ def test_anthropic_adds_up_its_thinking_blocks():
     )
     module = "daras_ai_v2.language_model_anthropic"
     with (
-        patch(f"{module}.time", side_effect=[0, 10, 10.4, 20, 20.3]),
+        patch(f"{module}.time", side_effect=times),
         patch(f"{module}.record_anthropic_llm_usage"),
     ):
         *_, (entry,) = _stream_anthropic_chat(
             stream, "m", response_format_type=None, **CHUNK_SIZES
         )
-    assert entry["metrics"] == {"thinking_duration_sec": pytest.approx(0.7)}
+    _assert_thinking(entry, blocks, duration)
+
+
+def _assert_thinking(entry: dict, blocks: list[str], duration: float | None):
+    if duration is None:
+        assert entry["metrics"] == {}
+    else:
+        assert entry["metrics"] == {"thinking_duration_sec": pytest.approx(duration)}
+    # closed at every end, timed or not
+    assert entry["content"].count("</think>") == blocks.count("end")
 
 
 def _summary(state: dict) -> str:
