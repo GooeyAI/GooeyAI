@@ -60,7 +60,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
     # get WABA details
     r = requests.get(
-        f"{FB_GRAPH_API}/{waba_id}?access_token={user_access_token}",
+        f"{FB_GRAPH_API}/{waba_id}?access_token={user_access_token}&fields=id,name,message_template_namespace",
     )
     r.raise_for_status()
     # {'id': 'XXXX', 'name': 'Test', 'timezone_id': '1', 'message_template_namespace': 'XXXX'}
@@ -70,7 +70,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
     # get WABA phone numbers
     r = requests.get(
-        f"{FB_GRAPH_API}/{waba_id}/phone_numbers?access_token={user_access_token}",
+        f"{FB_GRAPH_API}/{waba_id}/phone_numbers?access_token={user_access_token}&fields=id,verified_name,display_phone_number",
     )
     r.raise_for_status()
     # {'data': [{'verified_name': 'XXXX', 'code_verification_status': 'VERIFIED', 'display_phone_number': 'XXXX', 'quality_rating': 'UNKNOWN', 'platform_type': 'NOT_APPLICABLE', 'throughput': {'level': 'NOT_APPLICABLE'}, 'last_onboarded_time': '2024-02-22T20:42:16+0000', 'id': 'XXXX'}], 'paging': {'cursors': {'before': 'XXXX', 'after': 'XXXX'}}}
