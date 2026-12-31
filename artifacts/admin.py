@@ -14,6 +14,7 @@ class ArtifactAdmin(admin.ModelAdmin):
         "public_access",
         "updated_at",
     )
+    list_select_related = ("workspace__created_by", "created_by")
     list_filter = ("workspace_access", "public_access")
     search_fields = ("title", "description", "artifact_id")
     autocomplete_fields = (

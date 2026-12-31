@@ -163,7 +163,9 @@ def test_disabled_user_only_views_public_artifacts(owner, team):
     users = (creator, owner, member)
     for user in users:
         assert can_edit_artifact(artifact, user)
+        assert get_findable_artifacts(user, team).exists()
         user.is_disabled = True
+        assert not get_findable_artifacts(user, team).exists()
 
     for workspace_access in (
         WorkflowAccessLevel.VIEW_ONLY,
@@ -711,6 +713,42 @@ def test_list_artifacts_says_when_there_are_more(artifacts_domain, owner, team):
     assert result["artifacts"][0]["title"] == "Newest"
     assert "query" in result["note"]
     assert "note" not in tool.call(query="newest")
+
+
+def test_list_artifacts_queries_dont_grow(
+    artifacts_domain, owner, team, django_assert_num_queries
+):
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    admin = AppUser.objects.create(uid="admin_uid", is_anonymous=False)
+    WorkspaceMembership.objects.create(workspace=team, user=member)
+    WorkspaceMembership.objects.create(
+        workspace=team, user=admin, role=WorkspaceRole.ADMIN
+    )
+
+    def make(count: int):
+        for _ in range(count):
+            Artifact.objects.create(
+                workspace=team,
+                created_by=owner,
+                workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+            )
+
+    def check(count: int):
+        for user, may_edit in ((member, False), (admin, True)):
+            tool = ListArtifactsLLMTool(None, {}).bind(
+                workspace=team, current_user=user
+            )
+            # the membership twice, and the artifacts
+            with django_assert_num_queries(3):
+                artifacts = tool.call()["artifacts"]
+            assert len(artifacts) == count
+            for artifact in artifacts:
+                assert artifact["can_edit"] == artifact["can_share"] == may_edit
+
+    make(1)
+    check(1)
+    make(19)
+    check(20)
 
 
 @pytest.mark.parametrize(
