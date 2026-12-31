@@ -27,6 +27,9 @@ def get_viewable_artifact(
 
 
 def can_view_artifact(artifact: Artifact, user: AppUser | None) -> bool:
+    # deleting a workspace keeps its artifacts, in case it's restored
+    if artifact.workspace.deleted:
+        return False
     if artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
         return True
     if artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY:

@@ -28,6 +28,7 @@ from artifacts.permissions import (
     can_edit_artifact,
     can_share_artifact,
     can_view_artifact,
+    get_findable_artifacts,
 )
 from artifacts.models import Artifact
 from functions import sandbox_tools
@@ -964,6 +965,83 @@ def test_access_token_follows_its_users_access(private_artifact, owner, team):
         access_token.swapcase(),
     ):
         assert_refused(token)
+
+
+def test_deleted_workspace_serves_nothing_until_restored(private_artifact, owner, team):
+    public = Artifact.objects.create(
+        workspace=team,
+        created_by=owner,
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
+    token = _get_access_token(private_artifact, owner)
+    unused_code = _get_code(private_artifact, owner)
+
+    def get_files():
+        return [
+            _get_file(public.artifact_id),
+            _get_file(f"title-{public.artifact_id}"),
+            _get_file(private_artifact.artifact_id, token),
+        ]
+
+    def authorize(artifact: Artifact) -> int:
+        path = _authorize_path(artifact.artifact_id)
+        return _get_as(owner, path).status_code
+
+    assert [response.status_code for response in get_files()] == [200] * 3
+
+    team.delete()
+    unknown = _get_file("unknown")
+    assert unknown.status_code == 404
+    for response in [
+        *get_files(),
+        # logging in can't help, so it isn't offered
+        _get_file(private_artifact.artifact_id),
+        # got before the deletion
+        _get_file(
+            private_artifact.artifact_id,
+            _exchange(unused_code, private_artifact.artifact_id).json()["access_token"],
+        ),
+    ]:
+        assert response.status_code == 404
+        assert response.json() == unknown.json()
+    assert authorize(public) == authorize(private_artifact) == 404
+
+    team.undelete()
+    assert [response.status_code for response in get_files()] == [200] * 3
+    assert authorize(public) == authorize(private_artifact) == 302
+
+
+def test_deleted_workspace_gives_no_access(volumes, owner, team):
+    """Not even to its owner, who made them."""
+    for public_access in (
+        WorkflowAccessLevel.VIEW_ONLY,
+        WorkflowAccessLevel.FIND_AND_VIEW,
+    ):
+        Artifact.objects.create(
+            workspace=team,
+            created_by=owner,
+            workspace_access=WorkflowAccessLevel.EDIT,
+            public_access=public_access,
+        )
+
+    def assert_access(expected: bool):
+        for artifact in Artifact.objects.all():
+            # loaded anew, as a deleted one is too
+            assert artifact.workspace == team
+            for can in (can_view_artifact, can_edit_artifact, can_share_artifact):
+                assert can(artifact, owner) == expected, can
+        assert get_findable_artifacts(owner, team).exists() == expected
+
+    assert_access(True)
+    team.delete()
+    assert_access(False)
+    for artifact in Artifact.objects.all():
+        with pytest.raises(UserError, match="not found in this workspace"):
+            artifact_volumes.get_sandbox_volumes([artifact.artifact_id], owner, team)
+    assert not volumes
+
+    team.undelete()
+    assert_access(True)
 
 
 def test_old_preview_addresses_open_nothing(private_artifact, owner):

@@ -51,7 +51,9 @@ def artifact_file_route(
     if not is_worker_secret(worker_secret):
         raise fastapi.HTTPException(status_code=403)
     try:
-        artifact = Artifact.objects.get(artifact_id=artifact_id)
+        artifact = Artifact.objects.select_related("workspace").get(
+            artifact_id=artifact_id, workspace__deleted__isnull=True
+        )
     except Artifact.DoesNotExist:
         raise fastapi.HTTPException(status_code=404)
     is_public = artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW
