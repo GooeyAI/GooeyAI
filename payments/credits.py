@@ -108,8 +108,11 @@ def deduct_credits(
 
 
 def get_active_membership(
-    workspace: Workspace, user: AppUser
+    workspace: Workspace, user: AppUser | None
 ) -> WorkspaceMembership | None:
+    """A disabled or anonymous user has none."""
+    if not user or user.is_anonymous or user.is_disabled:
+        return None
     return workspace.memberships.filter(user=user, deleted__isnull=True).first()
 
 

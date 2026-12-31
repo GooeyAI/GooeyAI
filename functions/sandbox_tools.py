@@ -9,6 +9,8 @@ from django.db.models import Q
 from artifacts.models import Artifact
 from artifacts.permissions import (
     can_edit_artifact,
+    can_member_edit_artifact,
+    can_member_share_artifact,
     can_share_artifact,
     get_findable_artifacts,
     get_viewable_artifact,
@@ -21,6 +23,7 @@ from daras_ai_v2.field_render import field_desc
 from functions.base_llm_tool import BaseLLMTool
 from functions.models import FunctionScopes
 from functions.workflow_tools import WorkflowLLMTool
+from payments.credits import get_active_membership
 
 if typing.TYPE_CHECKING:
     from app_users.models import AppUser
@@ -216,9 +219,6 @@ class ListArtifactsLLMTool(ArtifactLLMTool):
 
     def call(self, query: str | None = None) -> dict:
         user = self.current_user
-        if not user or user.is_anonymous:
-            return dict(artifacts=[])
-
         qs = get_findable_artifacts(user, self.workspace)
         query = (query or "").strip()
         if query:
@@ -229,12 +229,13 @@ class ListArtifactsLLMTool(ArtifactLLMTool):
             )
         # one more, to know whether there are
         artifacts = list(qs[: self.limit + 1])
+        membership = get_active_membership(self.workspace, user)
         ret: dict = dict(
             artifacts=[
                 describe_artifact(artifact)
                 | dict(
-                    can_edit=can_edit_artifact(artifact, user),
-                    can_share=can_share_artifact(artifact, user),
+                    can_edit=can_member_edit_artifact(artifact, membership),
+                    can_share=can_member_share_artifact(artifact, membership),
                     updated_at=artifact.updated_at.isoformat(),
                 )
                 for artifact in artifacts[: self.limit]

@@ -9,7 +9,7 @@ from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2.exceptions import UserError
 from artifacts.models import Artifact
 from payments.credits import get_active_membership
-from workspaces.models import Workspace
+from workspaces.models import Workspace, WorkspaceMembership
 
 
 def get_viewable_artifact(
@@ -32,24 +32,42 @@ def can_view_artifact(artifact: Artifact, user: AppUser | None) -> bool:
         return False
     if artifact.public_access == WorkflowAccessLevel.FIND_AND_VIEW:
         return True
+    membership = get_active_membership(artifact.workspace, user)
     if artifact.workspace_access == WorkflowAccessLevel.VIEW_ONLY:
-        return _is_creator_or_admin(artifact, user)
-    return _is_member(artifact, user)
+        return _is_creator_or_admin(artifact, membership)
+    return bool(membership)
 
 
 def can_edit_artifact(artifact: Artifact, user: AppUser | None) -> bool:
     """Anyone else who can view it duplicates it to edit their copy."""
-    if artifact.workspace_access == WorkflowAccessLevel.EDIT:
-        return _is_member(artifact, user)
-    return _is_creator_or_admin(artifact, user)
+    membership = get_active_membership(artifact.workspace, user)
+    return can_member_edit_artifact(artifact, membership)
 
 
 def can_share_artifact(artifact: Artifact, user: AppUser | None) -> bool:
     """Change who may view and edit it."""
-    return _is_creator_or_admin(artifact, user)
+    membership = get_active_membership(artifact.workspace, user)
+    return can_member_share_artifact(artifact, membership)
 
 
-def get_findable_artifacts(user: AppUser, workspace: Workspace) -> QuerySet[Artifact]:
+def can_member_edit_artifact(
+    artifact: Artifact, membership: WorkspaceMembership | None
+) -> bool:
+    """For many artifacts of one workspace, with its `get_active_membership`."""
+    if artifact.workspace_access == WorkflowAccessLevel.EDIT:
+        return bool(membership)
+    return _is_creator_or_admin(artifact, membership)
+
+
+def can_member_share_artifact(
+    artifact: Artifact, membership: WorkspaceMembership | None
+) -> bool:
+    return _is_creator_or_admin(artifact, membership)
+
+
+def get_findable_artifacts(
+    user: AppUser | None, workspace: Workspace
+) -> QuerySet[Artifact]:
     membership = get_active_membership(workspace, user)
     if not membership:
         return Artifact.objects.none()
@@ -61,17 +79,12 @@ def get_findable_artifacts(user: AppUser, workspace: Workspace) -> QuerySet[Arti
     )
 
 
-def _is_creator_or_admin(artifact: Artifact, user: AppUser | None) -> bool:
+def _is_creator_or_admin(
+    artifact: Artifact, membership: WorkspaceMembership | None
+) -> bool:
     """Its creator, while still a member of the workspace, and the workspace's admins."""
-    if not _is_member(artifact, user):
+    if not membership:
         return False
     return (
-        user.id == artifact.created_by_id
-        or artifact.workspace.get_admins().filter(id=user.id).exists()
+        membership.user_id == artifact.created_by_id or membership.can_edit_workspace()
     )
-
-
-def _is_member(artifact: Artifact, user: AppUser | None) -> bool:
-    if not user or user.is_anonymous or user.is_disabled:
-        return False
-    return bool(get_active_membership(artifact.workspace, user))
