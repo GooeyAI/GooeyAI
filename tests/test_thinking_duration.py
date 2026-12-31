@@ -1,4 +1,4 @@
-"""The chat's "Thinking" spinner, and how long it says the model thought for."""
+"""How the chat shows the model thinking, and how long it says it thought for."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -17,6 +17,8 @@ from recipes.VideoBots import VideoBotsPage
 
 CLOSED = "<think>\n\nhmm\n\n</think>\n\nIt's 42."
 OPEN = "<think>\n\nhmm"
+# waiting for a tool, before there's any answer
+PAUSED = "<think>\n\nhmm\n\n</think>\n\n"
 CHUNK_SIZES = dict(start_chunk_size=1, stop_chunk_size=1, step_chunk_size=0)
 
 # when each thought starts and ends, and how long that adds up to
@@ -47,24 +49,28 @@ thinking_blocks = pytest.mark.parametrize(
 )
 def test_finished_run_says_how_long_it_thought(metrics, label):
     state = {"output_text": [CLOSED], "metrics": metrics, StateKeys.run_time: 5}
-    assert _summary(state) == f"🧠 {label}"
+    text = _render(state)
+    assert f"<span>{label}</span></summary>" in text
+    assert not _is_open(text)
 
 
 @pytest.mark.parametrize(
-    "text, spins",
+    "text, label, shimmers, is_open",
     [
-        (OPEN, True),
-        (CLOSED, False),
-        # after a tool call, thinking again
-        (f"{CLOSED}\n\n{OPEN}", True),
-        (f"{CLOSED}\n\n{CLOSED}", False),
+        (OPEN, "Thinking", True, True),
+        (PAUSED, "Thinking", False, True),
+        (PAUSED + OPEN, "Thinking", True, True),
+        # folds once the answer starts, and stays folded if it thinks again
+        (CLOSED, "Thought for 3s", False, False),
+        (f"{CLOSED}\n\n{OPEN}", "Thinking", True, False),
     ],
 )
-@pytest.mark.parametrize("metrics", [None, {"thinking_duration_sec": 3}])
-def test_running_run_spins_only_while_thinking(text, spins, metrics):
-    state = {"output_text": [text], "metrics": metrics}
-    running = _summary(state | {StateKeys.run_status: "Streaming..."})
-    assert ("gooey-spinner" in running) == spins
+def test_running_run_shows_its_thinking_live(text, label, shimmers, is_open):
+    state = {"output_text": [text], "metrics": {"thinking_duration_sec": 3}}
+    running = _render(state | {StateKeys.run_status: "Streaming..."})
+    assert f">{label}</span></summary>" in running
+    assert _shimmers(running) == shimmers
+    assert _is_open(running) == is_open
 
     # over, whichever way, even if it was cut off in the middle of a thought
     for ended in (
@@ -73,7 +79,23 @@ def test_running_run_spins_only_while_thinking(text, spins, metrics):
         # stopped
         {},
     ):
-        assert "Thought" in _summary(state | ended)
+        text = _render(state | ended)
+        assert "<span>Thought for 3s</span></summary>" in text
+        assert not _shimmers(text)
+        assert not _is_open(text)
+
+
+@pytest.mark.parametrize("status", [{StateKeys.run_status: "Streaming..."}, {}])
+def test_blank_thinking_is_not_shown(status):
+    text = _render({"output_text": ["<think>\n\n</think>\n\nIt's 42."]} | status)
+    assert text.strip() == "It's 42."
+
+
+def test_unclosed_code_in_a_thought_does_not_swallow_the_answer():
+    thought = "<think>\n\n```python\nprint(42)\n\n</think>\n\nIt's 42."
+    text = _render({"output_text": [thought]})
+    assert text.count("```") == 2
+    assert text.rindex("```") < text.index("</details>")
 
 
 def test_thinking_time_adds_up_over_a_run():
@@ -181,7 +203,13 @@ def _assert_thinking(entry: dict, blocks: list[str], duration: float | None):
     assert entry["content"].count("</think>") == blocks.count("end")
 
 
-def _summary(state: dict) -> str:
-    """What the last answer's thinking is folded under."""
-    text = get_chat_widget_messages({"input_prompt": "hi"} | state)[-1]["text"]
-    return text.split("<summary>")[1].split("</summary>")[0]
+def _render(state: dict) -> str:
+    return get_chat_widget_messages({"input_prompt": "hi"} | state)[-1]["text"]
+
+
+def _shimmers(text: str) -> bool:
+    return '<span class="gooey-thinking-shimmer">' in text
+
+
+def _is_open(text: str) -> bool:
+    return " open>" in text
