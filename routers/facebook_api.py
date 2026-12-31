@@ -16,6 +16,8 @@ from daras_ai_v2.bot_integration_connect import (
 from daras_ai_v2.bots import BotIntegrationLookupFailed, msg_handler
 from daras_ai_v2.exceptions import raise_for_status
 from daras_ai_v2.facebook_bots import (
+    FB_GRAPH_API,
+    FB_OAUTH_DIALOG_URL,
     WhatsappBot,
     FacebookBot,
 )
@@ -47,7 +49,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
     # get WABA ID
     r = requests.get(
-        f"https://graph.facebook.com/v19.0/debug_token?input_token={user_access_token}&access_token={settings.FB_APP_ID}|{settings.FB_APP_SECRET}",
+        f"{FB_GRAPH_API}/debug_token?input_token={user_access_token}&access_token={settings.FB_APP_ID}|{settings.FB_APP_SECRET}",
         # headers={"Authorization": f"Bearer {settings.WHATSAPP_ACCESS_TOKEN}"},
     )
     r.raise_for_status()
@@ -58,7 +60,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
     # get WABA details
     r = requests.get(
-        f"https://graph.facebook.com/v19.0/{waba_id}?access_token={user_access_token}",
+        f"{FB_GRAPH_API}/{waba_id}?access_token={user_access_token}&fields=id,name,message_template_namespace",
     )
     r.raise_for_status()
     # {'id': 'XXXX', 'name': 'Test', 'timezone_id': '1', 'message_template_namespace': 'XXXX'}
@@ -68,7 +70,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
     # get WABA phone numbers
     r = requests.get(
-        f"https://graph.facebook.com/v19.0/{waba_id}/phone_numbers?access_token={user_access_token}",
+        f"{FB_GRAPH_API}/{waba_id}/phone_numbers?access_token={user_access_token}&fields=id,verified_name,display_phone_number",
     )
     r.raise_for_status()
     # {'data': [{'verified_name': 'XXXX', 'code_verification_status': 'VERIFIED', 'display_phone_number': 'XXXX', 'quality_rating': 'UNKNOWN', 'platform_type': 'NOT_APPLICABLE', 'throughput': {'level': 'NOT_APPLICABLE'}, 'last_onboarded_time': '2024-02-22T20:42:16+0000', 'id': 'XXXX'}], 'paging': {'cursors': {'before': 'XXXX', 'after': 'XXXX'}}}
@@ -102,7 +104,7 @@ def fb_connect_whatsapp_redirect(request: Request):
         else:
             # register the phone number for Whatsapp
             r = requests.post(
-                f"https://graph.facebook.com/v19.0/{phone_number_id}/register?access_token={user_access_token}",
+                f"{FB_GRAPH_API}/{phone_number_id}/register?access_token={user_access_token}",
                 json={
                     "messaging_product": "whatsapp",
                     "pin": settings.WHATSAPP_2FA_PIN,
@@ -112,7 +114,7 @@ def fb_connect_whatsapp_redirect(request: Request):
 
         # subscribe our app to weebhooks for WABA
         r = requests.post(
-            f"https://graph.facebook.com/v19.0/{waba_id}/subscribed_apps?access_token={user_access_token}",
+            f"{FB_GRAPH_API}/{waba_id}/subscribed_apps?access_token={user_access_token}",
             json={
                 "override_callback_uri": str(
                     furl(settings.APP_BASE_URL) / app.url_path_for(fb_webhook.__name__)
@@ -177,7 +179,7 @@ def fb_connect_redirect(request: Request):
 
 def get_currently_connected_fb_pages(user_access_token):
     r = requests.get(
-        "https://graph.facebook.com/v15.0/me/accounts",
+        f"{FB_GRAPH_API}/me/accounts",
         params={
             "access_token": user_access_token,
             "fields": "id,name,access_token,instagram_business_account{id,username}",
@@ -252,7 +254,7 @@ wa_connect_redirect_url = (
 
 def wa_connect_url(pr_id: int) -> str:
     return furl(
-        "https://www.facebook.com/v18.0/dialog/oauth",
+        FB_OAUTH_DIALOG_URL,
         query_params={
             "client_id": settings.FB_APP_ID,
             "display": "page",
@@ -274,7 +276,7 @@ fb_connect_redirect_url = (
 
 def fb_connect_url(pr_id: int) -> str:
     return furl(
-        "https://www.facebook.com/dialog/oauth",
+        FB_OAUTH_DIALOG_URL,
         query_params={
             "client_id": settings.FB_APP_ID,
             "display": "page",
@@ -294,7 +296,7 @@ def fb_connect_url(pr_id: int) -> str:
 
 def ig_connect_url(current_run_id: str | None, published_run_id: str | None) -> str:
     return furl(
-        "https://www.facebook.com/dialog/oauth",
+        FB_OAUTH_DIALOG_URL,
         query_params={
             "client_id": settings.FB_APP_ID,
             "display": "page",
@@ -319,7 +321,7 @@ def ig_connect_url(current_run_id: str | None, published_run_id: str | None) -> 
 
 def _get_access_token_from_code(code: str, redirect_uri: str) -> str:
     r = requests.get(
-        "https://graph.facebook.com/v15.0/oauth/access_token",
+        f"{FB_GRAPH_API}/oauth/access_token",
         params={
             "client_id": settings.FB_APP_ID,
             "redirect_uri": redirect_uri,
@@ -335,7 +337,7 @@ def _subscribe_to_page(fb_page: dict):
     """Subscribe to the page's messages"""
     page_id = fb_page["id"]
     r = requests.post(
-        f"https://graph.facebook.com/{page_id}/subscribed_apps",
+        f"{FB_GRAPH_API}/{page_id}/subscribed_apps",
         params={
             "subscribed_fields": "messages",
             "access_token": fb_page["access_token"],
