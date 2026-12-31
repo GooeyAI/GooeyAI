@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import textwrap
 import typing
+from itertools import groupby
 
 from django.utils.text import slugify
 
@@ -140,7 +141,7 @@ class WorkflowLLMTool(BaseLLMTool):
         return dict(
             return_value=return_value,
             error=fn_sr.state.get("error"),
-            logs=fn_sr.state.get("logs"),
+            logs=merge_logs(fn_sr.state.get("logs")),
         )
 
     def get_request_body(self, kwargs: dict) -> dict:
@@ -239,6 +240,19 @@ class WorkflowLLMTool(BaseLLMTool):
 
     def get_url(self) -> str:
         return self.fn_sr.get_app_url()
+
+
+def merge_logs(logs: list[dict] | None) -> list[dict] | None:
+    """Neighbours of the same level as one entry, for the model: the JSON around each line
+    can take more tokens than the line itself."""
+    if not logs:
+        return logs
+    ret = []
+    for level, group in groupby(logs, key=lambda log: log["level"]):
+        *messages, last = [log["message"] for log in group]
+        lines = [msg if msg.endswith("\n") else msg + "\n" for msg in messages]
+        ret.append(dict(level=level, message="".join(lines) + last))
+    return ret
 
 
 class CalledFunctionError(UserError):
