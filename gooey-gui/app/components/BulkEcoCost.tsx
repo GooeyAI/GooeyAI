@@ -6,9 +6,10 @@ import type {
   BulkEcoCostReport,
   BulkEcoCostSummary,
   BulkEcoEstimate,
+  BulkWorkflowCost,
 } from "@gooey-types/bulk_eco_cost_props";
 import { EcoModalFrame, HelpTip, RunBilling, Tile, Tip } from "./EcoModal";
-import { loadEcoCost } from "./bulkProgress/ecoCost";
+import { type BulkCosts, loadEcoCost } from "./bulkProgress/ecoCost";
 import {
   carbonEquivalent,
   energyEquivalent,
@@ -51,14 +52,6 @@ export function BulkEcoCost({
             <>
               {/* before the first run there is nobody to name yet */}
               {has_results && <RunBilling billing={billing} />}
-              {!cache_key && (
-                <>
-                  {has_results && <span className="gooey-eco-dot" />}
-                  <span>
-                    {has_results ? "Run cost" : "Estimated run cost"}: {cost}
-                  </span>
-                </>
-              )}
             </>
           }
         >
@@ -71,7 +64,14 @@ export function BulkEcoCost({
               costUsd={cost_usd}
             />
           ) : (
-            <NoEstimate has_results={has_results} has_run_url={has_run_url} />
+            <>
+              <TotalCost
+                label={has_results ? "Total cost" : "Estimated cost"}
+                cost={cost}
+                costUsd={cost_usd}
+              />
+              <NoEstimate has_results={has_results} has_run_url={has_run_url} />
+            </>
           )}
         </EcoModalFrame>
       )}
@@ -96,34 +96,19 @@ function NoEstimate({
     );
   }
   return (
-    <div className="gooey-bulk-eco-howto">
-      <h3 className="gooey-eco-h3">
-        {has_results
-          ? "This run’s output has no Run URL column"
-          : "See the environmental impact of your run"}
-      </h3>
-      <p>
-        Eco cost is worked out from the link to each run, so the output needs a{" "}
-        <strong>Run URL</strong> column.
-      </p>
-      <ol>
-        <li>
-          Close this window and scroll to <strong>Output Columns</strong>, below
-          your input spreadsheet.
-        </li>
-        <li>
-          Open the dropdown and select <strong>Run URL</strong>.
-        </li>
-        <li>
-          Press <strong>Run</strong>. When it finishes, open the run cost again.
-        </li>
-      </ol>
-      {has_results && (
-        <p className="gooey-bulk-eco-howto-note">
-          The column can’t be added to this run, and running again uses credits.
-        </p>
-      )}
-    </div>
+    <p className="small text-muted mb-0">
+      Charts and eco estimates require <strong>Run URL</strong>.
+      <HelpTip
+        label="How to include run URLs"
+        content={
+          <>
+            Select <strong>Run URL</strong> under <strong>Output Columns</strong>{" "}
+            before your next run.
+            {has_results && " Running again uses credits."}
+          </>
+        }
+      />
+    </p>
   );
 }
 
@@ -138,14 +123,12 @@ function Estimate({
   cost: string;
   costUsd: number;
 }) {
-  const [result, setResult] = useState<
-    BulkEcoCostReport | "empty" | "error" | null
-  >(null);
+  const [result, setResult] = useState<BulkCosts | "error" | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     loadEcoCost(bulkRunUrl, cacheKey).then(
-      (eco) => active && setResult(eco ?? "empty"),
+      (costs) => active && setResult(costs),
       () => active && setResult("error")
     );
     return () => {
@@ -181,33 +164,73 @@ function Estimate({
       </div>
     );
   }
-  if (result === "empty")
+  if (!result.eco_cost)
     return (
-      <div className="gooey-bulk-eco-howto">
-        <h3 className="gooey-eco-h3">No eco cost for this run</h3>
-        <p>
-          Eco cost is estimated from language model usage, and none was recorded
-          for the workflow runs in this output. They may have failed, or not
-          used a language model.
+      <>
+        <TotalCost label="Total cost" cost={cost} costUsd={costUsd} />
+        <div className="gooey-bulk-eco-charts">
+          <BarChart {...COST_CHART} workflows={result.costs} />
+          <SpreadChart {...COST_SPREAD_CHART} workflows={result.costs} />
+        </div>
+        <p className="small text-muted mb-0">
+          Eco cost isn’t available for these runs.{" "}
+          {result.costs.length
+            ? "It only covers language models we can estimate."
+            : "None of them were charged, so they may have failed."}{" "}
+          <a href={result.methodology_url} target="_blank" rel="noreferrer">
+            How we estimate
+          </a>
         </p>
-        <p className="gooey-bulk-eco-howto-note">Run cost: {cost}</p>
-      </div>
+      </>
     );
-  return <EcoReport eco={result} cost={cost} costUsd={costUsd} />;
+  return (
+    <EcoReport
+      eco={result.eco_cost}
+      costs={result.costs}
+      cost={cost}
+      costUsd={costUsd}
+    />
+  );
+}
+
+function TotalCost({
+  label,
+  cost,
+  costUsd,
+}: {
+  label: string;
+  cost: string;
+  costUsd: number;
+}) {
+  return (
+    <div className="gooey-eco-stat">
+      <div className="gooey-eco-stat-label">{label}</div>
+      <div className="gooey-eco-stat-value">{formatUsd(costUsd)}</div>
+      <div className="gooey-eco-stat-range">{cost}</div>
+    </div>
+  );
 }
 
 /** The batch's totals, laid out like the agent's eco modal, then the same
  * figures averaged per run so the workflows can be compared. */
 function EcoReport({
   eco,
+  costs,
   cost,
   costUsd,
 }: {
   eco: BulkEcoCostReport;
+  costs: BulkWorkflowCost[];
   cost: string;
   costUsd: number;
 }) {
   const { co2e_grams, water_ml, energy_wh, workflows } = eco;
+  // the table's own costs, so the two agree, then the workflows it leaves out
+  const estimated = new Set(workflows.map((w) => w.workflow_title));
+  const chartCosts = [
+    ...workflows,
+    ...costs.filter((c) => !estimated.has(c.workflow_title)),
+  ];
   const water = waterEquivalent(water_ml.value);
   const energy = energyEquivalent(energy_wh.value);
   return (
@@ -282,9 +305,11 @@ function EcoReport({
       </h3>
       <WorkflowTable workflows={workflows} />
       <div className="gooey-bulk-eco-charts">
+        <BarChart {...COST_CHART} workflows={chartCosts} />
         {CHARTS.map((chart) => (
           <BarChart key={chart.title} {...chart} workflows={workflows} />
         ))}
+        <SpreadChart {...COST_SPREAD_CHART} workflows={chartCosts} />
         {SPREAD_CHARTS.map((chart) => (
           <SpreadChart key={chart.title} {...chart} workflows={workflows} />
         ))}
@@ -395,31 +420,41 @@ function ConfidencePill({
   );
 }
 
-type Chart = {
+type Chart<W = BulkEcoCostSummary> = {
   title: string;
   icon: string;
   tone: "green" | "blue" | "amber" | "ink" | "cost";
   format: (n: number) => string;
   /** Costs and tokens are recorded, not estimated, so they have no range. */
-  read: (w: BulkEcoCostSummary) => {
+  read: (w: W) => {
     value: number;
     min?: number;
     max?: number;
   };
 };
 
-type SpreadChartSpec = Omit<Chart, "read"> & {
-  read: (w: BulkEcoCostSummary) => number[];
+type SpreadChartSpec<W = BulkEcoCostSummary> = Omit<Chart, "read"> & {
+  read: (w: W) => number[];
+};
+
+// every charged run has a cost, so these also show without eco estimates
+const COST_CHART: Chart<BulkWorkflowCost> = {
+  title: "Cost",
+  icon: "fa-solid fa-coins",
+  tone: "cost",
+  format: formatUsd,
+  read: (w) => ({ value: w.cost_usd }),
+};
+
+const COST_SPREAD_CHART: SpreadChartSpec<BulkWorkflowCost> = {
+  title: "Cost spread",
+  icon: "fa-solid fa-coins",
+  tone: "cost",
+  format: formatUsd,
+  read: (w) => w.run_cost_usd,
 };
 
 const CHARTS: Chart[] = [
-  {
-    title: "Cost",
-    icon: "fa-solid fa-coins",
-    tone: "cost",
-    format: formatUsd,
-    read: (w) => ({ value: w.cost_usd }),
-  },
   {
     title: "Carbon (CO₂e)",
     icon: "fa-solid fa-cloud",
@@ -459,13 +494,6 @@ const CHARTS: Chart[] = [
 
 const SPREAD_CHARTS: SpreadChartSpec[] = [
   {
-    title: "Cost spread",
-    icon: "fa-solid fa-coins",
-    tone: "cost",
-    format: formatUsd,
-    read: (w) => w.run_cost_usd,
-  },
-  {
     title: "Carbon spread (CO₂e)",
     icon: "fa-solid fa-cloud",
     tone: "green",
@@ -475,14 +503,15 @@ const SPREAD_CHARTS: SpreadChartSpec[] = [
 ];
 
 /** One bar per workflow at its average, with a line over its likely range. */
-function BarChart({
+function BarChart<W extends { workflow_title: string }>({
   title,
   icon,
   tone,
   format,
   read,
   workflows,
-}: Chart & { workflows: BulkEcoCostSummary[] }) {
+}: Chart<W> & { workflows: W[] }) {
+  if (!workflows.length) return null;
   const bars = workflows.map(read);
   const pct = scale(bars.map((b) => b.max ?? b.value));
   const hasRange = bars.some((b) => b.max !== undefined);
@@ -517,14 +546,15 @@ function BarChart({
 }
 
 /** One dot per run, to show how much a workflow's runs vary. */
-function SpreadChart({
+function SpreadChart<W extends { workflow_title: string }>({
   title,
   icon,
   tone,
   format,
   read,
   workflows,
-}: SpreadChartSpec & { workflows: BulkEcoCostSummary[] }) {
+}: SpreadChartSpec<W> & { workflows: W[] }) {
+  if (!workflows.length) return null;
   const pct = scale(workflows.flatMap(read));
   return (
     <ChartCard

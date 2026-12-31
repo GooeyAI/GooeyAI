@@ -1,24 +1,5 @@
 /* A bulk run's comparison of workflows, in the eco modal (EcoModal.css). */
 
-.gooey-bulk-eco-howto {
-  font-size: 14px;
-}
-.gooey-bulk-eco-howto :is(p, ol) {
-  margin: var(--gooey-space-2) 0 0;
-  font-size: inherit;
-}
-.gooey-bulk-eco-howto ol {
-  padding-left: 1.4em;
-}
-.gooey-bulk-eco-howto li + li {
-  margin-top: var(--gooey-space-1);
-}
-.gooey-bulk-eco-howto .gooey-bulk-eco-howto-note {
-  margin-top: var(--gooey-space-3);
-  font-size: 13px;
-  color: var(--gooey-ink-muted);
-}
-
 .gooey-bulk-eco-value {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

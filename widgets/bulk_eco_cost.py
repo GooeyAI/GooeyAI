@@ -18,6 +18,7 @@ from gooey_gui.types.bulk_eco_cost_props import (
     BulkEcoCostReport,
     BulkEcoCostSummary,
     BulkEcoEstimate,
+    BulkWorkflowCost,
 )
 from gooey_gui.types.eco_label_props import EcoCostProps
 from routers.custom_api_router import CustomAPIRouter
@@ -61,8 +62,17 @@ def bulk_eco_cost(request: Request, bulk_run_url: str = Body(embed=True)):
         raise HTTPException(status_code=404)
     csvs = get_bulk_eco_cost_args(sr)
     if not csvs:
-        return {"eco_cost": None}
-    return {"eco_cost": bulk_eco_cost_report(bulk_eco_cost_rows(*csvs))}
+        return {
+            "eco_cost": None,
+            "costs": [],
+            "methodology_url": settings.ECO_COST_METHODOLOGY_URL,
+        }
+    workflow_titles = csv_workflow_titles(*csvs)
+    return {
+        "eco_cost": bulk_eco_cost_report(bulk_eco_cost_rows(workflow_titles)),
+        "costs": bulk_workflow_costs(workflow_titles),
+        "methodology_url": settings.ECO_COST_METHODOLOGY_URL,
+    }
 
 
 def get_bulk_eco_cost_args(sr: SavedRun) -> tuple[list[str], str] | None:
@@ -81,14 +91,39 @@ def get_bulk_eco_cost_args(sr: SavedRun) -> tuple[list[str], str] | None:
     return documents, column
 
 
-def bulk_eco_cost_rows(
+def csv_workflow_titles(
     output_documents: list[str], run_url_column: str
-) -> list[BulkEcoCostRow]:
+) -> dict[str, str]:
+    """The workflow title of each run linked in the output, by run_id."""
     # A single child run can cover several rows. Keep the first occurrence.
     workflow_titles = {}
     for document in output_documents:
         for workflow_title, run_id in _csv_runs(document, run_url_column):
             workflow_titles.setdefault(run_id, workflow_title)
+    return workflow_titles
+
+
+def bulk_workflow_costs(workflow_titles: dict[str, str]) -> list[BulkWorkflowCost]:
+    prices = dict(
+        SavedRun.objects.filter(run_id__in=workflow_titles, price__gt=0).values_list(
+            "run_id", "price"
+        )
+    )
+    by_workflow: dict[str, list[float]] = {}
+    for run_id, workflow_title in workflow_titles.items():
+        if run_id in prices:
+            by_workflow.setdefault(workflow_title, []).append(
+                prices[run_id] / settings.ADDON_CREDITS_PER_DOLLAR
+            )
+    return [
+        BulkWorkflowCost(
+            workflow_title=title, cost_usd=statistics.fmean(costs), run_cost_usd=costs
+        )
+        for title, costs in by_workflow.items()
+    ]
+
+
+def bulk_eco_cost_rows(workflow_titles: dict[str, str]) -> list[BulkEcoCostRow]:
     if not workflow_titles:
         return []
 
