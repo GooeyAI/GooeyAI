@@ -84,6 +84,7 @@ from gooey_gui.types.recipe_workspace_props import (
     WorkspacePaneControlProps,
 )
 from gooey_gui.types.run_grid_props import RunGridProps
+from payments.credits import format_credits_as_dollars
 from routers.root import RecipeTabs
 from usage_costs.eco import run_eco_cost
 from widgets.history import load_more_href
