@@ -1,5 +1,6 @@
 """How the chat shows the model thinking, and how long it says it thought for."""
 
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -89,6 +90,27 @@ def test_running_run_shows_its_thinking_live(text, label, shimmers, is_open):
 def test_blank_thinking_is_not_shown(status):
     text = _render({"output_text": ["<think>\n\n</think>\n\nIt's 42."]} | status)
     assert text.strip() == "It's 42."
+
+
+@pytest.mark.parametrize("status", [{StateKeys.run_status: "Streaming..."}, {}])
+@pytest.mark.parametrize(
+    "duration, label",
+    [(3.94, "Thought for 4s"), (0.5, "Thought for less than a second")],
+)
+def test_blank_thinking_only_says_how_long_it_took(duration, label, status):
+    state = {"metrics": {"thinking_duration_sec": duration}} | status
+    text = _render(state | {"output_text": ["<think>\n\n</think>\n\n**42**"]})
+    assert f"<span>{label}</span></div>" in text
+    assert "<details" not in text
+    # the blank line keeps the answer markdown
+    assert re.search(r"</div>\n\n+\*\*42\*\*$", text)
+
+    # nothing until the answer starts
+    for blank in ("<think>\n\n", "<think>\n\n</think>\n\n"):
+        messages = get_chat_widget_messages(
+            {"input_prompt": "hi", "output_text": [blank]} | state
+        )
+        assert "gooey-thinking" not in str(messages)
 
 
 def test_unclosed_code_in_a_thought_does_not_swallow_the_answer():

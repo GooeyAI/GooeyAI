@@ -4,7 +4,7 @@
     margin-bottom: 12px;
     color: #6c757d;
 }
-details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
+:is(details, div).gooey-thinking + :is(h1, h2, h3, h4, h5) {
     margin-top: 0;
 }
 .gooey-thinking .gooey-thinking-summary {
@@ -15,11 +15,13 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
     font-size: 14px;
     line-height: 1.4;
     list-style: none;
-    cursor: pointer;
     user-select: none;
     transition: color 0.2s;
 }
-.gooey-thinking .gooey-thinking-summary:hover {
+.gooey-thinking summary.gooey-thinking-summary {
+    cursor: pointer;
+}
+.gooey-thinking summary.gooey-thinking-summary:hover {
     color: #090909;
 }
 /* an outline would be cut off by the message's edges */
@@ -32,7 +34,7 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
 .gooey-thinking-summary::-webkit-details-marker {
     display: none;
 }
-.gooey-thinking-summary::after {
+summary.gooey-thinking-summary::after {
     content: "";
     width: 6px;
     height: 6px;
@@ -102,7 +104,7 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
 }
 @media (prefers-reduced-motion: reduce) {
     .gooey-thinking .gooey-thinking-summary,
-    .gooey-thinking-summary::after,
+    summary.gooey-thinking-summary::after,
     .gooey-thinking::details-content {
         transition: none;
     }
@@ -114,8 +116,14 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
 }
 </style>
 
+{% if thinking.strip() -%}
 <details class="gooey-thinking{% if is_open %} gooey-thinking-live{% endif %}"{% if is_open %} open{% endif %}>
 <summary class="gooey-thinking-summary">
+{%- else -%}
+{# no text to expand, so only the label #}
+<div class="gooey-thinking">
+<div class="gooey-thinking-summary">
+{%- endif -%}
 {%- if is_thinking -%}
 <span class="gooey-thinking-shimmer">Thinking</span>
 {%- elif is_open -%}
@@ -127,6 +135,7 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
 {%- else -%}
 <span>Thought for {{ thinking_duration | round | int }}s</span>
 {%- endif -%}
+{%- if thinking.strip() -%}
 </summary>
 <div class="gooey-thinking-text"><div>
 
@@ -137,5 +146,9 @@ details.gooey-thinking + :is(h1, h2, h3, h4, h5) {
 
 </div></div>
 </details>
+{%- else -%}
+</div>
+</div>
+{%- endif %}
 
 {{ text | safe }}

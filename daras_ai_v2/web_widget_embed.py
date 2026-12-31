@@ -224,9 +224,12 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
         if text:
             is_thinking = has_open_thinking(text)
             buttons, text, thinking, disable_feedback = parse_bot_html(text)
-            if thinking.strip():
+            metrics = state.get("metrics") or {}
+            # none for models that write their own <think> tags
+            thinking_duration = metrics.get("thinking_duration_sec")
+            # some models only say how long they thought, not what
+            if thinking.strip() or (thinking_duration and text.strip()):
                 is_running = run_status == RecipeRunState.running
-                metrics = state.get("metrics") or {}
                 template = settings.templates.get_template("thinking_summary.html")
                 context = dict(
                     text=text,
@@ -235,8 +238,7 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
                     is_thinking=is_thinking and is_running,
                     # until the answer starts, also while tools run between thoughts
                     is_open=is_running and not text.strip(),
-                    # none for models that write their own <think> tags
-                    thinking_duration=metrics.get("thinking_duration_sec"),
+                    thinking_duration=thinking_duration,
                 )
                 text = template.render(context)
         else:
