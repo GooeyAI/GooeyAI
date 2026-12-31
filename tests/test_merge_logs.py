@@ -15,13 +15,18 @@ from recipes.VideoBots import VideoBotsPage
     "logs, merged",
     [
         # bash, a line each
-        ([("log", "a\n"), ("log", "b\n")], [("log", "a\nb\n")]),
+        ([("log", "a\n"), ("log", "b\n")], [("log", "a\nb")]),
         # the last line of a file without a newline at its end
         ([("log", "a\n"), ("log", "b")], [("log", "a\nb")]),
         # javascript's have none, and may have several lines, or be empty
         (
             [("log", "a"), ("log", ""), ("log", "b\n\nc"), ("log", "d")],
             [("log", "a\n\nb\n\nc\nd")],
+        ),
+        # trailing spaces and blank lines stay
+        (
+            [("log", "a  \n"), ("log", "b\n\n"), ("log", "c")],
+            [("log", "a  \nb\n\nc")],
         ),
         # only neighbours, in order
         (
@@ -30,7 +35,7 @@ from recipes.VideoBots import VideoBotsPage
         ),
         (
             [("log", "a\n"), ("error", "Output too large, truncated.")],
-            [("log", "a\n"), ("error", "Output too large, truncated.")],
+            [("log", "a"), ("error", "Output too large, truncated.")],
         ),
         ([("warn", " a ")], [("warn", " a ")]),
         ([], []),

@@ -249,9 +249,8 @@ def merge_logs(logs: list[dict] | None) -> list[dict] | None:
         return logs
     ret = []
     for level, group in groupby(logs, key=lambda log: log["level"]):
-        *messages, last = [log["message"] for log in group]
-        lines = [msg if msg.endswith("\n") else msg + "\n" for msg in messages]
-        ret.append(dict(level=level, message="".join(lines) + last))
+        message = "\n".join(log["message"].removesuffix("\n") for log in group)
+        ret.append(dict(level=level, message=message))
     return ret
 
 
