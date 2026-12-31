@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from enum import Enum
 
 import gooey_gui as gui
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel, Field
 
 from app_users.models import AppUser
@@ -293,7 +293,7 @@ def zip_images(
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w") as zipf:
         for i, image in enumerate(input_images):
-            r = requests.get(image)
+            r = safe_requests.get(image)
             raise_for_status(r, is_user_url=True)
             ext = os.path.splitext(image)[1]
             zipf.writestr(f"image_{i}{ext}", r.content)

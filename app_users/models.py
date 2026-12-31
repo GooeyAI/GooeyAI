@@ -3,7 +3,7 @@ import typing
 import uuid
 from functools import cached_property
 
-import requests
+from daras_ai_v2 import safe_requests
 from django.contrib.auth import hashers
 from django.db import IntegrityError, models, transaction
 from django.db.models import Q
@@ -270,7 +270,7 @@ class AppUser(models.Model):
 
         # retrieve photo from firebase and upload to cloud storage
         if user.photo_url:
-            response = requests.get(user.photo_url)
+            response = safe_requests.get(user.photo_url)
             if response.ok:
                 ext = guess_ext_from_response(response)
                 self.photo_url = upload_file_from_bytes(

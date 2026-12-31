@@ -1,7 +1,7 @@
 import typing
 from functools import partial
 
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel
 
 import gooey_gui as gui
@@ -231,7 +231,7 @@ class FaceInpaintingPage(BasePage):
         yield "Extracting Face..."
 
         input_image_url = state["input_image"]
-        img_bytes = requests.get(input_image_url).content
+        img_bytes = safe_requests.get(input_image_url).content
 
         re_img_bytes, face_mask_bytes = extract_face_img_bytes(
             img_bytes,

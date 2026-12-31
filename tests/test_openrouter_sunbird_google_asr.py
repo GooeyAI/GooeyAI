@@ -179,7 +179,7 @@ def transcribe(post, selected_model, language=None, **kwargs):
     audio = MagicMock(status_code=200, content=b"wav")
     with (
         patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=WAV),
-        patch("daras_ai_v2.asr.requests.get", return_value=audio),
+        patch("daras_ai_v2.asr.safe_requests.get", return_value=audio),
         patch("daras_ai_v2.openrouter.requests.post", post),
         patch("usage_costs.cost_utils.record_cost_auto"),
     ):

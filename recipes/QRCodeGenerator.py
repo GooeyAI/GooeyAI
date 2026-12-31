@@ -6,7 +6,7 @@ import numpy as np
 from daras_ai_v2.preview_img import media_preview_img
 from daras_ai_v2.pydantic_validation import OptionalHttpUrlStr, HttpUrlStr
 import qrcode
-import requests
+from daras_ai_v2 import safe_requests
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from furl import furl
@@ -406,7 +406,7 @@ Here is the final output:
                 )
 
             img_cv2 = mask_cv2 = bytes_to_cv2_img(
-                requests.get(gui.session_state["image_prompt"]).content,
+                safe_requests.get(gui.session_state["image_prompt"]).content,
             )
             repositioning_preview_widget(
                 img_cv2=img_cv2,
@@ -485,7 +485,9 @@ Here is the final output:
             request.selected_controlnet_model = [request.selected_controlnet_model]
         init_images = [image] * len(request.selected_controlnet_model)
         if request.image_prompt:
-            image_prompt = bytes_to_cv2_img(requests.get(request.image_prompt).content)
+            image_prompt = bytes_to_cv2_img(
+                safe_requests.get(request.image_prompt).content
+            )
             repositioned_image_prompt, _ = reposition_object(
                 orig_img=image_prompt,
                 orig_mask=image_prompt,
@@ -729,7 +731,7 @@ def generate_qr_code(qr_code_data: str) -> np.ndarray:
 
 
 def download_qr_code_data(url: str) -> str:
-    r = requests.get(url)
+    r = safe_requests.get(url)
     raise_for_status(r, is_user_url=True)
     img = bytes_to_cv2_img(r.content, greyscale=True)
     return extract_qr_code_data(img)

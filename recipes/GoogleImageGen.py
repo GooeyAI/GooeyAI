@@ -1,6 +1,6 @@
 import typing
 
-import requests
+from daras_ai_v2 import safe_requests
 from pydantic import BaseModel
 
 import gooey_gui as gui
@@ -121,7 +121,7 @@ class GoogleImageGenPage(BasePage):
         selected_image_bytes = None
         for selected_image_url in image_urls:
             try:
-                selected_image_bytes = requests.get(selected_image_url).content
+                selected_image_bytes = safe_requests.get(selected_image_url).content
                 selected_image_bytes = resize_img_scale(
                     selected_image_bytes, SD_IMG_MAX_SIZE
                 )

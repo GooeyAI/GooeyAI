@@ -37,7 +37,9 @@ def test_scribe_sends_its_model_id(selected_model, model_id):
     response.json.return_value = {"text": "hi", "words": []}
     with (
         patch("daras_ai_v2.asr.audio_url_to_wav_url", return_value=WAV),
-        patch("daras_ai_v2.asr.requests.get", return_value=MagicMock(status_code=200)),
+        patch(
+            "daras_ai_v2.asr.safe_requests.get", return_value=MagicMock(status_code=200)
+        ),
         patch("daras_ai_v2.asr.requests.post", return_value=response) as post,
     ):
         assert run_asr(WAV[0], selected_model, "hin") == "hi"

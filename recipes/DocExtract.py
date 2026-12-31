@@ -3,7 +3,7 @@ import threading
 import typing
 
 import gooey_gui as gui
-import requests
+from daras_ai_v2 import safe_requests
 from aifail import retry_if
 from django.db.models import IntegerChoices
 from furl import furl
@@ -47,7 +47,6 @@ from daras_ai_v2.language_model_settings_widgets import (
 from daras_ai_v2.loom_video_widget import youtube_video
 from daras_ai_v2.mistral_ocr import run_mistral_ocr_on_page
 from daras_ai_v2.pydantic_validation import OptionalHttpUrlStr, HttpUrlStr
-from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
 from daras_ai_v2.settings import service_account_key_path
 from daras_ai_v2.vector_search import (
     add_page_number_to_pdf,
@@ -384,12 +383,12 @@ def extract_info(url: str) -> list[dict | None]:
             )
         else:
             if is_user_uploaded_url(url):
-                r = requests.get(url)
+                r = safe_requests.get(url)
             else:
-                r = requests.get(
+                r = safe_requests.get(
                     url,
+                    use_scraping_proxy=True,
                     timeout=settings.EXTERNAL_REQUEST_TIMEOUT_SEC,
-                    **requests_scraping_kwargs(),
                 )
             raise_for_status(r, is_user_url=True)
             f_bytes = r.content
