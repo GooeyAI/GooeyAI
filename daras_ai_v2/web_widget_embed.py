@@ -180,7 +180,7 @@ def assistant_extra_content(
 
 def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[Any]:
     from daras_ai_v2.base import BasePage, RecipeRunState, StateKeys
-    from daras_ai_v2.bots import parse_bot_html
+    from daras_ai_v2.bots import has_open_thinking, parse_bot_html
 
     messages = []  # chat widget internal mishmash format
     input_audio = state.get("input_audio") or ""
@@ -219,24 +219,26 @@ def get_chat_widget_messages(state: dict, web_url: str | None = None) -> list[An
         output_video = state.get("output_video") or []
         output_audio = state.get("output_audio") or []
         text = output_text and output_text[0] or ""
+        status = run_status = BasePage.get_run_state(state)
 
         if text:
+            is_thinking = has_open_thinking(text)
             buttons, text, thinking, disable_feedback = parse_bot_html(text)
             if thinking:
-                thinking_duration = state.get("metrics", {}).get(
-                    "thinking_duration_sec"
-                )
+                metrics = state.get("metrics") or {}
                 template = settings.templates.get_template("thinking_summary.html")
                 context = dict(
                     text=text,
                     thinking=thinking,
-                    thinking_duration=thinking_duration,
+                    # a run that ended in the middle of a thought isn't thinking
+                    is_thinking=is_thinking and run_status == RecipeRunState.running,
+                    # none for models that write their own <think> tags
+                    thinking_duration=metrics.get("thinking_duration_sec"),
                 )
                 text = template.render(context)
         else:
             buttons = []
 
-        status = run_status = BasePage.get_run_state(state)
         match run_status:
             case RecipeRunState.starting:
                 event_type = "conversation_start"

@@ -82,6 +82,8 @@ def llm_loop(
 
     tool_calls = None
     output_text = None
+    # from the model calls before this one, in the same run
+    prev_metrics = response.metrics or {}
     response.final_prompt.append({"role": CHATML_ROLE_ASSISTANT, "content": ""})
 
     for i, choices in enumerate(chunks):
@@ -90,7 +92,13 @@ def llm_loop(
 
         metrics = choices[0].get("metrics")
         if metrics:
-            response.metrics = metrics
+            # a new dict: every chunk of this call comes with the same one
+            response.metrics = prev_metrics | metrics
+            if "thinking_duration_sec" in metrics:
+                response.metrics["thinking_duration_sec"] = (
+                    prev_metrics.get("thinking_duration_sec", 0)
+                    + metrics["thinking_duration_sec"]
+                )
 
         output_text = [
             "\n\n".join(filter(None, (prev_text, entry.get("content"))))
