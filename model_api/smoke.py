@@ -51,6 +51,10 @@ CLOSED_ROUTES = [
     ("POST", "/cursor/chat/completions"),
     ("POST", "/v1beta/models/gemini-3.5-flash:generateContent"),
     ("POST", "/v1beta/models/gemini-3.5-flash:streamGenerateContent"),
+    ("POST", "/models/gemini-3.5-flash:streamGenerateContent"),
+    ("GET", "/public/litellm_model_cost_map"),
+    ("GET", "/openapi.json"),
+    ("POST", "/login"),
 ]
 
 
@@ -193,19 +197,8 @@ def check_routes_closed(api_key: str):
             ("no key", {}),
         ]:
             r = httpx.request(method, f"{BASE_URL}{path}", headers=headers)
-            assert r.status_code in (401, 403, 404), (
-                method,
-                path,
-                label,
-                r.status_code,
-            )
+            assert r.status_code == 404, (method, path, label, r.status_code)
         print(f"ok  {method} {path}: closed")
-
-    # start.sh sets a random master key that nothing knows, so Admin UI login
-    # always fails its credential check
-    r = httpx.post(f"{BASE_URL}/login", data={"username": "admin", "password": "x"})
-    assert r.status_code == 401 and "invalid_credentials" in r.text, r.text
-    print("ok  POST /login: refused")
 
 
 if __name__ == "__main__":

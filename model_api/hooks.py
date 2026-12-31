@@ -13,6 +13,7 @@ from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import InsufficientCredits, PaymentRequired, UserError
 from gooeysite.bg_db_conn import db_middleware
 from model_api.catalog import catalog
+from model_api.route_allowlist import close_other_routes
 from payments import credits
 from workspaces.models import Workspace
 
@@ -30,6 +31,7 @@ async def start_catalog():
     # not at the top: the Proxy imports this module while it starts
     from litellm.proxy import proxy_server
 
+    close_other_routes(proxy_server.app)
     proxy_server.app.add_api_route("/health/models", health_models)
     # asyncio only keeps a weak reference to a task
     catalog.refresher = asyncio.create_task(catalog.refresh_periodically())
@@ -99,6 +101,25 @@ class GooeyBilling(CustomLogger):
         logged_metadata = kwargs["standard_logging_object"]["metadata"]
         await deduct_cost(
             logged_metadata["user_api_key_auth_metadata"], call_id, cost_usd
+        )
+
+    async def async_post_call_failure_hook(
+        self, request_data, original_exception, user_api_key_dict, traceback_str=None
+    ):
+        """
+        OpenRouter answers 402 while our own calls in progress reserve too many of its
+        credits. Clients don't retry a 402, so tell them to try again once those end.
+        """
+        if getattr(original_exception, "status_code", None) != 402:
+            return
+        # LiteLLM only keeps the error's reason code for some providers
+        if "given your current in-flight requests" not in str(original_exception):
+            return
+        headers = getattr(original_exception, "litellm_response_headers", None) or {}
+        return HTTPException(
+            429,
+            "The model's provider has too many requests in progress. Please retry shortly.",
+            headers={"retry-after": headers.get("retry-after", "120")},
         )
 
 

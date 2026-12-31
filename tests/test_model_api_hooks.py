@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from fastapi import HTTPException
+from litellm.exceptions import APIError
 from litellm.proxy._types import ProxyException, UserAPIKeyAuth
 from litellm.types.router import Deployment, LiteLLM_Params
 
@@ -62,6 +63,35 @@ def test_pre_call_hook_refuses_paying_workspace_without_credits(transactional_db
         run_pre_call_hook(key, {"model": "gpt-4.1-mini"})
     assert e.value.code == "402"
     assert e.value.type == "insufficient_credits"
+
+
+def test_openrouter_in_flight_credits_error_is_retryable():
+    exc = provider_402(
+        "This request would exceed your available credits given your current in-flight "
+        "requests. Retry after in-flight requests settle, or add credits."
+    )
+    error = run_failure_hook(exc)
+    assert error.status_code == 429
+    assert error.headers == {"retry-after": "120"}
+
+    exc.litellm_response_headers = {"retry-after": "30"}
+    assert run_failure_hook(exc).headers == {"retry-after": "30"}
+
+
+def test_other_credits_errors_are_unchanged():
+    assert run_failure_hook(provider_402("This request requires more credits.")) is None
+    ours = hooks.proxy_error(402, "insufficient_credits", "Insufficient credits.")
+    assert run_failure_hook(ours) is None
+
+
+def run_failure_hook(exc: Exception) -> HTTPException | None:
+    return asyncio.run(
+        hooks.gooey_model_api.async_post_call_failure_hook({}, exc, UserAPIKeyAuth())
+    )
+
+
+def provider_402(message: str) -> APIError:
+    return APIError(402, message, llm_provider="openrouter", model="gpt-4.1-mini")
 
 
 def run_pre_call_hook(key: UserAPIKeyAuth, data: dict) -> dict:

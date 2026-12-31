@@ -23,7 +23,9 @@ vllm_image = (
         "vllm==0.11.2",
         "huggingface-hub==0.36.0",
         "flashinfer-python==0.5.2",
-        "python-decouple~=3.6",
+        "python-decouple==3.8",
+        # Freeze indirect dependencies to the versions this was tested with
+        extra_options="--exclude-newer 2025-12-15",
     )
     .env(
         {
@@ -38,7 +40,7 @@ vllm_image = (
 @app.function(
     image=vllm_image,
     gpu=f"H100:{N_GPU}",
-    scaledown_window=15 * MINUTES,
+    scaledown_window=5 * MINUTES,
     timeout=15 * MINUTES,
     volumes={
         hf_cache_dir: model_cache,

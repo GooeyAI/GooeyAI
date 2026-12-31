@@ -10,6 +10,7 @@ from litellm.litellm_core_utils.get_model_cost_map import (
     adopt_model_cost_map,
     refetch_model_cost_map,
 )
+from litellm.llms.openai_like.model_info import MODEL_INFO_DISCOVERY_PROVIDERS
 from litellm.types.router import Deployment, LiteLLM_Params
 
 from ai_models.models import AIModelEndpoint, AIModelSpec, ModelProvider
@@ -80,6 +81,20 @@ def test_gooey_models(api_keys):
             litellm_params=params,
             model_info={"id": f"gooey:{name}"},
         )
+
+
+def test_modal_endpoints_are_not_polled(api_keys):
+    api_keys.update(a="sk-a", b="sk-b")
+    make_spec("agri", "ai71/agri", make_endpoint("a", "https://x--serve.modal.run/v1"))
+    make_spec("other", "other", make_endpoint("b", "https://b.com/v1"))
+    catalog, _ = load_catalog()
+
+    for name in ("agri", "ai71/agri"):
+        params = catalog.deployments[name].litellm_params
+        assert params.model == "custom_openai/ai71/agri"
+    assert catalog.deployments["other"].litellm_params.model == "openai/other"
+    assert "openai" in MODEL_INFO_DISCOVERY_PROVIDERS
+    assert "custom_openai" not in MODEL_INFO_DISCOVERY_PROVIDERS
 
 
 def test_litellm_models_are_served_but_not_listed(api_keys):

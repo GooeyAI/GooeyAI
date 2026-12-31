@@ -785,6 +785,12 @@ THINKING_TAG_RE = re.compile(
 )
 
 
+def has_open_thinking(text: str) -> bool:
+    """Whether the last `<think>` block in the text is yet to be closed."""
+    text = text.lower()
+    return text.rfind("<think>") > text.rfind("</think>")
+
+
 def _save_partial_reply(
     *,
     bot: BotInterface,

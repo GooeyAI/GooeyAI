@@ -14,13 +14,15 @@ app = modal.App("gooey-mms-tts-runner")
 cache_dir = "/cache"
 model_cache = modal.Volume.from_name("hf-model-cache", create_if_missing=True)
 image = (
-    modal.Image.debian_slim()
-    .pip_install(
-        "transformers~=4.44",
-        "huggingface_hub[hf_transfer]~=0.34.4",
-        "torch~=2.5.1",
-        "scipy~=1.11",
-        "python-decouple~=3.6",
+    modal.Image.debian_slim(python_version="3.11")
+    .uv_pip_install(
+        "transformers==4.57.6",
+        "huggingface_hub[hf_transfer]==0.34.6",
+        "torch==2.5.1",
+        "scipy==1.17.1",
+        "python-decouple==3.8",
+        # Freeze indirect dependencies to the versions this was tested with
+        extra_options="--exclude-newer 2026-12-23",
     )
     .env({"HF_HUB_CACHE": cache_dir, "HF_TOKEN": config("HF_TOKEN", cast=str)})
 )
