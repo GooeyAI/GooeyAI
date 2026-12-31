@@ -2,12 +2,14 @@ import hashlib
 import json
 import typing
 import uuid
+from time import sleep
 
+from django.db import IntegrityError
 from furl import furl
 from pydantic import BaseModel, Field
 
 import gooey_gui as gui
-from bots.models import SavedRun, Workflow
+from bots.models import BulkSubRun, PublishedRun, SavedRun, Workflow
 from daras_ai.image_input import upload_file_from_bytes
 from daras_ai_v2 import breadcrumbs, icons, settings
 from daras_ai_v2.base import BasePage, StateKeys
@@ -45,6 +47,13 @@ from widgets.bulk_progress_state import (
 
 if typing.TYPE_CHECKING:
     import pandas as pd
+
+
+RESUME_KEY = "-bulk-resume"
+RESUME_FROM_KEY = "__bulk_resume_from"
+
+# how long to wait for another copy of this job to queue the sub run it created
+SUB_RUN_QUEUE_TIMEOUT_SEC = 10
 
 
 class BulkRunnerPage(BasePage):
@@ -103,6 +112,14 @@ _(optional)_ Add one or more Gooey.AI Evaluator Workflows to evaluate the result
             title="Evaluation Run URLs",
             description="""
 List of URLs to the evaluation runs that you requested.
+            """,
+        )
+
+        failed_rows: list[list[int]] | None = Field(
+            None,
+            title="Failed Rows",
+            description="""
+For each output document, the (0-based) rows that had a workflow run fail.
             """,
         )
 
@@ -252,8 +269,14 @@ To understand what each field represents, check out our [API docs](https://api.g
         render_documents(state)
 
     def render_output(self):
-        sr = self.current_sr
-        render_bulk_runner_progress(is_cancelled=bool(sr and sr.is_cancelled))
+        if gui.session_state.pop(RESUME_KEY, None):
+            self.resume_bulk_run()
+
+        render_bulk_runner_progress(
+            is_cancelled=bool(self.current_sr and self.current_sr.is_cancelled),
+            resume_key=RESUME_KEY if self.can_resume_bulk_run() else None,
+        )
+
         eval_runs = gui.session_state.get("eval_runs")
 
         if eval_runs:
@@ -278,14 +301,44 @@ To understand what each field represents, check out our [API docs](https://api.g
             gui.set_session_state(_backup)
         else:
             files = gui.session_state.get("output_documents", [])
-            for file in files:
+            failed_rows = gui.session_state.get("failed_rows") or []
+            for doc_ix, file in enumerate(files):
                 gui.html(
                     '<span class="float-end">'
                     '<i class="fa fa-file-csv"></i>'
                     f' <a href="{file}" target="_blank">Download</a>'
                     "</span><br>"
                 )
-                gui.data_table(file)
+                error_rows = failed_rows[doc_ix] if doc_ix < len(failed_rows) else None
+                gui.data_table(file, errorRows=error_rows)
+
+    def can_resume_bulk_run(self) -> bool:
+        # logging in would lose track of the run being resumed
+        if not self.is_logged_in():
+            return False
+        # older runs didn't save their sub runs, so they can only be re-run in full
+        return self.current_sr.bulk_sub_runs.exists()
+
+    def resume_bulk_run(self):
+        """
+        Start a new bulk run with the same inputs as the current one, that keeps its
+        successful sub runs and only runs the ones that failed or never ran.
+        """
+        prev_state = self.current_sr.to_dict()
+        # ignore unsaved edits to the form, even for fields the current run didn't set
+        for field_name in self.RequestModel.model_fields:
+            gui.session_state.pop(field_name, None)
+            if field_name in prev_state:
+                gui.session_state[field_name] = prev_state[field_name]
+        self.submit_and_redirect(
+            unsaved_state={RESUME_FROM_KEY: self.current_sr.get_app_url()},
+        )
+
+    def call_runner_task(self, sr: SavedRun, **kwargs):
+        # Ask Gooey and the admin can run the same saved run again, which starts from
+        # scratch. A job re-sent by celery doesn't come through here, so it continues.
+        sr.bulk_sub_runs.all().delete()
+        return super().call_runner_task(sr, **kwargs)
 
     def _render_running_output(self):
         if gui.session_state.get("bulk_progress"):
@@ -339,6 +392,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         import pandas as pd
 
         response.output_documents = []
+        response.failed_rows = []
         array_columns = set()
         dfs = [read_df_any(doc) for doc in request.documents]
         total_rows = sum(len(df) for df in dfs)
@@ -347,6 +401,11 @@ To understand what each field represents, check out our [API docs](https://api.g
             total_rows=total_rows,
             total_row_groups=total_row_groups,
             total_workflows=len(request.run_urls),
+        )
+        link_successful_sub_runs(
+            bulk_sr=self.current_sr,
+            resume_from_url=gui.session_state.get(RESUME_FROM_KEY),
+            total_unit_runs=progress.counts.total_unit_runs,
         )
 
         row_offset = 0
@@ -360,6 +419,8 @@ To understand what each field represents, check out our [API docs](https://api.g
                 content_type="text/csv",
             )
             response.output_documents.append(f)
+            failed_recs = set()
+            response.failed_rows.append([])
 
             for df_ix, arr_len in slice_request_df(df, request):
                 rec_ix = len(out_recs)
@@ -369,12 +430,11 @@ To understand what each field represents, check out our [API docs](https://api.g
                 for url_ix, request_body, page_cls, sr, pr in build_requests_for_df(
                     df, request, df_ix, arr_len, array_columns
                 ):
-                    result, sr = sr.submit_api_call(
-                        workspace=self.current_workspace,
-                        current_user=self.request.user,
+                    sr = self.get_or_start_sub_run(
+                        position=progress.counts.completed_unit_runs,
+                        sr=sr,
+                        pr=pr,
                         request_body=request_body,
-                        parent_pr=pr,
-                        surface=SavedRun.Surface.bulk,
                     )
                     yield progress.workflow_started(
                         response,
@@ -385,13 +445,17 @@ To understand what each field represents, check out our [API docs](https://api.g
                         pr=pr,
                         request_body=request_body,
                     )
-                    sr.wait_for_celery_result(result)
+                    self.wait_for_sub_run(sr)
 
                     state = sr.to_dict()
                     state["run_url"] = sr.get_app_url()
                     state["price"] = sr.price
                     state["run_time"] = round(sr.run_time.total_seconds(), 2)
                     state["error_msg"] = sr.error_msg
+
+                    if sr.error_msg or sr.is_cancelled:
+                        failed_recs.update(range(rec_ix, rec_ix + arr_len))
+                        response.failed_rows[doc_ix] = sorted(failed_recs)
 
                     workflow_label = _make_unique_workflow_label(
                         (pr and pr.title) or str(url_ix + 1),
@@ -443,7 +507,7 @@ To understand what each field represents, check out our [API docs](https://api.g
                         request_body=request_body,
                         arr_len=arr_len,
                         workflow_run_time_seconds=state["run_time"],
-                        workflow_credits=sr.price,
+                        workflow_credits=self.get_sub_run_credits(sr),
                         error_msg=sr.error_msg,
                     )
 
@@ -467,18 +531,77 @@ To understand what each field represents, check out our [API docs](https://api.g
                 documents=response.output_documents,
                 array_columns=array_columns or None,
             ).model_dump(exclude_unset=True)
-            result, sr = sr.submit_api_call(
+            sr = self.get_or_start_sub_run(
+                position=progress.counts.total_unit_runs + eval_ix,
+                sr=sr,
+                pr=pr,
+                request_body=request_body,
+            )
+            self.wait_for_sub_run(sr)
+            response.eval_runs.append(sr.get_app_url())
+            yield progress.eval_completed(
+                response,
+                eval_credits=self.get_sub_run_credits(sr),
+                failed=bool(sr.error_msg or sr.is_cancelled),
+            )
+
+        progress.evals_completed(response)
+
+    def get_or_start_sub_run(
+        self,
+        *,
+        position: int,
+        sr: SavedRun,
+        pr: PublishedRun | None,
+        request_body: dict,
+    ) -> SavedRun:
+        links = self.current_sr.bulk_sub_runs.select_related("sub_run")
+        link = links.filter(position=position).first()
+        if link:
+            return link.sub_run
+
+        link = BulkSubRun(bulk_run=self.current_sr, position=position)
+        try:
+            _, sub_run = sr.submit_api_call(
                 workspace=self.current_workspace,
                 current_user=self.request.user,
                 request_body=request_body,
                 parent_pr=pr,
                 surface=SavedRun.Surface.bulk,
+                bulk_sub_run=link,
             )
-            sr.wait_for_celery_result(result)
-            response.eval_runs.append(sr.get_app_url())
-            yield progress.eval_completed(response, eval_credits=sr.price)
+        except IntegrityError:
+            if not link.sub_run_id:
+                raise
+            # another copy of this job got here first, so ours was never queued
+            link.sub_run.delete()
+            return links.get(position=position).sub_run
+        return sub_run
 
-        progress.evals_completed(response)
+    def wait_for_sub_run(self, sr: SavedRun):
+        from celeryapp.celeryconfig import app
+
+        for _ in range(SUB_RUN_QUEUE_TIMEOUT_SEC):
+            if sr.celery_task_id or not sr.run_status:
+                break
+            sleep(1)
+            sr.refresh_from_db()
+        else:
+            # the worker was killed after creating the sub run, but before queueing it
+            page_cls = Workflow(sr.workflow).page_cls
+            page = page_cls(
+                user=self.request.user, query_params=dict(run_id=sr.run_id, uid=sr.uid)
+            )
+            page.call_runner_task(sr)
+
+        if sr.run_status:
+            sr.wait_for_celery_result(app.AsyncResult(sr.celery_task_id))
+
+    def get_sub_run_credits(self, sr: SavedRun) -> int:
+        # sub runs from the bulk run being resumed were already paid for
+        if sr.created_at < self.current_sr.created_at:
+            return 0
+        return sr.price
 
     def render_run_url_inputs(self, key: str, del_key: str, d: dict):
         from daras_ai_v2.all_pages import all_home_pages
@@ -556,6 +679,39 @@ To understand what each field represents, check out our [API docs](https://api.g
             del_key=del_key,
             current_user=self.request.user,
         )
+
+
+def link_successful_sub_runs(
+    *, bulk_sr: SavedRun, resume_from_url: str | None, total_unit_runs: int
+):
+    """Reuse the successful sub runs of the bulk run that is being resumed."""
+    if not resume_from_url:
+        return
+    _, prev_sr, _ = url_to_runs(resume_from_url)
+    prev_progress = prev_sr.state.get("bulk_progress") or {}
+    # sub runs are matched by position, which is meaningless if the sheet changed size
+    if prev_progress.get("total_unit_runs") != total_unit_runs:
+        return
+    prev_links = prev_sr.bulk_sub_runs.filter(
+        sub_run__error_msg="",
+        sub_run__run_status="",
+        # a cancelled run has neither an error nor a status
+        sub_run__is_cancelled=False,
+    )
+    workflow_links = prev_links.filter(position__lt=total_unit_runs)
+    if workflow_links.count() < total_unit_runs:
+        # some outputs will change, so the evaluations have to run again
+        prev_links = workflow_links
+    BulkSubRun.objects.bulk_create(
+        [
+            BulkSubRun(
+                bulk_run=bulk_sr, position=link.position, sub_run_id=link.sub_run_id
+            )
+            for link in prev_links
+        ],
+        # already linked if the worker was replaced while resuming
+        ignore_conflicts=True,
+    )
 
 
 def _make_unique_workflow_label(title: str, used_labels: set[str]) -> str:

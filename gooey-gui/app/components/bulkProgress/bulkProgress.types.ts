@@ -29,7 +29,9 @@ export type DetailDisplay = {
 export type CompleteCardModel = {
   kind: "complete";
   title: string;
+  hasFailures: boolean;
   totalRuns: number;
+  runsCaption: string;
   totalRows: number;
   rowsCaption: string;
   totalTime: string;
@@ -37,6 +39,7 @@ export type CompleteCardModel = {
   credits: string;
   averageCredits: string;
   showRerun: boolean;
+  resumeLabel: string | null;
 };
 
 export type ActiveCardModel = {
@@ -50,6 +53,7 @@ export type ActiveCardModel = {
   ringLabel: string;
   detail: DetailDisplay | null;
   showRerun: boolean;
+  resumeLabel: string | null;
 };
 
 export type CardModel = CompleteCardModel | ActiveCardModel;
