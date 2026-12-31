@@ -31,6 +31,7 @@ class BashLLMTool(WorkflowLLMTool):
     """In-Built tool for running bash commands as a Functions run in a Modal sandbox."""
 
     disable_dynamic_loader = True
+    enabled_for_deployments = False
     name = "bash"
     label = "Run Bash Command"
 
@@ -119,6 +120,8 @@ ARTIFACT_DESCRIPTION_HELP = "What the website is for, in a sentence or two."
 
 class ArtifactLLMTool(BaseLLMTool):
     """What the artifact tools share: they work in the run's workspace, as its user."""
+
+    enabled_for_deployments = False
 
     workspace: Workspace
     current_user: AppUser | None
@@ -298,62 +301,39 @@ class UpdateArtifactLLMTool(ArtifactLLMTool):
         workspace_access: str | None = None,
         public_access: bool | None = None,
     ) -> dict:
-        try:
-            text = self._get_text_changes(title, description)
-            access = self._get_access_changes(workspace_access, public_access)
-            if not text and not access:
-                raise UserError("Nothing to change: pass at least one other argument.")
-            artifact = get_viewable_artifact(
-                artifact_id, self.current_user, self.workspace
-            )
-            # before changing anything, so that a call is done as a whole or not at all
-            if text and not can_edit_artifact(artifact, self.current_user):
-                raise UserError("You can view this artifact, but not edit it.")
-            if access and not can_share_artifact(artifact, self.current_user):
+        artifact = get_viewable_artifact(artifact_id, self.current_user, self.workspace)
+        if not can_edit_artifact(artifact, self.current_user):
+            raise UserError("You can view this artifact, but not edit it.")
+        if title:
+            artifact.title = clean_artifact_title(title)
+        if description is not None:
+            artifact.description = description.strip()
+        if workspace_access or public_access is not None:
+            if not can_share_artifact(artifact, self.current_user):
                 raise UserError(
                     "Only its creator and the workspace's admins can change who has access."
                 )
-        except UserError as e:
-            return dict(error=str(e))
+            if workspace_access:
+                artifact.workspace_access = ARTIFACT_WORKSPACE_ACCESS[workspace_access]
+            # not by its truth: the text "false" would make it public
+            if public_access is True:
+                artifact.public_access = WorkflowAccessLevel.FIND_AND_VIEW
+            elif public_access is not None:
+                artifact.public_access = WorkflowAccessLevel.VIEW_ONLY
 
-        changes = text | access
-        for field, value in changes.items():
-            setattr(artifact, field, value)
-        artifact.save(update_fields=[*changes, "updated_at"])
+        # only here, so that an error above changes nothing
+        artifact.save(
+            update_fields=[
+                "title",
+                "description",
+                "workspace_access",
+                "public_access",
+                "updated_at",
+            ]
+        )
         ret = describe_artifact(artifact)
         self.url = ret["artifact_url"]
         return ret
-
-    def _get_text_changes(self, title: str | None, description: str | None) -> dict:
-        changes = {}
-        if title is not None:
-            if not isinstance(title, str) or not title.strip():
-                raise UserError("`title` must be text, and can't be empty.")
-            changes["title"] = clean_artifact_title(title)
-        if description is not None:
-            if not isinstance(description, str):
-                raise UserError("`description` must be text.")
-            changes["description"] = description.strip()
-        return changes
-
-    def _get_access_changes(
-        self, workspace_access: str | None, public_access: bool | None
-    ) -> dict:
-        changes = {}
-        if workspace_access is not None:
-            if workspace_access not in ARTIFACT_WORKSPACE_ACCESS:
-                options = ", ".join(f"`{name}`" for name in ARTIFACT_WORKSPACE_ACCESS)
-                raise UserError(f"`workspace_access` must be one of {options}.")
-            changes["workspace_access"] = ARTIFACT_WORKSPACE_ACCESS[workspace_access]
-        if public_access is not None:
-            # not by its truth: the text "false" would make it public
-            if not isinstance(public_access, bool):
-                raise UserError("`public_access` must be true or false.")
-            if public_access:
-                changes["public_access"] = WorkflowAccessLevel.FIND_AND_VIEW
-            else:
-                changes["public_access"] = WorkflowAccessLevel.VIEW_ONLY
-        return changes
 
 
 def describe_artifact(artifact: Artifact) -> dict:

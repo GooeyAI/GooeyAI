@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import re
 import time
 from collections import defaultdict
@@ -17,11 +18,14 @@ from modal.exception import (
 from starlette.testclient import TestClient
 
 import gooey_gui as gui
+from ai_models.models import AIModelSpec
 from app_users.models import AppUser
 from auth import auth_backend
+from bots.models import PublishedRun, SavedRun, Workflow
 from bots.models.workflow import WorkflowAccessLevel
 from daras_ai_v2 import settings
 from daras_ai_v2.exceptions import UserError
+from daras_ai_v2.harness import llm_loop
 from artifacts import links as artifact_links
 from artifacts import volumes as artifact_volumes
 from artifacts.permissions import (
@@ -35,12 +39,16 @@ from functions import sandbox_tools
 from functions.composio_tools import render_tool_search_dialog
 from functions.inbuilt_tools import get_inbuilt_tools
 from functions.sandbox_tools import (
+    BashLLMTool,
     CreateArtifactLLMTool,
     ListArtifactsLLMTool,
     UpdateArtifactLLMTool,
 )
 from gooey_gui.core.renderer import NestingCtx, RenderTreeNode
 from gooey_gui.core.state import threadlocal
+from recipes.Functions import FunctionsPage
+from recipes.VideoBots import VideoBotsPage
+from routers.api import create_new_run
 from server import app
 from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole
 
@@ -393,31 +401,64 @@ def test_update_artifact_changes_only_what_it_is_given(
     )
 
 
-def test_update_artifact_checks_its_arguments(artifacts_domain, owner, team):
-    artifact = Artifact.objects.create(workspace=team, created_by=owner, title="Menu")
+def test_failed_update_changes_nothing(artifacts_domain, owner, team):
+    """And the run goes on, with an error for the model."""
+    member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
+    WorkspaceMembership.objects.create(workspace=team, user=member)
+    artifact = Artifact.objects.create(
+        workspace=team,
+        created_by=owner,
+        title="Menu",
+        workspace_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
     before = _get_fields(artifact)
-    for arguments, error in (
-        ({}, "Nothing to change"),
-        (dict(title=None, public_access=None), "Nothing to change"),
-        (dict(title=" "), "`title`"),
-        (dict(title=5), "`title`"),
-        (dict(description=["a"]), "`description`"),
-        (dict(workspace_access="public"), "`private`, `view`, `edit`"),
-        (dict(workspace_access=4), "`private`, `view`, `edit`"),
-        (dict(workspace_access=""), "`private`, `view`, `edit`"),
-        # each of these would count as true
-        (dict(public_access="false"), "`public_access`"),
-        (dict(public_access=1), "`public_access`"),
-        # nor is the valid part done
-        (dict(title="Bakery", workspace_access="public"), "`private`, `view`, `edit`"),
+    for user, wrong, error in (
+        (member, {}, "You can view this artifact, but not edit it."),
+        (owner, dict(title=5), ""),
+        (owner, dict(description=["a"]), ""),
+        (owner, dict(workspace_access="public"), ""),
+        (owner, dict(workspace_access=["view"]), ""),
     ):
-        assert error in _update(owner, artifact, **arguments)["error"], arguments
+        tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=user)
+        arguments = dict(artifact_id=artifact.artifact_id, title="Bakery") | wrong
+        function = dict(name=tool.name, arguments=json.dumps(arguments))
+        entry = dict(role="assistant", content="Hi")
+        streams = [
+            iter([[entry | dict(tool_calls=[dict(id="1", function=function)])]]),
+            iter([[entry]]),
+        ]
+        response = VideoBotsPage.ResponseModel.model_construct(final_prompt=[{}])
+        with patch("daras_ai_v2.harness.run_language_model", side_effect=streams):
+            list(
+                llm_loop(
+                    request=VideoBotsPage.RequestModel(num_outputs=1),
+                    response=response,
+                    model=AIModelSpec(name="m", label="M"),
+                    tools_by_name={tool.name: tool},
+                )
+            )
+        _, _, result, answer = response.final_prompt
+        message = json.loads(result["content"])["error"]
+        assert message == error if error else message, wrong
+        assert answer["content"] == "Hi"
         artifact.refresh_from_db()
-        assert _get_fields(artifact) == before, arguments
+        assert _get_fields(artifact) == before, wrong
+
+
+def test_update_artifact_is_public_only_if_it_says_true(artifacts_domain, owner, team):
+    artifact = Artifact.objects.create(workspace=team, created_by=owner)
+    # each of these would count as true
+    for public_access in ("false", 1):
+        assert not _update(owner, artifact, public_access=public_access)[
+            "public_access"
+        ]
+        artifact.refresh_from_db()
+        assert artifact.public_access == WorkflowAccessLevel.VIEW_ONLY
 
 
 def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
     creator = AppUser.objects.create(uid="creator_uid", is_anonymous=False)
+    admin = AppUser.objects.create(uid="admin_uid", is_anonymous=False)
     member = AppUser.objects.create(uid="member_uid", is_anonymous=False)
     outsider = AppUser.objects.create(uid="outsider_uid", is_anonymous=False)
     disabled = AppUser.objects.create(
@@ -425,7 +466,10 @@ def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
     )
     for user in (creator, member, disabled):
         WorkspaceMembership.objects.create(workspace=team, user=user)
-    text = dict(title="Bakery", description="Our bread.")
+    WorkspaceMembership.objects.create(
+        workspace=team, user=admin, role=WorkspaceRole.ADMIN
+    )
+    title = dict(title="Bakery")
     not_found = "not found in this workspace, or you don't have access"
     not_editor = "not edit it"
     not_sharer = "Only its creator and the workspace's admins"
@@ -438,23 +482,26 @@ def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
     for user, workspace_access, public_access, text_error, access_error in (
         (creator, private, private, None, None),
         (owner, private, private, None, None),
+        (admin, private, private, None, None),
         (member, private, private, not_found, not_found),
-        (member, view, private, not_editor, not_sharer),
+        (member, view, private, not_editor, not_editor),
         (member, edit, private, None, not_sharer),
         (outsider, edit, private, not_found, not_found),
-        (outsider, edit, view, not_editor, not_sharer),
+        (outsider, edit, view, not_editor, not_editor),
         (disabled, edit, private, not_found, not_found),
-        (disabled, edit, view, not_editor, not_sharer),
+        (disabled, edit, view, not_editor, not_editor),
         (None, edit, private, not_found, not_found),
-        (None, edit, view, not_editor, not_sharer),
+        (None, edit, view, not_editor, not_editor),
     ):
         case = (user and user.uid, workspace_access, public_access)
         for arguments, error in (
-            (text, text_error),
+            ({}, text_error),
+            (title, text_error),
+            (dict(description="Our bread."), text_error),
             (dict(workspace_access="edit"), access_error),
             (dict(public_access=True), access_error),
             # one part that isn't allowed, and none of it is done
-            (text | dict(public_access=True), text_error or access_error),
+            (title | dict(public_access=True), access_error),
         ):
             artifact = Artifact.objects.create(
                 workspace=team,
@@ -463,14 +510,124 @@ def test_update_artifact_needs_the_right_access(artifacts_domain, owner, team):
                 public_access=public_access,
             )
             before = _get_fields(artifact)
-            result = _update(user, artifact, **arguments)
-            artifact.refresh_from_db()
             if error:
-                assert error in result["error"], case
-                assert _get_fields(artifact) == before, case
+                with pytest.raises(UserError, match=error):
+                    _update(user, artifact, **arguments)
+                changes = {}
             else:
-                assert "error" not in result, case
-                assert _get_fields(artifact) != before, case
+                _update(user, artifact, **arguments)
+                saved = dict(workspace_access=edit, public_access=view)
+                changes = {k: saved.get(k, v) for k, v in arguments.items()}
+            artifact.refresh_from_db()
+            assert _get_fields(artifact) == before | changes, case
+
+
+@pytest.mark.parametrize(
+    "tool_cls",
+    [BashLLMTool, CreateArtifactLLMTool, ListArtifactsLLMTool, UpdateArtifactLLMTool],
+)
+def test_arguments_have_plain_types(tool_cls):
+    """Not every provider takes a list of types, or null in an enum."""
+    with patch.object(FunctionsPage, "get_root_pr"):
+        tool = tool_cls(None, {})
+    for name, schema in tool.spec_parameters["properties"].items():
+        assert isinstance(schema["type"], str), name
+        assert None not in schema.get("enum", []), name
+    # instead, so that OpenAI's models can leave arguments out
+    assert tool.spec_openai_responses["strict"] is False
+
+
+def test_null_is_as_if_left_out(artifacts_domain, owner, team):
+    context = dict(workspace=team, current_user=owner)
+    create = CreateArtifactLLMTool(None, {}).bind(**context)
+    id = create.call(title="Menu", description=None)["artifact_id"]
+    assert Artifact.objects.get(artifact_id=id).description == ""
+
+    find = ListArtifactsLLMTool(None, {}).bind(**context)
+    assert find.call(query=None) == find.call()
+    assert len(find.call()["artifacts"]) == 1
+
+
+def test_failed_call_has_no_link(artifacts_domain, owner, team):
+    """A turn uses one instance for all its calls, and saves each with its link."""
+    artifact = Artifact.objects.create(workspace=team, created_by=owner, title="Menu")
+    tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
+    id = artifact.artifact_id
+    for failing in (json.dumps(dict(artifact_id=id, name="Cafe")), "{"):
+        assert "error" not in json.loads(
+            tool.call_json(json.dumps(dict(artifact_id=id, title="Bakery")))
+        )
+        artifact.refresh_from_db()
+        assert tool.get_url() == artifact.get_app_url()
+
+        assert "error" in json.loads(tool.call_json(failing))
+        assert tool.get_url() == ""
+
+    tool.call_json(json.dumps(dict(artifact_id=id, title="Bakery")))
+    with pytest.raises(UserError):
+        tool.call_json(json.dumps(dict(artifact_id="unknown", title="Cafe")))
+    assert tool.get_url() == ""
+
+
+@pytest.mark.parametrize("is_member", [True, False])
+def test_voice_deployment_uses_its_own_workspace(
+    artifacts_domain, owner, team, is_member
+):
+    """Not that of the workflow it's a copy of, whose saved run a copy keeps."""
+    original = PublishedRun.objects.create_with_version(
+        workflow=Workflow.VIDEO_BOTS,
+        published_run_id="original",
+        saved_run=SavedRun.objects.create(
+            workflow=Workflow.VIDEO_BOTS, run_id="run", uid=owner.uid, workspace=team
+        ),
+        user=owner,
+        workspace=team,
+        title="Copilot",
+        public_access=WorkflowAccessLevel.FIND_AND_VIEW,
+    )
+    deployer = AppUser.objects.create(uid="deployer_uid", is_anonymous=False)
+    deployment_team, other_team = [
+        Workspace.objects.create(created_by=deployer, name=name)
+        for name in ("deployment", "other")
+    ]
+    WorkspaceMembership.objects.create(workspace=other_team, user=deployer)
+    if is_member:
+        WorkspaceMembership.objects.create(workspace=deployment_team, user=deployer)
+    copy = original.duplicate(
+        user=deployer, workspace=deployment_team, title="Copy", notes=""
+    )
+
+    # as livekit_agent.py does
+    page, sr = create_new_run(
+        page_cls=VideoBotsPage,
+        query_params=dict(example_id=copy.published_run_id),
+        current_user=deployer,
+        workspace=deployment_team,
+        request_body={},
+        surface=SavedRun.Surface.deployment,
+    )
+    with patch.object(FunctionsPage, "get_root_pr"):
+        create, find, update, bash = [
+            page.bind_tool(tool_cls(None, {}))
+            for tool_cls in (
+                CreateArtifactLLMTool,
+                ListArtifactsLLMTool,
+                UpdateArtifactLLMTool,
+                BashLLMTool,
+            )
+        ]
+
+    # if they've left it, one that they're still in
+    expected = deployment_team if is_member else other_team
+    for tool in (create, find, update, bash):
+        assert tool.workspace == expected, tool.name
+    assert sr.workspace == expected
+    id = create.call(title="Menu")["artifact_id"]
+    artifact = Artifact.objects.get(artifact_id=id)
+    assert artifact.workspace == expected
+    assert artifact.created_by == deployer
+    assert [each["artifact_id"] for each in find.call()["artifacts"]] == [id]
+    assert update.call(artifact_id=id, title="Bakery")["title"] == "Bakery"
 
 
 def test_update_artifact_only_in_its_workspace(artifacts_domain, owner, team):
@@ -485,10 +642,11 @@ def test_update_artifact_only_in_its_workspace(artifacts_domain, owner, team):
         public_access=WorkflowAccessLevel.FIND_AND_VIEW,
     )
     tool = UpdateArtifactLLMTool(None, {}).bind(workspace=team, current_user=owner)
-    errors = {
-        tool.call(artifact_id=id, title="Bakery")["error"].replace(id, "")
-        for id in (artifact.artifact_id, "nope")
-    }
+    errors = set()
+    for id in (artifact.artifact_id, "nope"):
+        with pytest.raises(UserError) as exc_info:
+            tool.call(artifact_id=id, title="Bakery")
+        errors.add(str(exc_info.value).replace(id, ""))
     assert len(errors) == 1
     artifact.refresh_from_db()
     assert artifact.title == ""

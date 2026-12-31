@@ -46,6 +46,11 @@ export default {
         if (request.method !== "GET" && request.method !== "HEAD") {
             return new Response("Method not allowed", {status: 405});
         }
+        // no service workers, for public artifacts too: one would outlive the artifact being
+        // made private, and see later visits and authorization codes
+        if (request.headers.get("service-worker") === "script") {
+            return new Response("Not found", {status: 404});
+        }
         const url = new URL(request.url);
         const path = getFilePath(url.pathname);
         // the domain itself has no artifact
@@ -75,11 +80,6 @@ async function serveFile(
     file: ArtifactFile,
     path: string,
 ): Promise<Response> {
-    // a service worker would see later authorization codes, and outlive the access token
-    if (file.is_private && request.headers.get("service-worker") === "script") {
-        return notFound(request);
-    }
-
     const headers = new Headers({
         "content-type": getContentType(path),
         "x-content-type-options": "nosniff",

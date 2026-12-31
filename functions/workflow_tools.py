@@ -83,6 +83,8 @@ class WorkflowLLMTool(BaseLLMTool):
             raise RuntimeError(f"This {self.__class__} instance is not yet bound")
 
         fn_sr, fn_pr = self._fn_runs
+        # not an earlier call's run, in case this one doesn't start
+        self.fn_sr = fn_sr
         request_body = self.get_request_body(kwargs)
 
         called_fn = CalledFunction(
