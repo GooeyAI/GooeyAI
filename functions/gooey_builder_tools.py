@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import gooey_gui as gui
 from bots.models import SavedRun
-from daras_ai_v2.workflow_url_input import url_to_runs
 from functions.base_llm_tool import (
     BaseLLMTool,
 )
@@ -15,6 +14,7 @@ from functions.gooey_builder_workflow_tools import (
     SaveWorkflowLLMTool,
     SearchWorkflowsLLMTool,
     UpdateWorkflowStateLLMTool,
+    url_to_viewable_runs,
 )
 
 
@@ -33,12 +33,12 @@ def get_current_builder_tools(builder_sr: SavedRun) -> dict[str, BaseLLMTool]:
     except KeyError:
         return {}
     if workflow_url:
-        page_cls, sr, pr = url_to_runs(workflow_url)
+        page_cls, sr, pr = url_to_viewable_runs(builder_sr, workflow_url)
     else:
         page_cls, sr, pr = None, None, None
     tools = [
         SearchWorkflowsLLMTool(builder_sr.uid),
-        FetchWorkflowStateLLMTool(page_cls),
+        FetchWorkflowStateLLMTool(page_cls, builder_sr),
         UpdateWorkflowStateLLMTool(page_cls, sr, pr, builder_sr),
         RunWorkflowLLMTool(page_cls, sr, pr, builder_sr),
         SaveWorkflowLLMTool(page_cls, sr, pr, builder_sr),

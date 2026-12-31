@@ -382,7 +382,8 @@ class BasePage(BasePageV1):
         share_ref = gui.use_alert_dialog(key="share-modal")
         if isinstance(intent, ShareIntent):
             share_ref.set_open(True)
-        if share_ref.is_open:
+        # the client posts the dialog's state, so it proves nothing about permission
+        if share_ref.is_open and self.can_manage_sharing():
             render_share_modal(
                 dialog=share_ref,
                 publish_dialog_ref=publish_ref,
