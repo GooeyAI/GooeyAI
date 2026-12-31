@@ -132,6 +132,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# must be added before SessionMiddleware, so that request.session is available
+@app.middleware("http")
+async def no_store_middleware(request: Request, call_next):
+    """Stop the browser's Back button from showing a saved page after logout."""
+    response = await call_next(request)
+    if request.session and "X-GOOEY-GUI-ROUTE" in response.headers:
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 app.add_middleware(AuthenticationMiddleware, backend=SessionAuthBackend())
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY)
 
