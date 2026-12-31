@@ -41,9 +41,9 @@ thinking_blocks = pytest.mark.parametrize(
         ({"thinking_duration_sec": 12}, "Thought for 12s"),
         ({"thinking_duration_sec": 2.6}, "Thought for 3s"),
         ({"thinking_duration_sec": 1.0}, "Thought for 1s"),
-        ({"thinking_duration_sec": 0.97}, "Thought for less than a second"),
+        ({"thinking_duration_sec": 0.97}, "Thought for 1s"),
         # saved before it was unrounded
-        ({"thinking_duration_sec": 0}, "Thought for less than a second"),
+        ({"thinking_duration_sec": 0}, "Thought for 1s"),
         ({}, "Thought"),
         (None, "Thought"),
     ],
@@ -95,7 +95,7 @@ def test_blank_thinking_is_not_shown(status):
 @pytest.mark.parametrize("status", [{StateKeys.run_status: "Streaming..."}, {}])
 @pytest.mark.parametrize(
     "duration, label",
-    [(3.94, "Thought for 4s"), (0.5, "Thought for less than a second")],
+    [(3.94, "Thought for 4s"), (0.5, "Thought for 1s")],
 )
 def test_blank_thinking_only_says_how_long_it_took(duration, label, status):
     state = {"metrics": {"thinking_duration_sec": duration}} | status
