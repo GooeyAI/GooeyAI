@@ -30,6 +30,7 @@ from daras_ai_v2.workflow_url_input import (
     edit_done_button,
     get_published_run_options,
     init_workflow_selector,
+    render_workflow_url_error,
     url_to_runs,
     workflow_url_input,
 )
@@ -543,7 +544,7 @@ To understand what each field represents, check out our [API docs](https://api.g
         try:
             url_to_runs(url)
         except Exception as e:
-            gui.error(repr(e))
+            render_workflow_url_error(e)
         d["url"] = url
 
     def render_eval_url_inputs(self, key: str, del_key: str | None, d: dict):

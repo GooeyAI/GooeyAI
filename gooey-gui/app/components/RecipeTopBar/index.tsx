@@ -93,6 +93,7 @@ function useScrolledPastAboutTitle(active: boolean): boolean {
 // them in its own order rather than taking the list as it comes.
 const MENU_VERSION_HISTORY_KEY = "--menu-version-history";
 const MENU_DUPLICATE_KEY = "--menu-duplicate";
+const MENU_DELETE_RUN_KEY = "--menu-delete-run";
 const MENU_DELETE_KEY = "--menu-delete";
 
 // the Publish menu's own entries, distinguishable from anything the server declares
@@ -556,6 +557,7 @@ export function RecipeTopBar({
         submitIntent:
           item.target?.kind === "submit" ? item.target.intent : undefined,
         onPick: item.onPick ?? (() => setBuilder(false)),
+        isDanger: item.isDanger,
       }));
 
   // Where a saved run's menu leads: back to the published run it belongs to, opening on
@@ -603,6 +605,7 @@ export function RecipeTopBar({
     api: documentEntry("api"),
     versions: sheetEntry(titleEntries, MENU_VERSION_HISTORY_KEY),
     duplicate: sheetEntry(titleEntries, MENU_DUPLICATE_KEY),
+    deleteRun: sheetEntry(titleEntries, MENU_DELETE_RUN_KEY),
     delete: sheetEntry(titleEntries, MENU_DELETE_KEY),
   };
 

@@ -6,10 +6,11 @@ import gooey_gui as gui
 from django.db.models import Q
 
 from app_users.models import AppUser
-from bots.models import PublishedRun, SavedRun, Workflow
+from bots.models import PublishedRun, SavedRun, SavedRunDeleted, Workflow
 from daras_ai_v2.base import BasePage
 from daras_ai_v2.breadcrumbs import get_title_breadcrumbs
 from daras_ai_v2.enum_selector_widget import BLANK_OPTION
+from daras_ai_v2.exceptions import UserError
 from daras_ai_v2.fastapi_tricks import resolve_url
 from daras_ai_v2.query_params_util import extract_query_params
 
@@ -63,9 +64,16 @@ def workflow_url_input(
         ret = url_to_runs(url)
     except Exception as e:
         ret = None
-        gui.error(repr(e))
+        render_workflow_url_error(e)
     internal_state["url"] = url
     return ret
+
+
+def render_workflow_url_error(e: Exception):
+    if isinstance(e, UserError):
+        gui.error(e.message)
+    else:
+        gui.error(repr(e))
 
 
 def edit_done_button(key: str):
@@ -128,8 +136,27 @@ def url_to_runs(
     url: str,
 ) -> tuple[typing.Type[BasePage], SavedRun, PublishedRun]:
     page_cls, query_params = resolve_workflow_url(url)
-    sr, pr = page_cls.get_sr_pr_from_query_params(**query_params)
+    try:
+        sr, pr = page_cls.get_sr_pr_from_query_params(**query_params)
+    except SavedRunDeleted as e:
+        raise LinkedRunNotFound(e.message, status_code=400) from e
+    except SavedRun.DoesNotExist as e:
+        raise LinkedRunNotFound(
+            "This run was deleted or does not exist.", status_code=400
+        ) from e
+    except PublishedRun.DoesNotExist as e:
+        raise LinkedWorkflowNotFound(
+            "This workflow was deleted or does not exist.", status_code=400
+        ) from e
     return page_cls, sr, pr
+
+
+class LinkedRunNotFound(UserError, SavedRun.DoesNotExist):
+    """Also a `DoesNotExist`, so callers that already handle a missing run still do."""
+
+
+class LinkedWorkflowNotFound(UserError, PublishedRun.DoesNotExist):
+    """Also a `DoesNotExist`, so callers that already handle a missing workflow still do."""
 
 
 def resolve_workflow_url(url: str) -> tuple[type[BasePage], dict]:

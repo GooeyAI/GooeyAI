@@ -38,6 +38,15 @@ class MessageThread(models.Model):
         default=None,
     )
 
+    def lock_unless_deleted(self):
+        """Hold off a delete of this chat until the current transaction ends."""
+        from .saved_run import SavedRunDeleted
+
+        MessageThread.objects.select_for_update().get(pk=self.pk)
+        # a chat is only ever deleted as a whole
+        if self.saved_runs.filter(is_deleted=True).exists():
+            raise SavedRunDeleted()
+
     def __str__(self):
         return self.title
 

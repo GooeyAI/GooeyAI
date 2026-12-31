@@ -414,6 +414,26 @@ def test_anonymous_prompt_on_a_workflow_runs_on_a_copy_after_login(
     assert rerun.state["variables"]["builder_workflow_url"] == child.get_app_url()
 
 
+@pytest.mark.parametrize(
+    "query, message",
+    [
+        (
+            dict(run_id="gone", uid="someone"),
+            "This run was deleted or does not exist.",
+        ),
+        (
+            dict(example_id="gone"),
+            "This workflow was deleted or does not exist.",
+        ),
+    ],
+)
+def test_deleted_builder_link_404s(builder, force_authentication, query, message):
+    r = _send(builder_run_url=VideoBotsPage.app_url(**query))
+
+    assert r.status_code == 404, r.text
+    assert r.json() == dict(detail=message)
+
+
 def _send(**body):
     body.setdefault("input_data", {"input_prompt": "follow up"})
     return client.post(SEND_MESSAGE, json=body)
