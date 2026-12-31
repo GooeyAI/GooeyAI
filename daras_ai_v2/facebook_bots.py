@@ -25,7 +25,10 @@ from daras_ai_v2.exceptions import UserError, raise_for_status
 from daras_ai_v2.scraping_proxy import requests_scraping_kwargs
 from daras_ai_v2.text_splitter import text_splitter
 
-WA_GRAPH_API = "https://graph.facebook.com/v27.0"
+FB_API_VERSION = "v27.0"
+FB_GRAPH_API = f"https://graph.facebook.com/{FB_API_VERSION}"
+FB_OAUTH_DIALOG_URL = f"https://www.facebook.com/{FB_API_VERSION}/dialog/oauth"
+
 WA_IMG_MAX_SIZE = 5 * 1024**2
 WA_MSG_MAX_SIZE = 1024
 
@@ -319,7 +322,7 @@ def retrieve_wa_media_by_id(
 ) -> (bytes, str):
     # get media info
     r1 = requests.get(
-        f"{WA_GRAPH_API}/{media_id}",
+        f"{FB_GRAPH_API}/{media_id}",
         headers=get_wa_auth_header(access_token),
     )
     raise_for_status(r1)
@@ -557,7 +560,7 @@ def send_wa_msgs_raw(
             payload["context"] = {"message_id": reply_to_message_id}
             reply_to_message_id = None
         r = requests.post(
-            f"{WA_GRAPH_API}/{bot_number}/messages",
+            f"{FB_GRAPH_API}/{bot_number}/messages",
             headers=get_wa_auth_header(access_token),
             json=payload,
         )
@@ -577,7 +580,7 @@ def send_wa_msgs_raw(
 
 def wa_mark_read(bot_number: str, message_id: str, access_token: str | None = None):
     r = requests.post(
-        f"{WA_GRAPH_API}/{bot_number}/messages",
+        f"{FB_GRAPH_API}/{bot_number}/messages",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",
@@ -593,7 +596,7 @@ def block_wa_number(
     bot_number_id: str, user_number: str, access_token: str | None = None
 ):
     r = requests.post(
-        f"{WA_GRAPH_API}/{bot_number_id}/block_users",
+        f"{FB_GRAPH_API}/{bot_number_id}/block_users",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",
@@ -607,7 +610,7 @@ def unblock_wa_number(
     bot_number_id: str, user_number: str, access_token: str | None = None
 ):
     r = requests.delete(
-        f"{WA_GRAPH_API}/{bot_number_id}/block_users",
+        f"{FB_GRAPH_API}/{bot_number_id}/block_users",
         headers=get_wa_auth_header(access_token),
         json={
             "messaging_product": "whatsapp",
@@ -772,7 +775,7 @@ def send_fb_msgs_raw(
 ):
     for data in messages:
         r = requests.post(
-            f"https://graph.facebook.com/v15.0/{page_id}/messages",
+            f"{FB_GRAPH_API}/{page_id}/messages",
             json={
                 "access_token": access_token,
                 "recipient": {"id": recipient_id},
