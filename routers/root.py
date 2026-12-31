@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 import tempfile
 import typing
 from contextlib import contextmanager
@@ -98,6 +99,27 @@ async def get_robots_txt():
         "\n"
         f"Sitemap: {furl(settings.APP_BASE_URL) / 'sitemap.xml'}\n"
         f"Sitemap: {furl(settings.APP_BASE_URL) / 'pages-sitemap.xml'}\n"
+    )
+
+
+LLMS_TXT_PATH = settings.BASE_DIR / "llms.md"
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->\s*", re.DOTALL)
+SITE_LINK_RE = re.compile(r"\]\((/[^)\s]*)\)")
+
+
+@app.get("/llms.txt")
+def get_llms_txt():
+    # llms.md links to this site's pages by path (e.g. "/impact") so that staging
+    # and local servers link to themselves, and keeps its editing notes in an html
+    # comment that agents don't need to see.
+    content = HTML_COMMENT_RE.sub("", LLMS_TXT_PATH.read_text())
+    content = SITE_LINK_RE.sub(
+        lambda m: f"]({furl(settings.APP_BASE_URL) / m.group(1)})", content
+    )
+    return Response(
+        content=content,
+        media_type="text/plain",
+        headers={"Cache-Control": "public, max-age=3600"},
     )
 
 
